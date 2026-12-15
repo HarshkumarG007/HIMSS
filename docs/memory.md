@@ -46,6 +46,7 @@
   - GitHub repository pushed at `https://github.com/HarshkumarG007/HIMSS` (`main`).
   - Vercel project `codeshape-hims` (`prj_yOsMlAObua1gq1rZUIQXHo8qU3sP`) deployed `READY` at `https://codeshape-hims.vercel.app` (`/login` returns `200`, `/api/health` returns `503` awaiting production `DATABASE_URL` via Vercel Marketplace/Storage).
   - Prepared submission packet template & 10-step walkthrough script in `docs/submission.md`.
+  - Added MIT `LICENSE` file and License reference in `README.md`.
 
 ## 6. Next Recommended Task
 

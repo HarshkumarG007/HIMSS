@@ -110,3 +110,8 @@ See [docs/deployment.md](docs/deployment.md) for full details:
 - `NURSE`, `BILLING`, and `LAB` roles are deferred outside the MVP scope (`ADMIN`, `RECEPTION`, `DOCTOR` are implemented).
 - Currency defaults to INR (`₹`, stored in integer paise) with configurable tax and discounts; no live payment gateway is integrated.
 - On restricted Windows sandboxes where NTFS junction creation is blocked, use `npm run build:webpack` locally (`npm run build` works normally on Linux/Vercel).
+
+---
+
+## License
+This project is licensed under the [MIT License](LICENSE).
