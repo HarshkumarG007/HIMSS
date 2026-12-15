@@ -10,6 +10,7 @@
 
 - **Live Application:** https://himss-portal.vercel.app
 - **Source Repository:** https://github.com/HarshkumarG007/HIMSS
+- **Author:** **Harsh Kumar Gupta** · [Portfolio (`HARSH-LAB`)](https://harsh-lab-one.vercel.app/) · [LinkedIn](https://www.linkedin.com/in/harshkumarg/) · [GitHub](https://github.com/HarshkumarG007) · [Credly](https://www.credly.com/users/harshkumarg) · [IBM Credly Wallet](https://www.credly.com/users/harsh-kumar-gupta.03963a54/badges/credly)
 - **Interactive Walkthrough Guide:** [docs/submission.md](docs/submission.md)
 - **API Specifications:** [API Reference](docs/api.md) · [OpenAPI 3.0.3](docs/openapi.yaml) · [Postman Collection](docs/postman_collection.json)
 
@@ -386,16 +387,44 @@ Follow the 10-screen walkthrough in [docs/submission.md](docs/submission.md) to 
 
 ## 9. About the Author
 
-**Harsh Kumar Gupta** — Systems-oriented builder working at the intersection of full-stack software engineering, applied AI/ML, cybersecurity, and data-intensive applications ([**HARSH-LAB**](https://harsh-lab-one.vercel.app/)).
+**Harsh Kumar Gupta** · *Varanasi, India* · Full-Stack & AI/ML Systems Engineer
 
+- **Engineering Portfolio (`HARSH-LAB`):** [harsh-lab-one.vercel.app](https://harsh-lab-one.vercel.app/)
+- **LinkedIn:** [linkedin.com/in/harshkumarg](https://www.linkedin.com/in/harshkumarg/)
+- **GitHub:** [github.com/HarshkumarG007](https://github.com/HarshkumarG007)
+- **Credly (Google Specializations — 11 Badges):** [credly.com/users/harshkumarg](https://www.credly.com/users/harshkumarg)
+- **Credly (IBM SkillsBuild Faculty & AI/ML — 8 Badges):** [credly.com/users/harsh-kumar-gupta.03963a54](https://www.credly.com/users/harsh-kumar-gupta.03963a54/badges/credly)
+
+### Interdisciplinary Background
 > *"I care less about collecting tools and more about understanding the system around them: data invariants, architecture, trade-offs, security boundaries, and failure modes."*
 
-Rather than treating healthcare workflows as simple CRUD forms, **HIMSS Portal** reflects a broader engineering habit built across security, data, UX, and automation work (spanning verified **Google Career & Technical Credentials** in Cybersecurity V2, UX Design, IT Automation with Python, Data/Business Analytics, Project Management, and AI Essentials): design the database constraints and permission boundaries first, make financial arithmetic exact, automate end-to-end invariant checks, and ship work that holds up under real failure scenarios.
+**HIMSS Portal** sits at the exact intersection of my clinical, analytical, and software engineering training:
 
-- **Portfolio Hub (HARSH-LAB):** [harsh-lab-one.vercel.app](https://harsh-lab-one.vercel.app/)
-- **GitHub:** [github.com/HarshkumarG007](https://github.com/HarshkumarG007)
-- **LinkedIn:** [linkedin.com/in/harshkumarg](https://www.linkedin.com/in/harshkumarg/)
-- **Credly Credentials:** [credly.com/users/harshkumarg](https://www.credly.com/users/harshkumarg)
+- **Clinical & Regulatory Fluency (`D.Pharm`, BTEUP):** Training in pharmacy and clinical workflows directly shaped domain safeguards—separating non-clinical front-desk scheduling from clinical consultation records (`{ redacted: true }` for `RECEPTION`), locking signed-off doctor visits (`409 CONSULTATION_LOCKED`), structuring prescription dosage/frequency lines, and preserving immutable discharge audit trails.
+- **Systems & Applied Computing (`MCA`, Kashi Institute of Technology · `B.Sc.` Maths, Physics, Chemistry):** Experience as an **AI & Robotics Specialist (Arque Technologies)** and **IBM SkillsBuild Faculty** builds on mathematical rigor and practical full-stack architecture—reflected here in PostgreSQL partial unique indexes, compare-and-set bed locking, integer-paise arithmetic, and server-side RBAC enforcement.
+- **Security, Data & UX Discipline:** Grounded across security engineering, database modeling, analytics, and human-centered UI design so operational teams get a calm, responsive workspace without sacrificing backend strictness.
+
+### Verified Credentials & Technical Foundations
+
+| Area | Verified Credential | Issuer | Verification |
+| :--- | :--- | :--- | :--- |
+| **Cybersecurity** | Google Cybersecurity Professional Specialization (V2) | Google · Credly | [Verify (`SN3N0XYDO00K`)](https://www.coursera.org/account/accomplishments/specialization/SN3N0XYDO00K) |
+| **User Experience** | Google UX Design Professional Specialization | Google · Credly | [Verify (`6SU2TSZZ6QNH`)](https://www.coursera.org/account/accomplishments/specialization/6SU2TSZZ6QNH) |
+| **Data & Analytics** | Google Advanced Data Analytics, Data Analytics & Business Intelligence | Google · Credly | [Verify (`5QSTRLXIOFH9`)](https://www.coursera.org/account/accomplishments/specialization/5QSTRLXIOFH9) |
+| **Automation & Ops** | Google IT Automation with Python & IT Support (v2) | Google · Credly | [Verify (`FF8MNOPUAS8F`)](https://www.coursera.org/account/accomplishments/specialization/FF8MNOPUAS8F) |
+| **Project Delivery** | Google Project Management (v2), AI & Prompting Essentials | Google · Credly | [Verify (`LXNE3KDGPZVE`)](https://www.coursera.org/account/accomplishments/specialization/LXNE3KDGPZVE) |
+| **AI / ML & Faculty** | IBM SkillsBuild Faculty & 8 AI/ML Badges (NLP, GenAI, Supervised/Unsupervised ML) | IBM SkillsBuild · Credly | [IBM Credly Wallet](https://www.credly.com/users/harsh-kumar-gupta.03963a54/badges/credly) |
+| **SQL & Databases** | HackerRank SQL Skill Certificate | HackerRank | [Verify (`FB125F190852`)](https://www.hackerrank.com/certificates/fb125f190852) |
+| **National AI & Internship** | India AI Mission (LLM for Young Developers, Yuva AI) & IBM PBEL AI Internship | IndiaAI / IBM | [Credly Profile](https://www.credly.com/users/harshkumarg) |
+
+### Selected Related Systems (`HarshkumarG007`)
+- [**SlowLight**](https://github.com/HarshkumarG007/SlowLight) — End-to-end encrypted web workspace using React, WebAuthn Passkeys, Fastify, and PostgreSQL Row-Level Security (RLS).
+- [**PRERNA**](https://github.com/HarshkumarG007/PRERNA) — Local-first React + Rust/Tauri platform with SQLCipher encryption, psychometric instruments, and privacy-gated safety architecture.
+- [**Aegis**](https://github.com/HarshkumarG007/Aegis) — Authorization-monotone RAG & fail-closed AI security testing framework.
+- [**COGNIGUARD**](https://github.com/HarshkumarG007/COGNIGUARD) — Neuro-symbolic GDPR/SOC2 compliance verification combining LLMs and Neo4j knowledge graphs.
+- [**DocuParseAi**](https://github.com/HarshkumarG007/DocuParseAi) — Privacy-first invoice/voucher OCR pipeline with spatial token alignment.
+
+Explore the full engineering catalog across 20+ repositories on [**GitHub**](https://github.com/HarshkumarG007?tab=repositories) and [**HARSH-LAB**](https://harsh-lab-one.vercel.app/).
 
 ---
 

@@ -3,7 +3,7 @@
 > **Disclaimer:** This showcase uses **synthetic demo data only** (`@hims.demo` accounts and fictional patient records). Never enter real PHI/PII or use for clinical decisions.
 
 ## Live Links & Author
-- **Author:** Harsh Kumar Gupta ([HARSH-LAB](https://harsh-lab-one.vercel.app/) | [LinkedIn](https://www.linkedin.com/in/harshkumarg/) | [GitHub](https://github.com/HarshkumarG007) | [Credly](https://www.credly.com/users/harshkumarg))
+- **Author:** Harsh Kumar Gupta ([HARSH-LAB](https://harsh-lab-one.vercel.app/) | [LinkedIn](https://www.linkedin.com/in/harshkumarg/) | [GitHub](https://github.com/HarshkumarG007) | [Credly](https://www.credly.com/users/harshkumarg) | [IBM Credly](https://www.credly.com/users/harsh-kumar-gupta.03963a54/badges/credly))
 - **GitHub Repository:** https://github.com/HarshkumarG007/HIMSS
 - **Live Frontend URL:** https://himss-portal.vercel.app
 - **Backend / API Base URL:** https://himss-portal.vercel.app/api *(modular monolith; `/api/health`, `/api/patients`, etc.)*
