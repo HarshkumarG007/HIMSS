@@ -45,7 +45,7 @@ A responsive, full-stack, role-aware Hospital Information Management System buil
    npm install
    ```
 2. **Configure environment variables:**
-   Copy `.env.example` to `.env` and set `DATABASE_URL`, `DIRECT_URL`, and a 32+ character `AUTH_SECRET`.
+   Copy `.env.example` to `.env` and set `DATABASE_URL` and a 32+ character `AUTH_SECRET`.
 3. **Start PostgreSQL (via Docker Compose or local PostgreSQL):**
    ```bash
    docker compose up -d
@@ -98,8 +98,8 @@ npm run verify:e2e
 ## Deployment Steps (Vercel + Managed PostgreSQL)
 
 See [docs/deployment.md](docs/deployment.md) for full details:
-1. Provision managed PostgreSQL (Neon or Supabase).
-2. Configure `DATABASE_URL`, `DIRECT_URL`, `AUTH_SECRET`, and `NODE_ENV=production` in Vercel.
+1. Provision managed PostgreSQL (Prisma Postgres, Neon, or Supabase) via Vercel Marketplace.
+2. Configure `DATABASE_URL` and `AUTH_SECRET` in Vercel.
 3. Deploy the GitHub repository on Vercel (`npm run build`).
 4. Run `npx prisma migrate deploy` and `npx prisma db seed` against the production database.
 5. Verify `GET /api/health` and complete the 8-step patient workflow on the live URL.

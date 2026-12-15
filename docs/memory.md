@@ -38,9 +38,9 @@
 
 ## 5. Testing & Deployment Status
 
-- **Testing:** Unit & mocked RBAC/workflow API tests passing via `npm test` (`tests/unit/money-uhid.test.ts`, `tests/unit/auth-validators.test.ts`, `tests/unit/validators.test.ts`, `tests/integration/workflow-rbac.test.ts`). `npm run typecheck`, `npm run lint`, and `npm run build:webpack` verifying full production bundle. Live PostgreSQL integration & browser E2E testing pending DB setup.
-- **Deployment:** Not yet deployed (ready once managed PostgreSQL URL & Vercel project are connected).
+- **Testing:** Unit & mocked RBAC/workflow API tests passing via `npm test` (`tests/unit/money-uhid.test.ts`, `tests/unit/auth-validators.test.ts`, `tests/unit/validators.test.ts`, `tests/integration/workflow-rbac.test.ts` — 4 files, 30/30 tests). `npm run typecheck`, `npm run lint`, and `npm run build:webpack` passing. Live PostgreSQL integration & browser E2E testing pending `DATABASE_URL`.
+- **GitHub & Deployment:** Repository pushed cleanly to `https://github.com/HarshkumarG007/HIMSS` (`main`). Vercel project `codeshape-hims` (`prj_yOsMlAObua1gq1rZUIQXHo8qU3sP`, team `team_AHIoC5iKoSClETzKaA8weptY`) created & linked with `AUTH_SECRET` configured. Pending: add managed PostgreSQL (`DATABASE_URL`), verify deployment, run `npx prisma migrate deploy && npx prisma db seed`, and execute live E2E verification (`npm run verify:e2e`).
 
 ## 6. Next Recommended Task
 
-- Configure `.env` with PostgreSQL `DATABASE_URL` (local Docker/Postgres or Neon/Supabase), run `npx prisma migrate deploy && npx prisma db seed`, verify the 8-step patient journey end-to-end in the browser, push to GitHub (`HarshkumarG007/HIMSS`), and deploy to Vercel.
+- Provision managed PostgreSQL (`Prisma Postgres` or `Neon`) in Vercel Storage for `codeshape-hims` (or provide `DATABASE_URL` in `.env`), trigger production deployment, run `npx prisma migrate deploy && npx prisma db seed`, and run `BASE_URL=<live-url> npm run verify:e2e` + browser walkthrough.

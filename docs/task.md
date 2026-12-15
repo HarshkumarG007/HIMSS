@@ -69,13 +69,14 @@
 - [ ] Live DB integration & browser responsive E2E smoke test — `Not started` (requires running PostgreSQL + local/cloud runtime)
 
 ## PHASE 9 — DEPLOYMENT
-- [ ] Configure production PostgreSQL (Neon/Supabase) & Vercel env vars — `Not started`
+- [x] Create Vercel project (`codeshape-hims`) linked to `HarshkumarG007/HIMSS` & configure `AUTH_SECRET` — `Completed`
+- [ ] Configure production PostgreSQL (`DATABASE_URL` via Vercel Storage/Marketplace) — `Not started`
 - [ ] Deploy application & verify `/api/health` — `Not started`
 - [ ] Run `prisma migrate deploy` & `prisma db seed` — `Not started`
 - [ ] Verify complete 8-step patient journey on live deployed URL — `Not started`
 
 ## PHASE 10 — SUBMISSION
-- [ ] Push clean GitHub repository — `Not started`
+- [x] Push clean GitHub repository (`https://github.com/HarshkumarG007/HIMSS`) — `Completed`
 - [x] Finalize `README.md` with setup, deployment & demo credentials — `Completed`
 - [x] Finalize API documentation (`docs/api.md`, `docs/openapi.yaml`, `docs/postman_collection.json`) — `Completed`
 - [ ] Capture 3–5 minute walkthrough recording / screenshots — `Not started`

@@ -9,7 +9,6 @@
 Only placeholder keys are committed in `.env.example`:
 ```env
 DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/hims_db?sslmode=require"
-DIRECT_URL="postgresql://USER:PASSWORD@HOST:5432/hims_db?sslmode=require"
 AUTH_SECRET="replace-with-32-plus-char-random-secret"
 NODE_ENV="development"
 ```
@@ -23,10 +22,10 @@ NODE_ENV="development"
 6. Build & start check: `npm run build`
 
 ## 4. Production Deployment Steps (Vercel + Managed PostgreSQL)
-1. Provision managed PostgreSQL database (Neon/Supabase) and copy `DATABASE_URL` / `DIRECT_URL`.
+1. Provision managed PostgreSQL database (Prisma Postgres, Neon, or Supabase) via Vercel Storage / Marketplace so `DATABASE_URL` is injected.
 2. Push repository to GitHub (verifying `.env` is gitignored and zero secrets exist in Git history).
-3. Import GitHub repo into Vercel (or deploy via Vercel CLI).
-4. Configure Environment Variables in Vercel (`DATABASE_URL`, `DIRECT_URL`, `AUTH_SECRET`, `NODE_ENV=production`).
+3. Link GitHub repo to Vercel (`codeshape-hims`).
+4. Ensure Environment Variables in Vercel (`DATABASE_URL`, `AUTH_SECRET`, `NODE_ENV=production`) are set.
 5. Run `npx prisma migrate deploy` and `npx prisma db seed` against the production database.
 6. Verify live deployment:
    - `GET /api/health` returns `200` with `{ status: "ok", db: "connected" }`.
