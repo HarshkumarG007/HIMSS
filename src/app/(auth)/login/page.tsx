@@ -71,10 +71,10 @@ function LoginForm() {
           </div>
           <div>
             <h1 className="text-xl font-semibold text-slate-900">
-              CodeShape HIMS
+              HIMSS Portal
             </h1>
             <p className="text-xs text-slate-600">
-              Hospital Information Management System
+              Hospital Information &amp; Management System
             </p>
           </div>
         </div>
@@ -146,7 +146,7 @@ function LoginForm() {
         <div className="mt-6 border-t border-slate-200 pt-5">
           <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-600">
             <ShieldCheck className="h-4 w-4 text-teal-700" />
-            <span>Synthetic Reviewer Demo Accounts</span>
+            <span>Synthetic Demo Accounts</span>
           </div>
           <div className="grid gap-2">
             {DEMO_ACCOUNTS.map((acct) => (
@@ -179,8 +179,8 @@ function LoginForm() {
       </div>
 
       <p className="text-center text-xs text-slate-500">
-        Evaluation MVP only — contains synthetic demo data. Do not enter real
-        patient information or use for clinical decisions.
+        Synthetic demo environment — do not enter real patient information or
+        use for clinical decisions.
       </p>
     </div>
   );

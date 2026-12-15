@@ -1,46 +1,86 @@
-# Architecture & Technical Decisions Log (`decisions.md`)
+# Engineering Decision Journal (`decisions.md`)
+
+A chronological log of real architectural and operational decisions made while designing, implementing, verifying, and deploying **HIMSS Portal**, structured around **What**, **Why**, **How**, **When**, **For**, and **Trade-offs**.
+
+---
 
 ## ADR-001: Modular Monolith with Next.js App Router + TypeScript
-- **Date:** 15 Dec 2026
-- **Status:** Accepted
-- **Context:** 48-hour deadline requires a full-stack responsive UI, connected REST APIs, DB persistence, and public cloud deployment.
-- **Decision:** Build a single Next.js App Router + TypeScript application with REST API Route Handlers (`src/app/api/*`) and a separated `src/services/*` domain layer.
-- **Consequences:** Eliminates CORS/cross-origin cookie setup, shares Zod validation schemas across client and server, and deploys to a single Vercel URL while still exposing standard JSON REST endpoints.
+- **When:** Phase 1 (Architecture & Foundation)
+- **What:** Build a single Next.js 16 (App Router) + TypeScript application separating HTTP route adapters (`src/app/api/*`), client views (`src/app/(dashboard)/*`), pure domain libraries (`src/lib/*`), Zod validators (`src/validators/*`), and transactional domain services (`src/services/*`).
+- **Why:** Splitting React UI and an Express microservice across separate origins introduces cookie/CORS complexity, duplicate validation schemas, and cross-service network hops during tightly coupled clinical transactions.
+- **How:** Next.js Route Handlers handle `requireAuth`/`requireRole`, Zod parsing, and `AppError` -> HTTP status mapping; `src/services/*` owns all business logic and Prisma transactions.
+- **For:** End-to-end type safety, zero CORS drift on `HttpOnly` cookies, and atomic single-database workflows.
+- **Trade-offs:** Tighter deploy coupling between UI and API on Vercel; straightforward to split out high-load workers later if needed because `src/services/*` has zero HTTP dependencies.
 
-## ADR-002: Package Manager Selection (`npm`)
-- **Date:** 15 Dec 2026
-- **Status:** Accepted
-- **Context:** Environment audit showed `node v22.17.0` and `npm 11.4.2` operate smoothly in the workspace sandbox, whereas `pnpm` failed to read user-level config (`Access is denied` on `AppData\Local\pnpm\config\config.yaml`).
-- **Decision:** Standardize on `npm` (`package-lock.json`) for deterministic installs, builds, and CI/test execution.
-- **Consequences:** Reliable local and cloud builds with zero sandbox friction.
+---
 
-## ADR-003: PostgreSQL + Prisma ORM with Raw Partial Unique Indexes
-- **Date:** 15 Dec 2026
-- **Status:** Accepted
-- **Context:** Preventing duplicate active bed allocations and double-booked active doctor slots under concurrent requests requires DB-level enforcement, not just JS checks.
-- **Decision:** Use PostgreSQL + Prisma ORM, supplemented by PostgreSQL partial unique indexes inside Prisma SQL migrations:
-  - `Admission(bedId) WHERE status = 'ADMITTED'`
-  - `Admission(patientId) WHERE status = 'ADMITTED'`
-  - `Appointment(doctorId, scheduledAt) WHERE status <> 'CANCELLED'`
-- **Consequences:** Prevents race-condition corruption at the database level while keeping Prisma ergonomic for CRUD and `$transaction`.
+## ADR-002: PostgreSQL Partial Unique Indexes + Compare-and-Set Bed Locking
+- **When:** Phase 2 (Database Design & Concurrency Hardening)
+- **What:** Enforce active appointment-slot uniqueness, active patient admission uniqueness, and bed mutual exclusion at **both** the application transaction layer and the PostgreSQL index layer (`prisma/migrations/20261215000000_init/migration.sql`).
+- **Why:** Application-only `findFirst` checks remain vulnerable to TOCTOU (time-of-check to time-of-use) race conditions under concurrent API requests.
+- **How:**
+  1. Added 3 PostgreSQL partial unique indexes directly in SQL migrations:
+     - `uniq_doctor_active_appointment_slot` (`"doctorId", "scheduledAt" WHERE "status" <> 'CANCELLED'`)
+     - `uniq_active_admission_bed` (`"bedId" WHERE "status" = 'ADMITTED'`)
+     - `uniq_active_admission_patient` (`"patientId" WHERE "status" = 'ADMITTED'`)
+  2. Implemented compare-and-set bed reservation inside `createAdmission`: `tx.bed.updateMany({ where: { id, status: "AVAILABLE" }, data: { status: "OCCUPIED" } })` checking `locked.count === 1`.
+- **For:** Mathematical guarantee against double-booked doctors and dual-allocated beds under concurrent requests.
 
-## ADR-004: Monetary Values Stored in Integer Paise
-- **Date:** 15 Dec 2026
-- **Status:** Accepted
-- **Context:** Floating-point arithmetic causes rounding errors in itemized billing, discounts, taxes, and outstanding balances.
-- **Decision:** Store all monetary fields as integer paise (`100 paise = ₹1.00`) and tax rates in basis points (`bps`, e.g., `500 = 5.00%`). Always recompute bill summaries from persisted `BillItem` and `Payment` rows inside DB transactions.
-- **Consequences:** Exact financial math with a single source of truth.
+---
 
-## ADR-005: Active MVP Role Set (`ADMIN`, `RECEPTION`, `DOCTOR`)
-- **Date:** 15 Dec 2026
-- **Status:** Accepted
-- **Context:** Assignment mandates `Admin` and `Reception` and recommends `Doctor`, `Nurse`, `Billing`, `Lab` if time permits. Step 3 of the core workflow explicitly tests Doctor consultation.
-- **Decision:** Implement `ADMIN`, `RECEPTION`, and `DOCTOR` as first-class roles with dedicated demo logins; defer `NURSE`, `BILLING`, and `LAB` unless core workflow, tests, and deployment finish early.
-- **Consequences:** Demonstrates multi-role clinical + administrative RBAC cleanly without diluting focus on the 8-step core workflow.
+## ADR-003: Integer Paise Arithmetic & Single-Source Bill Recalculation
+- **When:** Phase 2–3 (Billing Engine)
+- **What:** Store all monetary fields as integer paise (`100 paise = ₹1.00`) and tax rates in basis points (`500 bps = 5.00%`), recomputing every `Bill` summary inside `recalculateBillInTx`.
+- **Why:** IEEE-754 floating-point numbers (`0.1 + 0.2 !== 0.3`) cause subtle rounding drift across itemized charges, discounts, tax, and partial payments.
+- **How:** Pure functions `computeLineTotalPaise` and `calculateBillTotals` in `src/lib/money.ts` validate integer invariants (`subtotal - discount >= 0`, `amountPaid <= grandTotal`) and feed atomic writes in `src/services/billing-service.ts` plus `scripts/check-invariants.ts`.
+- **For:** Audit-grade financial precision verified by unit tests and database invariant checks.
 
-## ADR-006: Audited Admin Override for Unpaid Discharge
-- **Date:** 15 Dec 2026
-- **Status:** Accepted
-- **Context:** Assignment requires blocking discharge when dues remain unless an authorized Admin override is explicitly implemented and audited.
-- **Decision:** Block discharge with `409 Conflict` whenever `balancePaise > 0`. Allow discharge with pending dues **only** when `user.role === 'ADMIN'`, `allowPendingDuesOverride === true`, and a non-empty `overrideReason` (>= 10 chars) is provided, persisting an `AuditLog` entry and setting `Discharge.adminOverrideUsed = true`.
-- **Consequences:** Satisfies strict financial safety for Reception while demonstrating auditable governance for Admin.
+---
+
+## ADR-004: Role Set (`ADMIN`, `RECEPTION`, `DOCTOR`) & Clinical Privacy Redaction
+- **When:** Phase 2 & Batch 1 Security Hardening
+- **What:** Centralize capabilities in `ROLE_PERMISSIONS` (`src/lib/rbac.ts`), enforce `requireRole()` in every API route, and redact clinical consultation payloads when `RECEPTION` views a patient profile or appointment.
+- **Why:** Front-desk staff need to know *whether* an OPD consultation happened for coordination and billing without exposing clinical symptoms, diagnosis notes, or prescriptions; conversely, hiding UI sidebar links alone never secures REST APIs.
+- **How:** `getPatientProfile`, `listAppointments`, and `getAppointmentById` map `consultation` to `{ id, createdAt, redacted: true }` for `RECEPTION`, while `ADMIN` and authoring `DOCTOR` receive full clinical content. `ADMIN` holds sole permission for user management, bed maintenance status changes (`PATCH /api/beds/[id]`), and audited dues overrides.
+- **For:** Least-privilege access control validated via Vitest integration tests and live E2E runs.
+
+---
+
+## ADR-005: Audited Admin Override Gate on Patient Discharge
+- **When:** Phase 3 (Discharge Workflow)
+- **What:** Block inpatient discharge (`409 OUTSTANDING_DUES_BLOCKED`) whenever `balancePaise > 0`, permitting bypass **only** for `ADMIN` with an explicit flag (`allowPendingDuesOverride: true`) and a mandatory >=10-character `overrideReason`, executing `Discharge.create`, `Admission -> DISCHARGED`, `Bed -> AVAILABLE`, and `AuditLog.create` atomically.
+- **Why:** Operational edge cases (e.g., corporate TPA guarantees) occasionally require releasing a bed before ledger clearance, but unrestricted bypasses create revenue leakage and zero accountability.
+- **How:** Transactional check + `AuditLog` (`DISCHARGE_DUES_OVERRIDE`) in `src/services/discharge-service.ts`.
+
+---
+
+## ADR-006: Cloud PostgreSQL Transaction Timeout Tuning (`withTransaction`)
+- **When:** Phase 4 (Neon Cloud Integration Discovery)
+- **What:** Wrap interactive `$transaction` calls in `withTransaction` (`src/lib/prisma.ts`) configured with `{ maxWait: 10000, timeout: 20000 }` and move read-only existence checks (`patient`/`doctor` lookups) outside the transaction where safe.
+- **Why:** Live E2E testing against cloud **Neon PostgreSQL (`aws-us-east-1`)** from local/serverless clients tripped Prisma's default `5000 ms` interactive transaction ceiling (`5302 ms` observed during multi-roundtrip `createAdmission` calls).
+- **How:** Standardized `withTransaction` across all transactional services (`user`, `patient`, `consultation`, `ward-admission`, `billing`, `discharge`).
+- **For:** Zero spurious transaction timeouts over WAN / serverless cold starts while preserving lock contention limits.
+
+---
+
+## ADR-007: Explicit `Asia/Kolkata` (IST) Temporal Determinism
+- **When:** Batch 1 Post-Deploy Hardening
+- **What:** Replace server-local `new Date().getFullYear()` and local-midnight range math with explicit `Asia/Kolkata` helpers (`src/lib/ist.ts`) and `timeZone: "Asia/Kolkata"` formatting (`src/lib/format.ts`).
+- **Why:** Cloud Node runtimes (Vercel) run in **UTC**; between `00:00` and `05:30 IST`, `new Date().getHours()` / local midnight ranges shift "Today's Appointments" and Jan 1st UHID/Bill year rollovers by 1 calendar day.
+- **How:** Store timestamps in UTC, compute day ranges (`+05:30`) and calendar years via `Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" })`, and verify boundary behavior with UTC-midnight unit tests (`tests/unit/rbac-ist.test.ts`).
+
+---
+
+## ADR-008: Auto-Bill on Admission + Sample Rate Constants (Avoiding Migration Churn)
+- **When:** Batch 2 Workflow Optimization
+- **What:** Auto-create an admission's primary `Bill` (`DEFAULT_TAX_RATE_BPS`, default `500` bps = 5%) inside `createAdmission()`, and store quick-pick hospital tariffs in typed TypeScript constants (`src/lib/rates.ts`) rather than adding a new database `ChargeCatalog` table mid-cycle.
+- **Why:** Creating an admission without an initial bill previously left `/discharges` blocked with `"no final bill has been created"` if Reception skipped an extra screen; meanwhile adding an admin CRUD table for static sample tariffs adds migration risk without improving core workflow correctness.
+- **How:** Extracted `createBillInTx` (`src/services/billing-service.ts`), invoked it inside `createAdmission()`, and paired it with a 1-click **Pre-fill Bed Stay (`days x rate`)** calculator and **Quick-pick rate** selector on `/billing/[id]`.
+
+---
+
+## ADR-009: Build & Toolchain Determinism (`npm` + `next build --webpack`)
+- **When:** Environment Audit & Sandbox Verification
+- **What:** Standardize on `npm` (`package-lock.json`) and add `"build:webpack": "prisma generate && next build --webpack"` alongside default `"build"`.
+- **Why:** On Windows restricted sandboxes, `pnpm` failed on global config permissions and `next build` (Turbopack) failed creating NTFS symlinks/junctions (`os error 5`), whereas Linux/Vercel builds run standard `next build` cleanly and local Windows verification succeeds cleanly with `--webpack`.
+- **How:** Kept `build` intact for Vercel and added `build:webpack` for reproducible local production build verification.

@@ -52,7 +52,7 @@ function assert(cond: unknown, message: string): asserts cond {
 }
 
 async function main() {
-  console.log(`Verifying CodeShape HIMS live workflow at ${BASE_URL}...`);
+  console.log(`Verifying HIMSS Portal live workflow at ${BASE_URL}...`);
 
   // 0. Health + Unauthenticated guard
   const health = await req(null, "GET", "/api/health");

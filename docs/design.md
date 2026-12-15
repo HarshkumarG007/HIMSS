@@ -1,8 +1,8 @@
 # UI/UX Design System (`design.md`)
 
 ## 1. Product Identity & Visual Philosophy
-- **Identity:** **CodeShape HIMS** — Clinical Operations Workspace.
-- **Design Goal:** High-clarity, calm, clinical hospital software optimized for fast data entry, unmistakable status visibility, and zero clutter under 48-hour operational workflows.
+- **Identity:** **HIMSS Portal** — Clinical Operations Workspace.
+- **Design Goal:** High-clarity, calm, clinical hospital software optimized for fast data entry, unmistakable status visibility, and zero clutter across outpatient and inpatient operational workflows.
 - **Tone:** Crisp white surfaces, soft slate borders, high-contrast clinical typography, and semantic color-coded status pills.
 
 ## 2. Color Palette & Tokens (Tailwind CSS)

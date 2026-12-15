@@ -1,21 +1,20 @@
 # Product Requirements Document (PRD) — Hospital Information Management System (HIMS)
 
 ## 1. Project Overview
-- **Product Name:** CodeShape HIMS (Hospital Information Management System)
-- **Project Type:** Responsive Full-Stack Web Application (Evaluation MVP)
-- **Assignment Source:** CodeShape Software Solutions Pvt. Ltd. — 48-Hour Full-Stack Development Challenge
+- **Product Name:** HIMSS Portal (Hospital Information & Management System)
+- **Author:** Harsh Kumar Gupta ([HARSH-LAB](https://harsh-lab-one.vercel.app/) | [GitHub](https://github.com/HarshkumarG007/HIMSS))
+- **Project Type:** Production-Grade Full-Stack Clinical Operations Platform
 - **Release Date:** 15 December 2026
-- **Submission Deadline:** 17 December 2026, 6:00 PM IST
-- **Disclaimer:** This application uses **synthetic demo data only**. It is an evaluation MVP and **must not** be used for real patient records or clinical decisions.
+- **Disclaimer:** This deployed showcase uses **synthetic demo data only** and **must not** be used for real patient records or clinical decisions.
 
 ## 2. Problem Statement
-Hospitals depend on tightly connected operational workflows spanning registration, OPD scheduling, clinical consultations, inpatient admissions, bed allocation, billing, and discharge. Disconnected systems cause duplicate registrations, doctor double-bookings, conflicting bed assignments, billing calculation errors, and premature discharges with unsettled dues. CodeShape HIMS centralizes these operations into a single database-backed platform with enforced backend business rules.
+Hospitals depend on tightly connected operational workflows spanning registration, OPD scheduling, clinical consultations, inpatient admissions, bed allocation, billing, and discharge. Disconnected systems cause duplicate registrations, doctor double-bookings, conflicting bed assignments, billing calculation errors, and premature discharges with unsettled dues. HIMSS Portal centralizes these operations into a single database-backed platform with enforced backend business rules.
 
 ## 3. Project Objectives
-1. Deliver a complete, connected, persistent end-to-end patient journey within the 48-hour deadline.
-2. Enforce role-based access control (RBAC) on both frontend navigation and backend APIs.
+1. Deliver a complete, connected, persistent end-to-end patient journey across OPD and IPD operations.
+2. Enforce role-based access control (RBAC) and clinical data redaction on both frontend navigation and backend APIs.
 3. Guarantee data integrity for UHID generation, slot conflict prevention, bed allocation, financial calculations, and discharge gating.
-4. Deploy a publicly reachable application with seeded synthetic data and reviewer credentials.
+4. Deploy a publicly reachable application backed by serverless PostgreSQL with reproducible migrations and synthetic demo accounts.
 
 ## 4. User Roles
 | Role | Status in MVP | Primary Responsibilities |
@@ -54,4 +53,4 @@ Hospitals depend on tightly connected operational workflows spanning registratio
 ## 8. MVP Scope Boundaries & Assumptions
 - **In Scope:** Mandatory modules A–H, Admin/Reception/Doctor roles, synthetic demo data, cloud deployment, API docs, walkthrough.
 - **Out of Scope (Deferred):** Real payment gateways, insurance claims EDI, HL7/FHIR integration, pharmacy stock inventory, lab analyzer integration, SMS/email notifications.
-- **Assumptions:** Single-facility hospital MVP; currency is INR (`₹`) stored in integer paise (`100 paise = ₹1`); default healthcare tax rate is `0%` (configurable per bill).
+- **Assumptions:** Single-facility hospital architecture; currency is INR (`₹`) stored in integer paise (`100 paise = ₹1`); default healthcare tax rate is `5%` (`DEFAULT_TAX_RATE_BPS=500`, configurable per bill); admission auto-creates its primary bill cleanly.

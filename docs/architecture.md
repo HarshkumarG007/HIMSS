@@ -1,7 +1,7 @@
-# System Architecture — CodeShape HIMS
+# System Architecture — HIMSS Portal
 
 ## 1. High-Level Architecture
-CodeShape HIMS uses a **Modular Monolith** built on **Next.js (App Router) + TypeScript** backed by **PostgreSQL** via **Prisma ORM**.
+HIMSS Portal uses a **Modular Monolith** built on **Next.js (App Router) + TypeScript** backed by **Neon PostgreSQL** via **Prisma ORM**.
 
 ```text
 [ Browser (Desktop / Tablet / Mobile) ]
@@ -9,19 +9,20 @@ CodeShape HIMS uses a **Modular Monolith** built on **Next.js (App Router) + Typ
          ▼
 [ Next.js App Router (Node.js / Fluid Compute) ]
   ├── UI Pages & Client Components (src/app/(dashboard)/*)
-  ├── Route Protection Middleware (src/middleware.ts)
+  ├── Edge/Proxy Guard & Origin Check (src/proxy.ts)
   └── REST API Route Handlers (src/app/api/*)
          │
-         ├── Auth & RBAC Guards (src/lib/auth.ts, src/lib/rbac.ts)
+         ├── Auth & RBAC Matrix (src/lib/auth.ts, src/lib/rbac.ts)
+         ├── Pure Domain Libs (ist.ts, money.ts, rates.ts, uhid.ts)
          ├── Zod Input Validators (src/validators/*)
-         └── Domain Services Layer (src/services/*)
-                │  Prisma Client ($transaction)
+         └── Transactional Domain Services (src/services/*)
+                │  Prisma Client (withTransaction)
                 ▼
-         [ PostgreSQL Database ]
+         [ PostgreSQL Database (Partial Unique Indexes) ]
 ```
 
 ### Why Modular Monolith?
-- **48-Hour Velocity:** Single repository, single TypeScript codebase, zero CORS issues, shared Zod schemas between frontend forms and backend route handlers, and one deployment target.
+- **Engineering Velocity & Zero Distributed Overhead:** Single repository, single TypeScript codebase, zero CORS drift, shared Zod schemas between frontend forms and backend route handlers, and atomic SQL transactions without distributed sagas.
 - **Clean Separation of Concerns:** Route handlers remain thin HTTP adapters; all transactional business logic and invariants live in `src/services/*`.
 
 ## 2. Frontend Architecture

@@ -4,7 +4,7 @@ import bcrypt from "bcryptjs";
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log("Seeding CodeShape HIMS synthetic demo data...");
+  console.log("Seeding HIMSS Portal synthetic demo data...");
 
   const adminPasswordHash = await bcrypt.hash("Admin@1234", 10);
   const receptionPasswordHash = await bcrypt.hash("Reception@1234", 10);

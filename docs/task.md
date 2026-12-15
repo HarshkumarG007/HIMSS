@@ -1,16 +1,16 @@
 # Development Roadmap (`task.md`)
 
-**Deadline:** 17 December 2026, 6:00 PM IST
+**Author:** Harsh Kumar Gupta (`HarshkumarG007`) — HIMSS Portal
 
 ## PHASE 1 — PROJECT UNDERSTANDING
-- [x] Inspect existing project — `Completed`
+- [x] Inspect project baseline & architecture goals — `Completed`
 - [x] Review dependencies and local toolchain — `Completed`
 - [x] Audit documentation — `Completed`
 - [x] Identify existing functionality — `Completed`
 - [x] Identify technical risks — `Completed`
 
 ## PHASE 2 — REQUIREMENTS AND WORKFLOWS
-- [x] Analyze assignment requirements (`PRD.md`) — `Completed`
+- [x] Analyze clinical & operational requirements (`PRD.md`) — `Completed`
 - [x] Define user roles (`ADMIN`, `RECEPTION`, `DOCTOR`) — `Completed`
 - [x] Define patient journey — `Completed`
 - [x] Define appointment workflow — `Completed`
@@ -68,6 +68,8 @@
 - [x] Service/API integration & RBAC tests (slot conflict, bed locking, auto-bill on admission, consultation lock, Reception redaction, discharge dues gate, `401`/`403`) — `Completed`
 - [x] Database & billing invariant script (`npm run verify:invariants`) — `Completed`
 - [ ] Browser UI & responsive E2E smoke test — `Not started` (live HTTP E2E against PostgreSQL passed; Chrome remote debugging needed for automated browser check)
+- [x] Author portfolio-grade `README.md`, ASCII architecture, Mermaid workflows, and ADR journal — `Completed`
+- [x] Live walkthrough guide & verification checklist ([submission.md](submission.md)) — `Completed`
 
 ## PHASE 9 — DEPLOYMENT
 - [x] Create & rename Vercel project (`himss-portal`) linked to `HarshkumarG007/HIMSS` & configure `AUTH_SECRET` — `Completed`
@@ -76,9 +78,8 @@
 - [x] Verify live `/api/health` (`200 OK`, `db: "connected"`) and `/login` (`200`) on `https://himss-portal.vercel.app` — `Completed`
 - [x] Verify complete 8-step patient journey + security/override on `https://himss-portal.vercel.app` (`npm run verify:e2e`) — `Completed`
 
-## PHASE 10 — SUBMISSION
+## PHASE 10 — PORTFOLIO POLISH & LAUNCH
 - [x] Push clean GitHub repository (`https://github.com/HarshkumarG007/HIMSS`) — `Completed`
-- [x] Finalize `README.md` with setup, deployment & demo credentials — `Completed`
+- [x] Finalize `README.md` with architecture diagrams, ADR journal, setup & demo credentials — `Completed`
 - [x] Finalize API documentation (`docs/api.md`, `docs/openapi.yaml`, `docs/postman_collection.json`) — `Completed`
-- [ ] Capture 3–5 minute walkthrough recording / screenshots — `Not started`
-- [x] Prepare final submission packet template & walkthrough script ([submission.md](submission.md)) — `Completed` (candidate personal fields & walkthrough link left as placeholders)
+- [ ] Capture walkthrough recording / screenshots — `Not started`

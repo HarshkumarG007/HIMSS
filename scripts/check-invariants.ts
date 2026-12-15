@@ -1,5 +1,5 @@
 /**
- * Database invariant checker for CodeShape / HIMSS Portal.
+ * Database invariant checker for HIMSS Portal.
  * Usage: npm run verify:invariants
  */
 import { PrismaClient } from "@prisma/client";

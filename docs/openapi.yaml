@@ -1,10 +1,10 @@
 openapi: 3.0.3
 info:
-  title: CodeShape HIMS REST API
+  title: HIMSS Portal REST API
   version: 0.1.0
   description: |
-    Hospital Information Management System (Evaluation MVP) REST API.
-    Uses HttpOnly cookie authentication (`hims_session`) and backend RBAC (`ADMIN`, `RECEPTION`, `DOCTOR`).
+    Hospital Information & Management System (HIMSS Portal) REST API.
+    Uses HttpOnly cookie authentication (`hims_session`), same-origin mutating guard, and backend RBAC (`ADMIN`, `RECEPTION`, `DOCTOR`).
 servers:
   - url: https://himss-portal.vercel.app
     description: Live Production Server (Vercel + Neon PostgreSQL)

@@ -1,6 +1,6 @@
 # Development Rules & Coding Standards (`rules.md`)
 
-Every developer and AI coding agent working on CodeShape HIMS must strictly follow these conventions.
+Every contributor working on HIMSS Portal must follow these engineering conventions.
 
 ## 1. General Principles
 - **Inspect Before Modifying:** Read target files and related docs (`architecture.md`, `database.md`, `api.md`) before changing code.
@@ -14,7 +14,7 @@ Every developer and AI coding agent working on CodeShape HIMS must strictly foll
   - `src/app/api/**/route.ts`: Auth check, RBAC check, Zod validation, HTTP status mapping only. **Never** put raw business rules or multi-step Prisma transactions directly inside route handlers.
   - `src/services/*.ts`: Domain logic, Prisma queries, and `$transaction` boundaries.
   - `src/validators/*.ts`: Shared Zod schemas imported by both React forms and API routes.
-  - `src/lib/*.ts`: Cross-cutting utilities (`prisma.ts`, `auth.ts`, `rbac.ts`, `errors.ts`, `money.ts`, `uhid.ts`).
+  - `src/lib/*.ts`: Cross-cutting utilities (`prisma.ts`, `auth.ts`, `rbac.ts`, `errors.ts`, `money.ts`, `uhid.ts`, `ist.ts`, `rates.ts`).
 
 ## 3. API & Error Handling Standards
 - All API responses use `Content-Type: application/json`.

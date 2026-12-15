@@ -96,13 +96,13 @@ export function AppShell({
             <Activity className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-sm font-bold text-slate-900">CodeShape HIMS</p>
+            <p className="text-sm font-bold text-slate-900">HIMSS Portal</p>
             <p className="text-[11px] text-slate-500">Clinical Operations</p>
           </div>
         </div>
         {renderLinks()}
         <div className="border-t border-slate-200 p-3 text-[11px] text-slate-500">
-          Synthetic Demo MVP — Not for real clinical decisions.
+          HIMSS Portal — Synthetic Demo Workspace
         </div>
       </aside>
 
@@ -120,7 +120,7 @@ export function AppShell({
                   <Activity className="h-4 w-4" />
                 </div>
                 <span className="text-sm font-bold text-slate-900">
-                  CodeShape HIMS
+                  HIMSS Portal
                 </span>
               </div>
               <button
@@ -150,7 +150,7 @@ export function AppShell({
               <Menu className="h-5 w-5" />
             </button>
             <span className="hidden rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200 sm:inline-flex">
-              Evaluation MVP • Synthetic Data Only
+              Clinical Operations Suite • Synthetic Demo Data
             </span>
           </div>
 

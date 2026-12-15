@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "CodeShape HIMS API Collection",
-    "description": "End-to-end 8-step Hospital Information Management System (HIMS) evaluation MVP API collection. Defaults to live production (https://himss-portal.vercel.app); set baseUrl to http://localhost:3000 for local development.",
+    "name": "HIMSS Portal API Collection",
+    "description": "End-to-end 8-step Hospital Information & Management System (HIMSS Portal) API collection. Defaults to live production (https://himss-portal.vercel.app); set baseUrl to http://localhost:3000 for local development.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [

@@ -37,4 +37,4 @@ Deployment workflow:
 
 ## 5. Rollback Procedure
 - Vercel provides instant deployment promotion/rollback to the previous immutable build via Vercel Dashboard or `vercel rollback`.
-- Schema migrations are strictly additive/forward-only during the 48-hour cycle; if a migration fails before app rollout, restore pre-deploy snapshot or apply a corrective forward migration.
+- Schema migrations are strictly additive/forward-only; if a migration fails before app rollout, restore pre-deploy snapshot or apply a corrective forward migration.
