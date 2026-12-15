@@ -6,7 +6,7 @@ info:
     Hospital Information Management System (Evaluation MVP) REST API.
     Uses HttpOnly cookie authentication (`hims_session`) and backend RBAC (`ADMIN`, `RECEPTION`, `DOCTOR`).
 servers:
-  - url: https://codeshape-hims.vercel.app
+  - url: https://himss-portal.vercel.app
     description: Live Production Server (Vercel + Neon PostgreSQL)
   - url: http://localhost:3000
     description: Local Development Server

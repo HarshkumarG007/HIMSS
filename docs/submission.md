@@ -9,8 +9,8 @@
 - **Full Name:** `[Candidate Full Name]`
 - **Contact Number:** `[Candidate Contact Number]`
 - **GitHub Repository URL:** https://github.com/HarshkumarG007/HIMSS
-- **Live Frontend URL:** https://codeshape-hims.vercel.app
-- **Backend / API Base URL:** https://codeshape-hims.vercel.app/api *(modular monolith; `/api/health`, `/api/patients`, etc.)*
+- **Live Frontend URL:** https://himss-portal.vercel.app
+- **Backend / API Base URL:** https://himss-portal.vercel.app/api *(modular monolith; `/api/health`, `/api/patients`, etc.)*
 - **API Documentation:**
   - Endpoint reference: [docs/api.md](api.md)
   - OpenAPI 3.0 spec: [docs/openapi.yaml](openapi.yaml)
@@ -41,7 +41,7 @@
 ---
 
 ## Production Database & Live E2E Verification Status
-Verified live on `https://codeshape-hims.vercel.app` (Vercel `dpl_8FfjC8d693Kx5Pyht8RaTTwtTEpQ` + Neon `raspy-fire-63347580`):
+Verified live on `https://himss-portal.vercel.app` (Vercel `dpl_8FfjC8d693Kx5Pyht8RaTTwtTEpQ` + Neon `raspy-fire-63347580`):
 - `GET /api/health` → `200 OK` (`{"status":"ok","db":"connected"}`)
 - `prisma migrate deploy` (`20261215000000_init`) & `prisma db seed` applied cleanly.
-- `BASE_URL=https://codeshape-hims.vercel.app npm run verify:e2e` → Passed all 8 workflow steps, slot/bed conflict checks (`409`), RBAC (`401`/`403`), and audited Admin override (`DISCHARGE_DUES_OVERRIDE`).
+- `BASE_URL=https://himss-portal.vercel.app npm run verify:e2e` → Passed all 8 workflow steps, slot/bed conflict checks (`409`), RBAC (`401`/`403`), and audited Admin override (`DISCHARGE_DUES_OVERRIDE`).

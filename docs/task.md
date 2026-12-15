@@ -69,11 +69,11 @@
 - [ ] Browser UI & responsive E2E smoke test — `Not started` (live HTTP E2E against PostgreSQL passed; Chrome remote debugging needed for automated browser check)
 
 ## PHASE 9 — DEPLOYMENT
-- [x] Create Vercel project (`codeshape-hims`) linked to `HarshkumarG007/HIMSS` & configure `AUTH_SECRET` — `Completed`
+- [x] Create & rename Vercel project (`himss-portal`) linked to `HarshkumarG007/HIMSS` & configure `AUTH_SECRET` — `Completed`
 - [x] Provision & link Neon PostgreSQL (`raspy-fire-63347580`), apply `prisma migrate deploy` & `prisma db seed` — `Completed`
 - [x] Sync Neon `DATABASE_URL` to Vercel (`Production` & `Preview` Secret) & deploy (`dpl_8FfjC8d693Kx5Pyht8RaTTwtTEpQ`) — `Completed`
-- [x] Verify live `/api/health` (`200 OK`, `db: "connected"`) and `/login` (`200`) on `https://codeshape-hims.vercel.app` — `Completed`
-- [x] Verify complete 8-step patient journey + security/override on `https://codeshape-hims.vercel.app` (`npm run verify:e2e`) — `Completed`
+- [x] Verify live `/api/health` (`200 OK`, `db: "connected"`) and `/login` (`200`) on `https://himss-portal.vercel.app` — `Completed`
+- [x] Verify complete 8-step patient journey + security/override on `https://himss-portal.vercel.app` (`npm run verify:e2e`) — `Completed`
 
 ## PHASE 10 — SUBMISSION
 - [x] Push clean GitHub repository (`https://github.com/HarshkumarG007/HIMSS`) — `Completed`
