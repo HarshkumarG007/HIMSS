@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import { prisma, withTransaction } from "@/lib/prisma";
 import { calculateBillTotals, computeLineTotalPaise } from "@/lib/money";
 import { formatBillNumber } from "@/lib/uhid";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
@@ -157,7 +157,7 @@ export async function createBill(input: {
     unitPricePaise: number;
   }>;
 }) {
-  return prisma.$transaction(async (tx) => {
+  return withTransaction(async (tx) => {
     const patient = await tx.patient.findUnique({
       where: { id: input.patientId },
       select: { id: true },
@@ -262,7 +262,7 @@ export async function addBillItem(
     unitPricePaise: number;
   }
 ) {
-  return prisma.$transaction(async (tx) => {
+  return withTransaction(async (tx) => {
     await assertBillMutable(tx, billId);
 
     const totalPaise = computeLineTotalPaise(item.quantity, item.unitPricePaise);
@@ -291,7 +291,7 @@ export async function updateBillItem(
     unitPricePaise: number;
   }>
 ) {
-  return prisma.$transaction(async (tx) => {
+  return withTransaction(async (tx) => {
     await assertBillMutable(tx, billId);
 
     const existing = await tx.billItem.findFirst({
@@ -323,7 +323,7 @@ export async function updateBillItem(
 }
 
 export async function deleteBillItem(billId: string, itemId: string) {
-  return prisma.$transaction(async (tx) => {
+  return withTransaction(async (tx) => {
     await assertBillMutable(tx, billId);
 
     const existing = await tx.billItem.findFirst({
@@ -343,7 +343,7 @@ export async function updateBillAdjustments(
   billId: string,
   patch: { discountPaise?: number; taxRateBps?: number }
 ) {
-  return prisma.$transaction(async (tx) => {
+  return withTransaction(async (tx) => {
     await assertBillMutable(tx, billId);
 
     await tx.bill.update({
@@ -377,7 +377,7 @@ export async function recordPayment(
     throw unprocessable("Invalid payment timestamp");
   }
 
-  return prisma.$transaction(async (tx) => {
+  return withTransaction(async (tx) => {
     const bill = await tx.bill.findUnique({
       where: { id: billId },
       select: { id: true, balancePaise: true, grandTotalPaise: true },

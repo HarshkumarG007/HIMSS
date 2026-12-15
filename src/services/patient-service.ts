@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import { prisma, withTransaction } from "@/lib/prisma";
 import { conflict, notFound } from "@/lib/errors";
 import { formatUhid } from "@/lib/uhid";
 import type { Gender } from "@prisma/client";
@@ -53,7 +53,7 @@ export async function createPatient(input: {
   const normalizedTargetPhone = normalizePhoneDigits(input.phone);
   const normalizedTargetName = input.fullName.trim().toLowerCase();
 
-  return prisma.$transaction(async (tx) => {
+  return withTransaction(async (tx) => {
     const candidates = await tx.patient.findMany({
       where: {
         fullName: { equals: input.fullName.trim(), mode: "insensitive" },

@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import { prisma, withTransaction } from "@/lib/prisma";
 import {
   badRequest,
   conflict,
@@ -73,7 +73,7 @@ export async function processDischarge(
     throw unprocessable("Invalid discharge date/time");
   }
 
-  return prisma.$transaction(async (tx) => {
+  return withTransaction(async (tx) => {
     const admission = await tx.admission.findUnique({
       where: { id: input.admissionId },
       include: {

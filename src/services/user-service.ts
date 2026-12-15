@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import { prisma, withTransaction } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
 import type { UserRole } from "@prisma/client";
@@ -41,7 +41,7 @@ export async function createUser(
 
   const passwordHash = await hashPassword(input.password);
 
-  return prisma.$transaction(async (tx) => {
+  return withTransaction(async (tx) => {
     const user = await tx.user.create({
       data: {
         name: input.name,
@@ -103,7 +103,7 @@ export async function updateUser(
     ? await hashPassword(input.password)
     : undefined;
 
-  return prisma.$transaction(async (tx) => {
+  return withTransaction(async (tx) => {
     const updated = await tx.user.update({
       where: { id },
       data: {

@@ -170,7 +170,10 @@ async function main() {
     department: drSharma.department,
     reason: "Inpatient observation",
   });
-  assert(admRes.status === 201 && admRes.json.data?.admission.id, "Step 4/5 admission failed");
+  assert(
+    admRes.status === 201 && admRes.json.data?.admission.id,
+    `Step 4/5 admission failed (${admRes.status}): ${JSON.stringify(admRes.json)}`
+  );
   const admissionId = admRes.json.data.admission.id;
 
   // Attempt allocating the same occupied bed again -> 409

@@ -39,16 +39,18 @@
 
 - **Testing:**
   - `npm run typecheck`, `npm run lint`, `npm test` (`4` files, `30/30` tests), and `npm run build:webpack` (`40` routes) all passing.
-  - **Live DB E2E (`npm run verify:e2e`):** Passed all 8 clinical workflow steps + RBAC (`401`/`403`) + conflict (`409`) + audited Admin discharge override (`DISCHARGE_DUES_OVERRIDE` in `/api/audit-logs`) checks against live Docker PostgreSQL 16 (`127.0.0.1:55432`) and local Next.js server (`http://localhost:3000`).
+  - **Live DB E2E (`npm run verify:e2e`):** Passed all 8 clinical workflow steps + RBAC (`401`/`403`) + conflict (`409`) + audited Admin discharge override (`DISCHARGE_DUES_OVERRIDE` in `/api/audit-logs`) against live **Neon PostgreSQL (`raspy-fire-63347580`)** after introducing shared `withTransaction` (`maxWait: 10000, timeout: 20000`) for cloud RTT resilience.
   - **SSR & Protected Route Rendering:** Verified unauthenticated redirects (`307`) on all 12 protected routes and authenticated `200 OK` rendering on all 14 frontend routes (including `/patients/[id]` and `/billing/[id]`).
   - **Browser DevTools Walkthrough:** Blocked because Chrome remote debugging (`chrome://inspect/#remote-debugging`) is not enabled (`DevToolsActivePort` missing).
 - **GitHub & Deployment:**
   - GitHub repository pushed at `https://github.com/HarshkumarG007/HIMSS` (`main`).
-  - Vercel project `codeshape-hims` (`prj_yOsMlAObua1gq1rZUIQXHo8qU3sP`) deployed `READY` at `https://codeshape-hims.vercel.app` (`/login` returns `200`, `/api/health` returns `503` awaiting production `DATABASE_URL` via Vercel Marketplace/Storage).
+  - Neon project `raspy-fire-63347580` (`org-cool-math-22842833`) linked via `neon init` (`neon.ts`, `.env` populated, MCP configured), migrated (`20261215000000_init`), and seeded (`prisma/seed.ts`).
+  - Vercel project `codeshape-hims` (`prj_yOsMlAObua1gq1rZUIQXHo8qU3sP`) deployed `READY` at `https://codeshape-hims.vercel.app` (`/login` returns `200`, `/api/health` returns `503` awaiting syncing Neon `DATABASE_URL` into Vercel env vars).
   - Prepared submission packet template & 10-step walkthrough script in `docs/submission.md`.
   - Added MIT `LICENSE` file and License reference in `README.md`.
 
 ## 6. Next Recommended Task
 
-- Enable Chrome remote debugging (`chrome://inspect/#remote-debugging`) if you want automated browser UI & screenshot verification on `http://localhost:3000`.
-- Add managed PostgreSQL (`Prisma Postgres` or `Neon`) in Vercel Storage for `codeshape-hims` (or share a cloud `DATABASE_URL`), run `npx prisma migrate deploy && npx prisma db seed` against production, and verify `BASE_URL=https://codeshape-hims.vercel.app npm run verify:e2e`.
+- Restart the agent if needed to load the newly configured Neon MCP server (`C:\Users\Lenovo\.gemini\config\mcp_config.json`).
+- Sync Neon `DATABASE_URL` to Vercel project `codeshape-hims` (via `npx vercel login` + `npx vercel env add` or Vercel Dashboard Environment Variables), redeploy, and run `BASE_URL=https://codeshape-hims.vercel.app npm run verify:e2e`.
+- Enable Chrome remote debugging (`chrome://inspect/#remote-debugging`) if automated browser UI verification/screenshots are desired.

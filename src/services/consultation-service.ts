@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import { prisma, withTransaction } from "@/lib/prisma";
 import { conflict, forbidden, notFound } from "@/lib/errors";
 import type { AuthenticatedUser } from "@/lib/rbac";
 
@@ -37,7 +37,7 @@ export async function saveConsultation(
   },
   actor: AuthenticatedUser
 ) {
-  return prisma.$transaction(async (tx) => {
+  return withTransaction(async (tx) => {
     const appointment = await tx.appointment.findUnique({
       where: { id: input.appointmentId },
       include: { consultation: { select: { id: true } } },

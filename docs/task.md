@@ -40,7 +40,7 @@
 - [x] Initialize Git repository, `.gitignore`, and `origin` remote — `Completed`
 - [x] Initialize Next.js + TypeScript + Tailwind CSS project via `npm` — `Completed`
 - [x] Create `.env.example` and `docker-compose.yml` — `Completed`
-- [x] Configure `.env` & verify live PostgreSQL connection (`prisma migrate deploy && prisma db seed`) — `Completed` (Docker Postgres 16 on port `55432`)
+- [x] Configure `.env` & verify live PostgreSQL connection (`prisma migrate deploy && prisma db seed`) — `Completed` (Neon Postgres `raspy-fire-63347580`)
 - [x] Implement Prisma schema, SQL migration (with partial unique indexes), Prisma Client & `seed.ts` — `Completed`
 - [x] Configure authentication (`bcryptjs` + `jose` cookie), `proxy.ts` & RBAC guards — `Completed`
 - [x] Configure API error handling & Zod validation — `Completed`
@@ -70,10 +70,10 @@
 
 ## PHASE 9 — DEPLOYMENT
 - [x] Create Vercel project (`codeshape-hims`) linked to `HarshkumarG007/HIMSS` & configure `AUTH_SECRET` — `Completed`
-- [ ] Configure production PostgreSQL (`DATABASE_URL` via Vercel Storage/Marketplace) — `Not started`
-- [ ] Deploy application & verify `/api/health` — `Not started`
-- [ ] Run `prisma migrate deploy` & `prisma db seed` — `Not started`
-- [ ] Verify complete 8-step patient journey on live deployed URL — `Not started`
+- [x] Provision & link Neon PostgreSQL (`raspy-fire-63347580`), apply `prisma migrate deploy` & `prisma db seed` — `Completed`
+- [ ] Sync Neon `DATABASE_URL` to Vercel project env & redeploy — `Not started` (requires `vercel login` or adding `DATABASE_URL` in Vercel Dashboard)
+- [x] Deploy initial application & verify `/login` (`200`) / `/api/health` (`503` awaiting Vercel `DATABASE_URL`) — `Completed`
+- [ ] Verify complete 8-step patient journey on `https://codeshape-hims.vercel.app` — `Not started` (passed against Neon via local server; awaiting Vercel `DATABASE_URL` sync)
 
 ## PHASE 10 — SUBMISSION
 - [x] Push clean GitHub repository (`https://github.com/HarshkumarG007/HIMSS`) — `Completed`

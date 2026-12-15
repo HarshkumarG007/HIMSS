@@ -98,6 +98,7 @@ vi.mock("@/lib/auth", async (importOriginal) => {
 
 vi.mock("@/lib/prisma", () => ({
   prisma: prismaMock,
+  withTransaction: prismaMock.$transaction,
 }));
 
 import { GET as getUsers, POST as createUser } from "@/app/api/users/route";

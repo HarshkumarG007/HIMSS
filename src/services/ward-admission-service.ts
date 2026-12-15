@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import { prisma, withTransaction } from "@/lib/prisma";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
 import type { AdmissionStatus, BedStatus, BedType, WardType } from "@prisma/client";
 
@@ -69,7 +69,7 @@ export async function updateBedStatus(
   bedId: string,
   nextStatus: Exclude<BedStatus, "OCCUPIED">
 ) {
-  return prisma.$transaction(async (tx) => {
+  return withTransaction(async (tx) => {
     const bed = await tx.bed.findUnique({
       where: { id: bedId },
       include: {
@@ -188,13 +188,26 @@ export async function createAdmission(
     throw unprocessable("Invalid admission date/time");
   }
 
-  return prisma.$transaction(async (tx) => {
-    const [patient, doctor, existingActiveAdmission, bed] = await Promise.all([
-      tx.patient.findUnique({ where: { id: input.patientId }, select: { id: true } }),
-      tx.doctor.findUnique({
-        where: { id: input.attendingDoctorId },
-        select: { id: true, active: true },
-      }),
+  const [patient, doctor] = await Promise.all([
+    prisma.patient.findUnique({ where: { id: input.patientId }, select: { id: true } }),
+    prisma.doctor.findUnique({
+      where: { id: input.attendingDoctorId },
+      select: { id: true, active: true },
+    }),
+  ]);
+
+  if (!patient) {
+    throw notFound("Selected patient not found");
+  }
+  if (!doctor) {
+    throw notFound("Selected attending doctor not found");
+  }
+  if (!doctor.active) {
+    throw unprocessable("Attending doctor profile is inactive");
+  }
+
+  return withTransaction(async (tx) => {
+    const [existingActiveAdmission, bed] = await Promise.all([
       tx.admission.findFirst({
         where: { patientId: input.patientId, status: "ADMITTED" },
         select: { id: true },
@@ -205,15 +218,6 @@ export async function createAdmission(
       }),
     ]);
 
-    if (!patient) {
-      throw notFound("Selected patient not found");
-    }
-    if (!doctor) {
-      throw notFound("Selected attending doctor not found");
-    }
-    if (!doctor.active) {
-      throw unprocessable("Attending doctor profile is inactive");
-    }
     if (existingActiveAdmission) {
       throw conflict(
         "This patient already has an active IPD admission",
