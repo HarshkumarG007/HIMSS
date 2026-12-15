@@ -40,7 +40,7 @@
 - **Testing:**
   - `npm run typecheck`, `npm run lint`, `npm test` (`5` files, `38/38` tests), and `npm run build:webpack` (`40` routes) all passing.
   - Added `Asia/Kolkata` IST helpers (`src/lib/ist.ts`), sample rate catalog (`src/lib/rates.ts`), central `ROLE_PERMISSIONS` matrix (`src/lib/rbac.ts`), same-origin CSRF check on mutating `/api/*` (`src/proxy.ts`), auto-bill creation inside `createAdmission()`, completed-consultation immutability lock, Reception clinical privacy redaction, non-cash payment reference requirement, `ADMIN`-only bed status edits + `AuditLog` coverage on bill/bed mutations, 30-min IST slot picker, 1-click Stay Bed Charge & Quick-Pick UI, and `scripts/check-invariants.ts`.
-  - `npm run verify:invariants` passed against Neon PostgreSQL (`1` occupied bed == `1` active admission, `8` bills recomputed cleanly).
+  - `npm run verify:invariants` passed against Neon PostgreSQL right after `npm run db:reset-demo` (`1` occupied bed == `1` active admission, `1` clean seeded bill verified; baseline restored cleanly to `4` patients, `4` doctors, `3` wards, `10` beds, `2` appointments, `1` admission, `1` bill).
 - **Live Production E2E (`BASE_URL=https://himss-portal.vercel.app npm run verify:e2e`):** Passed all 8 clinical workflow steps + RBAC (`401`/`403`) + conflict (`409`) + audited Admin discharge override (`DISCHARGE_DUES_OVERRIDE` in `/api/audit-logs`) against live Vercel production + **Neon PostgreSQL (`raspy-fire-63347580`)**.
 - **SSR & Protected Route Rendering:** Verified unauthenticated redirects (`307`) on all protected routes and authenticated `200 OK` rendering across all frontend routes.
 - **Browser DevTools Walkthrough:** Blocked because Chrome remote debugging (`chrome://inspect/#remote-debugging`) is not enabled (`DevToolsActivePort` missing).
@@ -54,4 +54,4 @@
 
 ## 6. Next Recommended Task
 
-- Sign back in to Vercel plugin (or redeploy via CLI) if pushing additional commits so `https://himss-portal.vercel.app` picks up the `HIMSS Portal` branding, then optionally enable `chrome://inspect/#remote-debugging` for screenshots/walkthrough capture.
+- Enable Chrome remote debugging (`chrome://inspect/#remote-debugging`) in Google Chrome and ask to run the live Browser UI & screenshot pass on `https://himss-portal.vercel.app`.

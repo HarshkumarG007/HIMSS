@@ -310,10 +310,12 @@ HIMSS/
 ├── prisma/
 │   ├── schema.prisma            # Master blueprint of all hospital tables & relationships
 │   ├── migrations/              # Versioned SQL setup including partial unique indexes (slot/bed locks)
-│   └── seed.ts                  # Creates realistic fake doctors, wards, beds, patients & login accounts
+│   ├── seed-data.ts             # Shared synthetic demo dataset builder (4 staff, 4 doctors, 3 wards, 10 beds, 4 patients)
+│   └── seed.ts                  # Idempotent CLI seed runner invoking seed-data.ts
 ├── scripts/
 │   ├── verify-live-workflow.ts  # Automated "mystery patient" test exercising all 8 hospital steps end to end
-│   └── check-invariants.ts      # Auditor script proving beds match admissions & every bill adds up to the paisa
+│   ├── check-invariants.ts      # Auditor script proving beds match admissions & every bill adds up to the paisa
+│   └── reset-demo.ts            # One-command FK-ordered database reset restoring clean synthetic demo data
 ├── tests/
 │   ├── unit/                    # Fast checks on money math, UHID format, IST dates, Zod rules & auth helpers
 │   └── integration/             # Role permission & race-condition safety tests across API routes
@@ -378,8 +380,9 @@ Follow the 10-screen walkthrough in [docs/submission.md](docs/submission.md) to 
    npm run verify:invariants # Verifies bed/admission parity & recomputes every DB bill
    npm run build             # (or npm run build:webpack on restricted Windows sandboxes)
    ```
-6. **Run end-to-end live verification against deployed URL:**
+6. **Reset demo data & run live end-to-end verification:**
    ```bash
+   npm run db:reset-demo     # Cleanly wipes and re-seeds synthetic demo baseline
    BASE_URL=https://himss-portal.vercel.app npm run verify:e2e
    ```
 

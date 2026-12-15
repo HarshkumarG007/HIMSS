@@ -67,6 +67,7 @@
 - [x] Unit tests (UHID, billing math, IST helpers, permission matrix, Zod validation, password/JWT/RBAC helpers) — `Completed`
 - [x] Service/API integration & RBAC tests (slot conflict, bed locking, auto-bill on admission, consultation lock, Reception redaction, discharge dues gate, `401`/`403`) — `Completed`
 - [x] Database & billing invariant script (`npm run verify:invariants`) — `Completed`
+- [x] Shared seed helper (`prisma/seed-data.ts`) & one-command demo reset (`scripts/reset-demo.ts`) — `Completed`
 - [ ] Browser UI & responsive E2E smoke test — `Not started` (live HTTP E2E against PostgreSQL passed; Chrome remote debugging needed for automated browser check)
 - [x] Author portfolio-grade `README.md`, ASCII architecture, Mermaid workflows, and ADR journal — `Completed`
 - [x] Live walkthrough guide & verification checklist ([submission.md](submission.md)) — `Completed`

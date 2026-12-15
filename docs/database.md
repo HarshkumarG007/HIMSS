@@ -114,9 +114,10 @@ All calculations run inside `prisma.$transaction`:
 7. `balancePaise = MAX(0, grandTotalPaise - amountPaidPaise)`
 8. `paymentStatus = amountPaidPaise === 0 ? 'UNPAID' : (balancePaise === 0 ? 'PAID' : 'PARTIALLY_PAID')`
 
-## 5. Seed Data Plan (`prisma/seed.ts`)
-Idempotent seed script generating purely synthetic demo data:
-- **Users (3 Reviewer Accounts):** `admin@hims.demo` (`ADMIN`), `reception@hims.demo` (`RECEPTION`), `dr.sharma@hims.demo` (`DOCTOR`, linked to Dr. Aarav Sharma).
+## 5. Seed Data & Reset Plan (`prisma/seed.ts`, `scripts/reset-demo.ts`)
+Shared idempotent seed builder (`prisma/seed-data.ts`) generating purely synthetic demo data:
+- **Users (4 Demo Accounts):** `admin@hims.demo` (`ADMIN`), `reception@hims.demo` (`RECEPTION`), `dr.sharma@hims.demo` (`DOCTOR`, linked to Dr. Aarav Sharma), `dr.iyer@hims.demo` (`DOCTOR`, linked to Dr. Meera Iyer).
 - **Doctors (4):** Cardiology, General Medicine, Orthopedics, Pediatrics.
-- **Wards (3) & Beds (10):** General Ward (4 beds, `₹1,500/day`), Semi-Private Ward (3 beds, `₹3,000/day`), ICU (3 beds, `₹6,500/day`) — mix of `AVAILABLE`, `OCCUPIED` (with 1 pre-seeded sample admission for dashboard metrics), `CLEANING`, and `MAINTENANCE`.
-- **Sample Patients (4), Appointments (3), Bills/Payments:** Enough realistic synthetic records so dashboard metrics are populated immediately while leaving plenty of `AVAILABLE` beds for the reviewer's end-to-end test.
+- **Wards (3) & Beds (10):** General Ward (4 beds, `₹1,500/day`), Semi-Private Ward (3 beds, `₹3,000/day`), ICU (3 beds, `₹6,500/day`) — mix of `AVAILABLE` (7), `OCCUPIED` (1 with pre-seeded active admission & partially paid bill `BILL-YYYY-00001`), `CLEANING` (1), and `MAINTENANCE` (1).
+- **Sample Patients (4) & IST Appointments (2):** Realistic synthetic baseline ready for walkthroughs and E2E verification.
+- **Clean Reset (`npm run db:reset-demo`):** `scripts/reset-demo.ts` runs FK-ordered deletes inside `prisma.$transaction` and re-invokes `seedDemoDatabase(prisma)` to restore the clean baseline.
