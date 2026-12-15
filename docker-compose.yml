@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: hims_local_dev
       POSTGRES_DB: hims_db
     ports:
-      - "5432:5432"
+      - "55432:5432"
     volumes:
       - hims_pgdata:/var/lib/postgresql/data
     healthcheck:

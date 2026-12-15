@@ -40,7 +40,7 @@
 - [x] Initialize Git repository, `.gitignore`, and `origin` remote — `Completed`
 - [x] Initialize Next.js + TypeScript + Tailwind CSS project via `npm` — `Completed`
 - [x] Create `.env.example` and `docker-compose.yml` — `Completed`
-- [ ] Configure `.env` & verify live PostgreSQL connection (`prisma migrate deploy && prisma db seed`) — `Not started` (awaiting running local/cloud PostgreSQL `DATABASE_URL`)
+- [x] Configure `.env` & verify live PostgreSQL connection (`prisma migrate deploy && prisma db seed`) — `Completed` (Docker Postgres 16 on port `55432`)
 - [x] Implement Prisma schema, SQL migration (with partial unique indexes), Prisma Client & `seed.ts` — `Completed`
 - [x] Configure authentication (`bcryptjs` + `jose` cookie), `proxy.ts` & RBAC guards — `Completed`
 - [x] Configure API error handling & Zod validation — `Completed`
@@ -60,13 +60,13 @@
 
 ## PHASE 7 — INTEGRATION
 - [x] Connect frontend forms/tables to REST APIs — `Completed`
-- [ ] Verify end-to-end 8-step workflow against live PostgreSQL instance — `Not started` (requires running PostgreSQL `DATABASE_URL`)
+- [x] Verify end-to-end 8-step workflow against live PostgreSQL instance (`npm run verify:e2e`) — `Completed`
 - [x] Verify business rules & RBAC state transitions via automated service/API tests — `Completed`
 
 ## PHASE 8 — TESTING
 - [x] Unit tests (UHID, billing math, Zod validation, password/JWT/RBAC helpers) — `Completed`
 - [x] Service/API integration & RBAC tests (mocked DB layer for slot conflict, bed locking, discharge dues gate, `401`/`403`) — `Completed`
-- [ ] Live DB integration & browser responsive E2E smoke test — `Not started` (requires running PostgreSQL + local/cloud runtime)
+- [ ] Browser UI & responsive E2E smoke test — `Not started` (live HTTP E2E against PostgreSQL passed; Chrome remote debugging needed for automated browser check)
 
 ## PHASE 9 — DEPLOYMENT
 - [x] Create Vercel project (`codeshape-hims`) linked to `HarshkumarG007/HIMSS` & configure `AUTH_SECRET` — `Completed`

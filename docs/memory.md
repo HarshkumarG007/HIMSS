@@ -32,15 +32,19 @@
 ## 4. Environment Audit Notes & Known Constraints
 
 - `pnpm -v` fails inside the Windows sandbox (`Access is denied` on `AppData\Local\pnpm\config\config.yaml`) -> using `npm` consistently.
-- Local PostgreSQL (`127.0.0.1:5432`) is listening on the host (sandbox blocks loopback TCP, verified via host probe) and prompts for password authentication (`fe_sendauth: no password supplied`); Docker Desktop daemon is not running -> awaiting `.env` with PostgreSQL `DATABASE_URL` / `DIRECT_URL` (local password or Neon/Supabase).
-- Created `docs/openapi.yaml`, `docs/postman_collection.json`, and `scripts/verify-live-workflow.ts` (`npm run verify:e2e`) to verify all 8 workflow steps over HTTP against a running app + PostgreSQL DB.
-- `vercel` and `gh` CLIs are not currently on `PATH`, and no plugin accounts are signed in yet (`list_plugin_accounts`).
+- Host Windows PostgreSQL processes already occupy ports `5432` and `5433`, so `docker-compose.yml` maps the project's Docker PostgreSQL 16 container (`hims_postgres`) to `127.0.0.1:55432`.
+- Automated Chrome DevTools browser verification requires Chrome running with remote debugging enabled (`chrome://inspect/#remote-debugging`).
 
 ## 5. Testing & Deployment Status
 
-- **Testing:** Unit & mocked RBAC/workflow API tests passing via `npm test` (`tests/unit/money-uhid.test.ts`, `tests/unit/auth-validators.test.ts`, `tests/unit/validators.test.ts`, `tests/integration/workflow-rbac.test.ts` — 4 files, 30/30 tests). `npm run typecheck`, `npm run lint`, and `npm run build:webpack` passing. Live PostgreSQL integration & browser E2E testing pending `DATABASE_URL`.
-- **GitHub & Deployment:** Repository pushed cleanly to `https://github.com/HarshkumarG007/HIMSS` (`main`). Vercel project `codeshape-hims` (`prj_yOsMlAObua1gq1rZUIQXHo8qU3sP`, team `team_AHIoC5iKoSClETzKaA8weptY`) created & linked with `AUTH_SECRET` configured. Pending: add managed PostgreSQL (`DATABASE_URL`), verify deployment, run `npx prisma migrate deploy && npx prisma db seed`, and execute live E2E verification (`npm run verify:e2e`).
+- **Testing:**
+  - `npm run typecheck`, `npm run lint`, `npm test` (`4` files, `30/30` tests), and `npm run build:webpack` (`40` routes) all passing.
+  - **Live DB E2E (`npm run verify:e2e`):** Passed all 8 clinical workflow steps + RBAC (`401`/`403`) + conflict (`409`) checks against live Docker PostgreSQL 16 (`127.0.0.1:55432`) and local Next.js server (`http://localhost:3000`).
+- **GitHub & Deployment:**
+  - GitHub repository pushed at `https://github.com/HarshkumarG007/HIMSS` (`main`).
+  - Vercel project `codeshape-hims` (`prj_yOsMlAObua1gq1rZUIQXHo8qU3sP`) deployed `READY` at `https://codeshape-hims.vercel.app` (`/login` returns `200`, `/api/health` returns `503` awaiting production `DATABASE_URL` via Vercel Marketplace/Storage).
 
 ## 6. Next Recommended Task
 
-- Provision managed PostgreSQL (`Prisma Postgres` or `Neon`) in Vercel Storage for `codeshape-hims` (or provide `DATABASE_URL` in `.env`), trigger production deployment, run `npx prisma migrate deploy && npx prisma db seed`, and run `BASE_URL=<live-url> npm run verify:e2e` + browser walkthrough.
+- Enable Chrome remote debugging (`chrome://inspect/#remote-debugging`) if you want automated browser UI & screenshot verification on `http://localhost:3000`.
+- Add managed PostgreSQL (`Prisma Postgres` or `Neon`) in Vercel Storage for `codeshape-hims` (or share a cloud `DATABASE_URL`), run `npx prisma migrate deploy && npx prisma db seed` against production, and verify `BASE_URL=https://codeshape-hims.vercel.app npm run verify:e2e`.
