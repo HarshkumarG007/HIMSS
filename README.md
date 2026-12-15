@@ -2,6 +2,10 @@
 
 A responsive, full-stack, role-aware Hospital Information Management System built for the **CodeShape Software Solutions Pvt. Ltd. — 48-Hour Full-Stack Development Challenge**.
 
+- **Live Production App:** https://codeshape-hims.vercel.app
+- **Source Repository:** https://github.com/HarshkumarG007/HIMSS
+- **Submission Packet & Walkthrough Script:** [docs/submission.md](docs/submission.md)
+
 > **Important Disclaimer:** This application uses **synthetic demo data only**. It is an evaluation MVP and **must not** be used for real patient records or clinical decisions.
 
 ---
@@ -76,9 +80,11 @@ Full API specifications are maintained in:
 - [docs/openapi.yaml](docs/openapi.yaml) — OpenAPI 3.0.3 specification
 - [docs/postman_collection.json](docs/postman_collection.json) — Importable Postman collection matching the 8-step reviewer workflow
 
-Automated live end-to-end verification script (against a running app + seeded PostgreSQL DB):
+Automated live end-to-end verification script (against local dev or the live Vercel deployment):
 ```bash
 npm run verify:e2e
+# Or against live production:
+BASE_URL=https://codeshape-hims.vercel.app npm run verify:e2e
 ```
 - `GET /api/health` — App & PostgreSQL health check
 - `POST /api/auth/login` | `POST /api/auth/logout` | `GET /api/auth/me`
@@ -95,14 +101,13 @@ npm run verify:e2e
 
 ---
 
-## Deployment Steps (Vercel + Managed PostgreSQL)
+## Deployment Steps (Vercel + Neon PostgreSQL)
 
-See [docs/deployment.md](docs/deployment.md) for full details:
-1. Provision managed PostgreSQL (Prisma Postgres, Neon, or Supabase) via Vercel Marketplace.
-2. Configure `DATABASE_URL` and `AUTH_SECRET` in Vercel.
-3. Deploy the GitHub repository on Vercel (`npm run build`).
-4. Run `npx prisma migrate deploy` and `npx prisma db seed` against the production database.
-5. Verify `GET /api/health` and complete the 8-step patient workflow on the live URL.
+Live deployment runs on **Vercel** (`https://codeshape-hims.vercel.app`) backed by **Neon PostgreSQL** (see [docs/deployment.md](docs/deployment.md) for full details):
+1. Provision managed PostgreSQL (Neon Postgres `raspy-fire-63347580`) and configure `DATABASE_URL` and `AUTH_SECRET` in Vercel environment variables (`Production` & `Preview`).
+2. Deploy the GitHub repository (`HarshkumarG007/HIMSS`) on Vercel (`npm run build`).
+3. Run `npx prisma migrate deploy` and `npx prisma db seed` against the production database.
+4. Verify `GET https://codeshape-hims.vercel.app/api/health` (`200 OK`, `db: "connected"`) and run `BASE_URL=https://codeshape-hims.vercel.app npm run verify:e2e`.
 
 ---
 
