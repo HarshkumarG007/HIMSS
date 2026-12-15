@@ -1,0 +1,175 @@
+import { prisma } from "@/lib/prisma";
+import {
+  badRequest,
+  conflict,
+  forbidden,
+  notFound,
+  unprocessable,
+} from "@/lib/errors";
+import { formatPaiseToInr } from "@/lib/money";
+import type { AuthenticatedUser } from "@/lib/rbac";
+
+export async function listDischarges(params?: { q?: string }) {
+  const q = (params?.q ?? "").trim();
+
+  return prisma.discharge.findMany({
+    where: q
+      ? {
+          OR: [
+            {
+              admission: {
+                patient: { fullName: { contains: q, mode: "insensitive" } },
+              },
+            },
+            {
+              admission: {
+                patient: { uhid: { contains: q, mode: "insensitive" } },
+              },
+            },
+            { diagnosis: { contains: q, mode: "insensitive" } },
+          ],
+        }
+      : {},
+    include: {
+      dischargedBy: { select: { id: true, name: true, role: true } },
+      overrideBy: { select: { id: true, name: true, role: true } },
+      admission: {
+        include: {
+          patient: { select: { id: true, uhid: true, fullName: true, phone: true } },
+          attendingDoctor: { select: { id: true, name: true, department: true } },
+          bed: { include: { ward: { select: { name: true } } } },
+          bill: {
+            select: {
+              id: true,
+              billNumber: true,
+              grandTotalPaise: true,
+              amountPaidPaise: true,
+              balancePaise: true,
+              paymentStatus: true,
+            },
+          },
+        },
+      },
+    },
+    orderBy: { dischargeAt: "desc" },
+  });
+}
+
+export async function processDischarge(
+  input: {
+    admissionId: string;
+    dischargeAt?: string;
+    diagnosis: string;
+    summary: string;
+    advice: string;
+    followUp?: string | null;
+    allowPendingDuesOverride?: boolean;
+    overrideReason?: string | null;
+  },
+  actor: AuthenticatedUser
+) {
+  const dischargeAt = input.dischargeAt ? new Date(input.dischargeAt) : new Date();
+  if (Number.isNaN(dischargeAt.getTime())) {
+    throw unprocessable("Invalid discharge date/time");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const admission = await tx.admission.findUnique({
+      where: { id: input.admissionId },
+      include: {
+        bed: true,
+        bill: true,
+        discharge: { select: { id: true } },
+      },
+    });
+
+    if (!admission) {
+      throw notFound("Admission record not found");
+    }
+
+    if (admission.status === "DISCHARGED" || admission.discharge) {
+      throw conflict("This admission has already been discharged", "ALREADY_DISCHARGED");
+    }
+
+    const bill = admission.bill;
+    const hasUnpaidBalance = !bill || bill.balancePaise > 0;
+    let adminOverrideUsed = false;
+    let cleanOverrideReason: string | null = null;
+
+    if (hasUnpaidBalance) {
+      if (!input.allowPendingDuesOverride) {
+        const message = !bill
+          ? "Discharge blocked: no final bill has been created for this admission. Generate and settle the bill first, or request an Admin override."
+          : `Discharge blocked: outstanding balance of ${formatPaiseToInr(bill.balancePaise)} remains on ${bill.billNumber}. Settle all dues before discharge.`;
+        throw conflict(message, "OUTSTANDING_DUES_BLOCKED");
+      }
+
+      if (actor.role !== "ADMIN") {
+        throw forbidden(
+          "Only an authorized Admin can override pending dues at discharge"
+        );
+      }
+
+      cleanOverrideReason = (input.overrideReason ?? "").trim();
+      if (cleanOverrideReason.length < 10) {
+        throw badRequest(
+          "An override reason of at least 10 characters is required for Admin dues override",
+          { overrideReason: ["Provide a clear reason (at least 10 characters)"] }
+        );
+      }
+
+      adminOverrideUsed = true;
+    }
+
+    const discharge = await tx.discharge.create({
+      data: {
+        admissionId: admission.id,
+        dischargedById: actor.id,
+        dischargeAt,
+        diagnosis: input.diagnosis,
+        summary: input.summary,
+        advice: input.advice,
+        followUp: input.followUp ?? null,
+        finalStatus: "DISCHARGED",
+        adminOverrideUsed,
+        overrideReason: cleanOverrideReason,
+        overrideById: adminOverrideUsed ? actor.id : null,
+      },
+    });
+
+    const updatedAdmission = await tx.admission.update({
+      where: { id: admission.id },
+      data: { status: "DISCHARGED" },
+    });
+
+    const releasedBed = await tx.bed.update({
+      where: { id: admission.bedId },
+      data: { status: "AVAILABLE" },
+    });
+
+    if (adminOverrideUsed) {
+      await tx.auditLog.create({
+        data: {
+          actorUserId: actor.id,
+          action: "DISCHARGE_DUES_OVERRIDE",
+          entityType: "Discharge",
+          entityId: discharge.id,
+          details: {
+            admissionId: admission.id,
+            billId: bill?.id ?? null,
+            billNumber: bill?.billNumber ?? null,
+            outstandingPaise: bill?.balancePaise ?? null,
+            overrideReason: cleanOverrideReason,
+          },
+        },
+      });
+    }
+
+    return {
+      discharge,
+      admission: updatedAdmission,
+      bed: releasedBed,
+      bill,
+    };
+  });
+}

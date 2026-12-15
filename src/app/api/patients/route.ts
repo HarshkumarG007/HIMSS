@@ -1,0 +1,39 @@
+import type { NextRequest } from "next/server";
+import { requireRole } from "@/lib/auth";
+import { created, handleApiError, ok } from "@/lib/api-response";
+import { createPatient, listPatients } from "@/services/patient-service";
+import { paginationQuerySchema } from "@/validators/common";
+import { createPatientSchema } from "@/validators/patient";
+
+export async function GET(request: NextRequest) {
+  try {
+    await requireRole(["ADMIN", "RECEPTION", "DOCTOR"]);
+    const sp = request.nextUrl.searchParams;
+    const query = paginationQuerySchema.parse({
+      q: sp.get("q") ?? undefined,
+      page: sp.get("page") ?? undefined,
+      limit: sp.get("limit") ?? undefined,
+    });
+
+    const result = await listPatients(query);
+    return ok(
+      { patients: result.patients },
+      200,
+      { total: result.total, page: result.page, limit: result.limit }
+    );
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    await requireRole(["ADMIN", "RECEPTION"]);
+    const body = await request.json();
+    const parsed = createPatientSchema.parse(body);
+    const patient = await createPatient(parsed);
+    return created({ patient });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

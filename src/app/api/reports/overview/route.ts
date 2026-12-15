@@ -1,0 +1,34 @@
+import type { NextRequest } from "next/server";
+import type { AdmissionStatus, PaymentStatus } from "@prisma/client";
+import { requireRole } from "@/lib/auth";
+import { handleApiError, ok } from "@/lib/api-response";
+import { getOperationsReport } from "@/services/dashboard-service";
+
+export async function GET(request: NextRequest) {
+  try {
+    await requireRole(["ADMIN", "RECEPTION"]);
+    const sp = request.nextUrl.searchParams;
+    const rawAdm = sp.get("admissionStatus");
+    const rawPay = sp.get("paymentStatus");
+
+    const admissionStatus =
+      rawAdm === "ADMITTED" || rawAdm === "DISCHARGED"
+        ? (rawAdm as AdmissionStatus)
+        : undefined;
+
+    const paymentStatus =
+      rawPay === "UNPAID" || rawPay === "PARTIALLY_PAID" || rawPay === "PAID"
+        ? (rawPay as PaymentStatus)
+        : undefined;
+
+    const rows = await getOperationsReport({
+      q: sp.get("q") ?? undefined,
+      admissionStatus,
+      paymentStatus,
+    });
+
+    return ok({ rows });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

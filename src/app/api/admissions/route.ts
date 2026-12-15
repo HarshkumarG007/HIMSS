@@ -1,0 +1,38 @@
+import type { NextRequest } from "next/server";
+import type { AdmissionStatus } from "@prisma/client";
+import { requireRole } from "@/lib/auth";
+import { created, handleApiError, ok } from "@/lib/api-response";
+import { createAdmission, listAdmissions } from "@/services/ward-admission-service";
+import { createAdmissionSchema } from "@/validators/ward-bed";
+
+export async function GET(request: NextRequest) {
+  try {
+    await requireRole(["ADMIN", "RECEPTION", "DOCTOR"]);
+    const sp = request.nextUrl.searchParams;
+    const rawStatus = sp.get("status");
+    const status =
+      rawStatus === "ADMITTED" || rawStatus === "DISCHARGED"
+        ? (rawStatus as AdmissionStatus)
+        : undefined;
+
+    const admissions = await listAdmissions({
+      status,
+      q: sp.get("q") ?? undefined,
+    });
+    return ok({ admissions });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const actor = await requireRole(["ADMIN", "RECEPTION"]);
+    const body = await request.json();
+    const parsed = createAdmissionSchema.parse(body);
+    const admission = await createAdmission(parsed, actor.id);
+    return created({ admission });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

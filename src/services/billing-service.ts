@@ -1,0 +1,414 @@
+import { prisma } from "@/lib/prisma";
+import { calculateBillTotals, computeLineTotalPaise } from "@/lib/money";
+import { formatBillNumber } from "@/lib/uhid";
+import { conflict, notFound, unprocessable } from "@/lib/errors";
+import type {
+  BillItemCategory,
+  PaymentMode,
+  PaymentStatus,
+  Prisma,
+} from "@prisma/client";
+
+async function recalculateBillInTx(
+  tx: Prisma.TransactionClient,
+  billId: string
+) {
+  const bill = await tx.bill.findUnique({
+    where: { id: billId },
+    include: {
+      items: { select: { totalPaise: true } },
+      payments: { select: { amountPaise: true } },
+    },
+  });
+
+  if (!bill) {
+    throw notFound("Bill not found");
+  }
+
+  const computed = calculateBillTotals({
+    itemTotalsPaise: bill.items.map((i) => i.totalPaise),
+    discountPaise: bill.discountPaise,
+    taxRateBps: bill.taxRateBps,
+    paymentAmountsPaise: bill.payments.map((p) => p.amountPaise),
+  });
+
+  return tx.bill.update({
+    where: { id: billId },
+    data: {
+      subtotalPaise: computed.subtotalPaise,
+      discountPaise: computed.discountPaise,
+      taxRateBps: computed.taxRateBps,
+      taxPaise: computed.taxPaise,
+      grandTotalPaise: computed.grandTotalPaise,
+      amountPaidPaise: computed.amountPaidPaise,
+      balancePaise: computed.balancePaise,
+      paymentStatus: computed.paymentStatus,
+    },
+    include: {
+      patient: { select: { id: true, uhid: true, fullName: true, phone: true } },
+      admission: {
+        select: {
+          id: true,
+          status: true,
+          department: true,
+          bed: { select: { bedNumber: true, ward: { select: { name: true } } } },
+        },
+      },
+      items: { orderBy: { createdAt: "asc" } },
+      payments: {
+        orderBy: { paidAt: "desc" },
+        include: { recordedBy: { select: { id: true, name: true, role: true } } },
+      },
+    },
+  });
+}
+
+async function assertBillMutable(tx: Prisma.TransactionClient, billId: string) {
+  const bill = await tx.bill.findUnique({
+    where: { id: billId },
+    include: { admission: { select: { status: true } } },
+  });
+
+  if (!bill) {
+    throw notFound("Bill not found");
+  }
+
+  if (bill.admission?.status === "DISCHARGED") {
+    throw conflict(
+      "Cannot modify bill items or adjustments after the admission has been discharged",
+      "BILL_LOCKED_AFTER_DISCHARGE"
+    );
+  }
+
+  return bill;
+}
+
+export async function listBills(params: {
+  paymentStatus?: PaymentStatus;
+  q?: string;
+}) {
+  const q = (params.q ?? "").trim();
+
+  return prisma.bill.findMany({
+    where: {
+      ...(params.paymentStatus ? { paymentStatus: params.paymentStatus } : {}),
+      ...(q
+        ? {
+            OR: [
+              { billNumber: { contains: q, mode: "insensitive" } },
+              { patient: { fullName: { contains: q, mode: "insensitive" } } },
+              { patient: { uhid: { contains: q, mode: "insensitive" } } },
+            ],
+          }
+        : {}),
+    },
+    include: {
+      patient: { select: { id: true, uhid: true, fullName: true } },
+      admission: {
+        select: {
+          id: true,
+          status: true,
+          bed: { select: { bedNumber: true } },
+        },
+      },
+      _count: { select: { items: true, payments: true } },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+}
+
+export async function getBillById(id: string) {
+  const bill = await prisma.bill.findUnique({
+    where: { id },
+    include: {
+      patient: true,
+      admission: {
+        include: {
+          bed: { include: { ward: true } },
+          attendingDoctor: { select: { id: true, name: true, department: true } },
+          discharge: true,
+        },
+      },
+      items: { orderBy: { createdAt: "asc" } },
+      payments: {
+        orderBy: { paidAt: "desc" },
+        include: { recordedBy: { select: { id: true, name: true, role: true } } },
+      },
+    },
+  });
+
+  if (!bill) {
+    throw notFound("Bill not found");
+  }
+
+  return bill;
+}
+
+export async function createBill(input: {
+  patientId: string;
+  admissionId?: string | null;
+  appointmentId?: string | null;
+  discountPaise?: number;
+  taxRateBps?: number;
+  items: Array<{
+    category: BillItemCategory;
+    description: string;
+    quantity: number;
+    unitPricePaise: number;
+  }>;
+}) {
+  return prisma.$transaction(async (tx) => {
+    const patient = await tx.patient.findUnique({
+      where: { id: input.patientId },
+      select: { id: true },
+    });
+    if (!patient) {
+      throw notFound("Selected patient not found");
+    }
+
+    if (input.admissionId) {
+      const admission = await tx.admission.findUnique({
+        where: { id: input.admissionId },
+        include: { bill: { select: { id: true } } },
+      });
+      if (!admission) {
+        throw notFound("Selected admission not found");
+      }
+      if (admission.patientId !== input.patientId) {
+        throw unprocessable("Admission does not belong to the selected patient");
+      }
+      if (admission.bill) {
+        throw conflict(
+          "A bill already exists for this IPD admission",
+          "DUPLICATE_ADMISSION_BILL"
+        );
+      }
+    }
+
+    if (input.appointmentId) {
+      const appointment = await tx.appointment.findUnique({
+        where: { id: input.appointmentId },
+        include: { bill: { select: { id: true } } },
+      });
+      if (!appointment) {
+        throw notFound("Selected appointment not found");
+      }
+      if (appointment.patientId !== input.patientId) {
+        throw unprocessable("Appointment does not belong to the selected patient");
+      }
+      if (appointment.bill) {
+        throw conflict(
+          "A bill already exists for this appointment",
+          "DUPLICATE_APPOINTMENT_BILL"
+        );
+      }
+    }
+
+    const computedItems = input.items.map((item) => ({
+      category: item.category,
+      description: item.description,
+      quantity: item.quantity,
+      unitPricePaise: item.unitPricePaise,
+      totalPaise: computeLineTotalPaise(item.quantity, item.unitPricePaise),
+    }));
+
+    const totals = calculateBillTotals({
+      itemTotalsPaise: computedItems.map((i) => i.totalPaise),
+      discountPaise: input.discountPaise ?? 0,
+      taxRateBps: input.taxRateBps ?? 0,
+      paymentAmountsPaise: [],
+    });
+
+    const year = new Date().getFullYear();
+    const counter = await tx.billCounter.upsert({
+      where: { year },
+      update: { lastNumber: { increment: 1 } },
+      create: { year, lastNumber: 1 },
+    });
+
+    const billNumber = formatBillNumber(year, counter.lastNumber);
+
+    return tx.bill.create({
+      data: {
+        billNumber,
+        patientId: input.patientId,
+        admissionId: input.admissionId ?? null,
+        appointmentId: input.appointmentId ?? null,
+        subtotalPaise: totals.subtotalPaise,
+        discountPaise: totals.discountPaise,
+        taxRateBps: totals.taxRateBps,
+        taxPaise: totals.taxPaise,
+        grandTotalPaise: totals.grandTotalPaise,
+        amountPaidPaise: totals.amountPaidPaise,
+        balancePaise: totals.balancePaise,
+        paymentStatus: totals.paymentStatus,
+        items: { create: computedItems },
+      },
+      include: {
+        patient: { select: { id: true, uhid: true, fullName: true } },
+        items: true,
+        payments: true,
+      },
+    });
+  });
+}
+
+export async function addBillItem(
+  billId: string,
+  item: {
+    category: BillItemCategory;
+    description: string;
+    quantity: number;
+    unitPricePaise: number;
+  }
+) {
+  return prisma.$transaction(async (tx) => {
+    await assertBillMutable(tx, billId);
+
+    const totalPaise = computeLineTotalPaise(item.quantity, item.unitPricePaise);
+    await tx.billItem.create({
+      data: {
+        billId,
+        category: item.category,
+        description: item.description,
+        quantity: item.quantity,
+        unitPricePaise: item.unitPricePaise,
+        totalPaise,
+      },
+    });
+
+    return recalculateBillInTx(tx, billId);
+  });
+}
+
+export async function updateBillItem(
+  billId: string,
+  itemId: string,
+  patch: Partial<{
+    category: BillItemCategory;
+    description: string;
+    quantity: number;
+    unitPricePaise: number;
+  }>
+) {
+  return prisma.$transaction(async (tx) => {
+    await assertBillMutable(tx, billId);
+
+    const existing = await tx.billItem.findFirst({
+      where: { id: itemId, billId },
+    });
+    if (!existing) {
+      throw notFound("Bill item not found");
+    }
+
+    const quantity = patch.quantity ?? existing.quantity;
+    const unitPricePaise = patch.unitPricePaise ?? existing.unitPricePaise;
+    const totalPaise = computeLineTotalPaise(quantity, unitPricePaise);
+
+    await tx.billItem.update({
+      where: { id: itemId },
+      data: {
+        ...(patch.category !== undefined ? { category: patch.category } : {}),
+        ...(patch.description !== undefined
+          ? { description: patch.description }
+          : {}),
+        quantity,
+        unitPricePaise,
+        totalPaise,
+      },
+    });
+
+    return recalculateBillInTx(tx, billId);
+  });
+}
+
+export async function deleteBillItem(billId: string, itemId: string) {
+  return prisma.$transaction(async (tx) => {
+    await assertBillMutable(tx, billId);
+
+    const existing = await tx.billItem.findFirst({
+      where: { id: itemId, billId },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw notFound("Bill item not found");
+    }
+
+    await tx.billItem.delete({ where: { id: itemId } });
+    return recalculateBillInTx(tx, billId);
+  });
+}
+
+export async function updateBillAdjustments(
+  billId: string,
+  patch: { discountPaise?: number; taxRateBps?: number }
+) {
+  return prisma.$transaction(async (tx) => {
+    await assertBillMutable(tx, billId);
+
+    await tx.bill.update({
+      where: { id: billId },
+      data: {
+        ...(patch.discountPaise !== undefined
+          ? { discountPaise: patch.discountPaise }
+          : {}),
+        ...(patch.taxRateBps !== undefined
+          ? { taxRateBps: patch.taxRateBps }
+          : {}),
+      },
+    });
+
+    return recalculateBillInTx(tx, billId);
+  });
+}
+
+export async function recordPayment(
+  billId: string,
+  input: {
+    amountPaise: number;
+    mode: PaymentMode;
+    reference?: string | null;
+    paidAt?: string;
+  },
+  actorUserId: string
+) {
+  const paidAt = input.paidAt ? new Date(input.paidAt) : new Date();
+  if (Number.isNaN(paidAt.getTime())) {
+    throw unprocessable("Invalid payment timestamp");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const bill = await tx.bill.findUnique({
+      where: { id: billId },
+      select: { id: true, balancePaise: true, grandTotalPaise: true },
+    });
+
+    if (!bill) {
+      throw notFound("Bill not found");
+    }
+
+    if (bill.grandTotalPaise <= 0 || bill.balancePaise <= 0) {
+      throw conflict("This bill has no outstanding balance remaining");
+    }
+
+    if (input.amountPaise > bill.balancePaise) {
+      throw unprocessable(
+        "Payment amount cannot exceed the remaining outstanding balance",
+        "OVERPAYMENT_NOT_ALLOWED"
+      );
+    }
+
+    await tx.payment.create({
+      data: {
+        billId,
+        amountPaise: input.amountPaise,
+        mode: input.mode,
+        reference: input.reference ?? null,
+        paidAt,
+        recordedById: actorUserId,
+      },
+    });
+
+    return recalculateBillInTx(tx, billId);
+  });
+}

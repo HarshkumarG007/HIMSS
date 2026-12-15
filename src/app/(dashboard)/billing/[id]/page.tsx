@@ -1,0 +1,607 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import {
+  ArrowLeft,
+  Plus,
+  Trash2,
+  CreditCard,
+  AlertCircle,
+  CheckCircle2,
+} from "lucide-react";
+import { apiFetch } from "@/lib/client-api";
+import { formatDateTime, formatInr } from "@/lib/format";
+import { StatusBadge } from "@/components/StatusBadge";
+
+interface BillDetail {
+  id: string;
+  billNumber: string;
+  subtotalPaise: number;
+  discountPaise: number;
+  taxRateBps: number;
+  taxPaise: number;
+  grandTotalPaise: number;
+  amountPaidPaise: number;
+  balancePaise: number;
+  paymentStatus: "UNPAID" | "PARTIALLY_PAID" | "PAID";
+  patient: { id: string; uhid: string; fullName: string; phone: string };
+  admission: {
+    id: string;
+    status: "ADMITTED" | "DISCHARGED";
+    bed: { bedNumber: string; dailyRatePaise: number; ward: { name: string } };
+  } | null;
+  items: Array<{
+    id: string;
+    category: string;
+    description: string;
+    quantity: number;
+    unitPricePaise: number;
+    totalPaise: number;
+  }>;
+  payments: Array<{
+    id: string;
+    amountPaise: number;
+    mode: string;
+    reference: string | null;
+    paidAt: string;
+    recordedBy: { name: string };
+  }>;
+}
+
+export default function BillDetailPage() {
+  const params = useParams<{ id: string }>();
+  const id = params.id;
+
+  const [bill, setBill] = useState<BillDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  // Add item state
+  const [category, setCategory] = useState("PROCEDURE");
+  const [description, setDescription] = useState("");
+  const [quantity, setQuantity] = useState("1");
+  const [unitPriceInr, setUnitPriceInr] = useState("500");
+  const [addingItem, setAddingItem] = useState(false);
+
+  // Adjustments state
+  const [discountInr, setDiscountInr] = useState("0");
+  const [taxPercent, setTaxPercent] = useState("0");
+  const [savingAdj, setSavingAdj] = useState(false);
+
+  // Payment state
+  const [payAmountInr, setPayAmountInr] = useState("");
+  const [payMode, setPayMode] = useState("UPI");
+  const [payRef, setPayRef] = useState("");
+  const [recordingPay, setRecordingPay] = useState(false);
+
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ bill: BillDetail }>(`/api/bills/${id}`)
+      .then((data) => {
+        if (!active) return;
+        setBill(data.bill);
+        setDiscountInr((data.bill.discountPaise / 100).toFixed(2));
+        setTaxPercent((data.bill.taxRateBps / 100).toFixed(2));
+        if (data.bill.balancePaise > 0) {
+          setPayAmountInr((data.bill.balancePaise / 100).toFixed(2));
+        } else {
+          setPayAmountInr("");
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(err instanceof Error ? err.message : "Failed to load bill");
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [id, refreshTick]);
+
+  const reloadBill = useCallback(() => setRefreshTick((n) => n + 1), []);
+
+  async function handleAddItem(e: React.FormEvent) {
+    e.preventDefault();
+    setAddingItem(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await apiFetch(`/api/bills/${id}/items`, {
+        method: "POST",
+        body: JSON.stringify({
+          category,
+          description,
+          quantity: Number(quantity),
+          unitPricePaise: Math.round(Number(unitPriceInr || 0) * 100),
+        }),
+      });
+      setDescription("");
+      setSuccess("Charge item added and totals recalculated.");
+      reloadBill();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add bill item");
+    } finally {
+      setAddingItem(false);
+    }
+  }
+
+  async function handleDeleteItem(itemId: string) {
+    setError(null);
+    setSuccess(null);
+    try {
+      await apiFetch(`/api/bills/${id}/items/${itemId}`, { method: "DELETE" });
+      setSuccess("Charge item removed.");
+      reloadBill();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not remove item");
+    }
+  }
+
+  async function handleSaveAdjustments(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingAdj(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await apiFetch(`/api/bills/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          discountPaise: Math.round(Number(discountInr || 0) * 100),
+          taxRateBps: Math.round(Number(taxPercent || 0) * 100),
+        }),
+      });
+      setSuccess("Discount & tax updated.");
+      reloadBill();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update discount/tax");
+    } finally {
+      setSavingAdj(false);
+    }
+  }
+
+  async function handleRecordPayment(e: React.FormEvent) {
+    e.preventDefault();
+    setRecordingPay(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await apiFetch(`/api/bills/${id}/payments`, {
+        method: "POST",
+        body: JSON.stringify({
+          amountPaise: Math.round(Number(payAmountInr || 0) * 100),
+          mode: payMode,
+          reference: payRef || null,
+        }),
+      });
+      setPayRef("");
+      setSuccess("Payment recorded and balance updated.");
+      reloadBill();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Payment failed");
+    } finally {
+      setRecordingPay(false);
+    }
+  }
+
+  if (loading) {
+    return <p className="p-8 text-sm text-slate-500">Loading bill details...</p>;
+  }
+
+  if (!bill) {
+    return (
+      <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
+        {error || "Bill not found."}
+      </div>
+    );
+  }
+
+  const isLocked = bill.admission?.status === "DISCHARGED";
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Link
+            href="/billing"
+            className="rounded-lg border border-slate-300 bg-white p-2 text-slate-600 hover:bg-slate-50"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-mono text-2xl font-bold text-slate-900">
+                {bill.billNumber}
+              </h1>
+              <StatusBadge status={bill.paymentStatus} />
+              {isLocked && <StatusBadge status="DISCHARGED" />}
+            </div>
+            <p className="mt-1 text-sm text-slate-600">
+              Patient:{" "}
+              <Link
+                href={`/patients/${bill.patient.id}`}
+                className="font-medium text-teal-800 hover:underline"
+              >
+                {bill.patient.fullName} ({bill.patient.uhid})
+              </Link>
+              {bill.admission &&
+                ` • ${bill.admission.bed.ward.name} (${bill.admission.bed.bedNumber})`}
+            </p>
+          </div>
+        </div>
+
+        {bill.admission && bill.admission.status === "ADMITTED" && (
+          <Link
+            href={`/discharges?admissionId=${bill.admission.id}`}
+            className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800"
+          >
+            Proceed to Discharge
+          </Link>
+        )}
+      </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+      {success && (
+        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{success}</span>
+        </div>
+      )}
+
+      {/* Totals Summary Bar */}
+      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs text-slate-500">Subtotal</p>
+          <p className="mt-1 text-lg font-bold tabular-nums text-slate-900">
+            {formatInr(bill.subtotalPaise)}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs text-slate-500">Discount</p>
+          <p className="mt-1 text-lg font-bold tabular-nums text-slate-700">
+            -{formatInr(bill.discountPaise)}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs text-slate-500">
+            Tax ({(bill.taxRateBps / 100).toFixed(2)}%)
+          </p>
+          <p className="mt-1 text-lg font-bold tabular-nums text-slate-700">
+            +{formatInr(bill.taxPaise)}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs text-slate-500">Grand Total</p>
+          <p className="mt-1 text-lg font-bold tabular-nums text-slate-900">
+            {formatInr(bill.grandTotalPaise)}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs text-slate-500">Paid</p>
+          <p className="mt-1 text-lg font-bold tabular-nums text-emerald-700">
+            {formatInr(bill.amountPaidPaise)}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs text-slate-500">Outstanding Balance</p>
+          <p
+            className={`mt-1 text-lg font-bold tabular-nums ${
+              bill.balancePaise > 0 ? "text-red-700" : "text-emerald-700"
+            }`}
+          >
+            {formatInr(bill.balancePaise)}
+          </p>
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        {/* Left: Itemized Charges */}
+        <div className="space-y-6 lg:col-span-2">
+          {!isLocked && (
+            <form
+              onSubmit={handleAddItem}
+              className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-6"
+            >
+              <div className="flex items-center justify-between sm:col-span-6">
+                <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                  <Plus className="h-4 w-4 text-teal-700" />
+                  <span>Add Charge Line</span>
+                </h2>
+                {bill.admission && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCategory("ROOM_BED");
+                      setDescription(
+                        `${bill.admission!.bed.ward.name} - Bed ${bill.admission!.bed.bedNumber}`
+                      );
+                      setQuantity("1");
+                      setUnitPriceInr(
+                        (bill.admission!.bed.dailyRatePaise / 100).toFixed(2)
+                      );
+                    }}
+                    className="rounded border border-teal-300 bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-800 hover:bg-teal-100"
+                  >
+                    Pre-fill Room/Bed Rate
+                  </button>
+                )}
+              </div>
+
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs sm:col-span-2"
+              >
+                <option value="ROOM_BED">ROOM / BED</option>
+                <option value="CONSULTATION">CONSULTATION</option>
+                <option value="PROCEDURE">PROCEDURE</option>
+                <option value="LABORATORY">LABORATORY</option>
+                <option value="PHARMACY">PHARMACY</option>
+                <option value="OTHER">OTHER</option>
+              </select>
+
+              <input
+                required
+                placeholder="Charge description"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs sm:col-span-2"
+              />
+
+              <input
+                type="number"
+                min={1}
+                required
+                placeholder="Qty"
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+                className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+              />
+
+              <div className="flex gap-1.5">
+                <input
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  required
+                  placeholder="₹ Unit"
+                  value={unitPriceInr}
+                  onChange={(e) => setUnitPriceInr(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={addingItem}
+                  className="shrink-0 rounded-lg bg-teal-700 px-3 py-2 text-xs font-medium text-white hover:bg-teal-800"
+                >
+                  Add
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Items Table */}
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+            <div className="border-b border-slate-200 px-5 py-3.5">
+              <h2 className="text-base font-semibold text-slate-900">
+                Itemized Bill Lines ({bill.items.length})
+              </h2>
+            </div>
+            {bill.items.length === 0 ? (
+              <p className="p-6 text-sm text-slate-500">
+                No charges added yet. Add a room/bed or service charge above.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="px-4 py-2.5 font-medium">Category</th>
+                      <th className="px-4 py-2.5 font-medium">Description</th>
+                      <th className="px-4 py-2.5 font-medium">Qty</th>
+                      <th className="px-4 py-2.5 font-medium">Unit Price</th>
+                      <th className="px-4 py-2.5 font-medium">Total</th>
+                      {!isLocked && <th className="px-4 py-2.5" />}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {bill.items.map((item) => (
+                      <tr key={item.id}>
+                        <td className="px-4 py-2.5 text-xs font-medium text-slate-600">
+                          {item.category.replace(/_/g, " ")}
+                        </td>
+                        <td className="px-4 py-2.5 text-slate-900">
+                          {item.description}
+                        </td>
+                        <td className="px-4 py-2.5 tabular-nums">
+                          {item.quantity}
+                        </td>
+                        <td className="px-4 py-2.5 tabular-nums text-slate-700">
+                          {formatInr(item.unitPricePaise)}
+                        </td>
+                        <td className="px-4 py-2.5 tabular-nums font-medium text-slate-900">
+                          {formatInr(item.totalPaise)}
+                        </td>
+                        {!isLocked && (
+                          <td className="px-4 py-2.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteItem(item.id)}
+                              className="rounded p-1 text-red-600 hover:bg-red-50"
+                              aria-label="Delete item"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {!isLocked && (
+            <form
+              onSubmit={handleSaveAdjustments}
+              className="flex flex-wrap items-end gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+            >
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Discount (INR)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  value={discountInr}
+                  onChange={(e) => setDiscountInr(e.target.value)}
+                  className="w-36 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Tax Rate (%)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  max={100}
+                  value={taxPercent}
+                  onChange={(e) => setTaxPercent(e.target.value)}
+                  className="w-32 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingAdj}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                {savingAdj ? "Updating..." : "Apply Discount / Tax"}
+              </button>
+            </form>
+          )}
+        </div>
+
+        {/* Right: Record Payment & History */}
+        <div className="space-y-6 lg:col-span-1">
+          {bill.balancePaise > 0 && (
+            <form
+              onSubmit={handleRecordPayment}
+              className="space-y-3.5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+            >
+              <h2 className="flex items-center gap-1.5 text-base font-semibold text-slate-900">
+                <CreditCard className="h-4 w-4 text-teal-700" />
+                <span>Record Payment</span>
+              </h2>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Amount (INR) — Max {formatInr(bill.balancePaise)}
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  required
+                  value={payAmountInr}
+                  onChange={(e) => setPayAmountInr(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Payment Mode
+                </label>
+                <select
+                  value={payMode}
+                  onChange={(e) => setPayMode(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="UPI">UPI</option>
+                  <option value="CASH">Cash</option>
+                  <option value="CARD">Card</option>
+                  <option value="BANK_TRANSFER">Bank Transfer</option>
+                  <option value="INSURANCE">Insurance</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Reference / Receipt # (Optional)
+                </label>
+                <input
+                  value={payRef}
+                  onChange={(e) => setPayRef(e.target.value)}
+                  placeholder="e.g. DEMO-TXN-2026"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={recordingPay}
+                className="w-full rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-60"
+              >
+                {recordingPay ? "Recording..." : "Record Payment"}
+              </button>
+            </form>
+          )}
+
+          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <h2 className="text-base font-semibold text-slate-900">
+              Payment History ({bill.payments.length})
+            </h2>
+            {bill.payments.length === 0 ? (
+              <p className="mt-3 text-xs text-slate-500">
+                No payments recorded yet.
+              </p>
+            ) : (
+              <div className="mt-3 space-y-2.5">
+                {bill.payments.map((p) => (
+                  <div
+                    key={p.id}
+                    className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs"
+                  >
+                    <div className="flex items-center justify-between font-semibold text-slate-900">
+                      <span>{formatInr(p.amountPaise)}</span>
+                      <span className="text-emerald-700">{p.mode}</span>
+                    </div>
+                    <p className="mt-1 text-slate-500">
+                      {formatDateTime(p.paidAt)} • by {p.recordedBy.name}
+                    </p>
+                    {p.reference && (
+                      <p className="mt-0.5 font-mono text-[11px] text-slate-600">
+                        Ref: {p.reference}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
