@@ -15,8 +15,9 @@
   - Phase 4: UI/UX & Engineering Standards (`design.md`, `rules.md`, `testing.md`, `deployment.md`, `task.md`, `memory.md`)
   - Phase 5 (Code & Config Foundation): Git repo (`origin -> https://github.com/HarshkumarG007/HIMSS.git`), Next.js 16.5.1 + React 19.3.1 + Tailwind CSS 4.3.5 + Prisma 6.19.3 + Vitest 5.1.2 scaffolded, Prisma schema & initial SQL migration (`20261215000000_init`) with 3 partial unique indexes generated, synthetic `seed.ts` written, auth/RBAC/error/money/UHID utilities implemented.
   - Phase 6 (Core Development & UI/API Integration): Implemented all shared Zod validators (`src/validators/*`), all 9 transactional domain services (`src/services/*`), all 24 protected REST API route handlers (`src/app/api/**`), responsive role-aware shell (`AppShell.tsx`), and full UI pages (`/dashboard`, `/patients`, `/patients/[id]`, `/appointments`, `/consultations`, `/wards`, `/admissions`, `/billing`, `/billing/[id]`, `/discharges`, `/reports`, `/doctors`, `/users`, `/audit-logs`), plus `README.md`.
-- **Pending Verification / Execution Steps:**
-  - Supply active PostgreSQL `DATABASE_URL` in `.env` (local Docker/Postgres or Neon/Supabase), run `npx prisma migrate deploy && npx prisma db seed`, verify live 8-step workflow in browser, deploy to Vercel, push to GitHub, and record walkthrough.
+- **Pending Candidate / Optional Steps:**
+  - Record 3–5 minute walkthrough video or screenshots and fill candidate personal details (`[Candidate Full Name]`, `[Candidate Contact Number]`, `[3-5 Minute Walkthrough Link]`) in `docs/submission.md`.
+  - Optionally enable Chrome remote debugging (`chrome://inspect/#remote-debugging`) if an automated browser UI pass is desired.
 - **Implemented Code Modules:** Full-stack Auth/Users, Patients/Profile, Doctors, Appointments, Consultations/Prescriptions, Wards/Beds, IPD Admissions, Itemized Billing/Payments, Discharge/Bed Release, Dashboard/Reports, Audit Logs.
 
 ## 3. Key Technical & Database Decisions
@@ -39,19 +40,18 @@
 
 - **Testing:**
   - `npm run typecheck`, `npm run lint`, `npm test` (`4` files, `30/30` tests), and `npm run build:webpack` (`40` routes) all passing.
-  - **Live DB E2E (`npm run verify:e2e`):** Passed all 8 clinical workflow steps + RBAC (`401`/`403`) + conflict (`409`) + audited Admin discharge override (`DISCHARGE_DUES_OVERRIDE` in `/api/audit-logs`) against live **Neon PostgreSQL (`raspy-fire-63347580`)** after introducing shared `withTransaction` (`maxWait: 10000, timeout: 20000`) for cloud RTT resilience.
+  - **Live Production E2E (`BASE_URL=https://codeshape-hims.vercel.app npm run verify:e2e`):** Passed all 8 clinical workflow steps + RBAC (`401`/`403`) + conflict (`409`) + audited Admin discharge override (`DISCHARGE_DUES_OVERRIDE` in `/api/audit-logs`) against live Vercel production + **Neon PostgreSQL (`raspy-fire-63347580`)**.
   - **SSR & Protected Route Rendering:** Verified unauthenticated redirects (`307`) on all 12 protected routes and authenticated `200 OK` rendering on all 14 frontend routes (including `/patients/[id]` and `/billing/[id]`).
   - **Browser DevTools Walkthrough:** Blocked because Chrome remote debugging (`chrome://inspect/#remote-debugging`) is not enabled (`DevToolsActivePort` missing).
 - **GitHub & Deployment:**
   - GitHub repository pushed at `https://github.com/HarshkumarG007/HIMSS` (`main`).
   - Neon project `raspy-fire-63347580` (`org-cool-math-22842833`) linked via `neon init` (`neon.ts`, `.env` populated, MCP configured), migrated (`20261215000000_init`), and seeded (`prisma/seed.ts`).
   - Installed all 8 Neon agent skills into `.agents/skills/` (`neon`, `neon-postgres`, `postgres-best-practices`, `neon-auth`, `neon-object-storage`, `neon-functions`, `neon-ai-gateway`, `neon-realtime`) from `https://neon.com/.well-known/agent-skills/` with SHA-256 verification (workaround for Node.js `v22.17.0` < `22.20.0` required by `neon skills` CLI), and verified `Neon` MCP server (`https://mcp.neon.tech/mcp`) + existing `cloudflare` MCP server preserved in `C:\Users\Lenovo\.gemini\config\mcp_config.json`.
-  - Vercel project `codeshape-hims` (`prj_yOsMlAObua1gq1rZUIQXHo8qU3sP`) deployed `READY` at `https://codeshape-hims.vercel.app` (`/login` returns `200`, `/api/health` returns `503` awaiting syncing Neon `DATABASE_URL` into Vercel env vars).
+  - Vercel project `codeshape-hims` (`prj_yOsMlAObua1gq1rZUIQXHo8qU3sP`) linked via `vercel link`, `DATABASE_URL` synced as a Secret (`Production` & `Preview`), and production deployment `dpl_8FfjC8d693Kx5Pyht8RaTTwtTEpQ` live & `READY` at `https://codeshape-hims.vercel.app` (`/api/health` returns `200`, `db: "connected"`).
   - Prepared submission packet template & 10-step walkthrough script in `docs/submission.md`.
   - Added MIT `LICENSE` file and License reference in `README.md`.
 
 ## 6. Next Recommended Task
 
-- Restart the agent if needed to load the newly configured Neon MCP server (`C:\Users\Lenovo\.gemini\config\mcp_config.json`).
-- Sync Neon `DATABASE_URL` to Vercel project `codeshape-hims` (via `npx vercel login` + `npx vercel env add` or Vercel Dashboard Environment Variables), redeploy, and run `BASE_URL=https://codeshape-hims.vercel.app npm run verify:e2e`.
-- Enable Chrome remote debugging (`chrome://inspect/#remote-debugging`) if automated browser UI verification/screenshots are desired.
+- Record your 3–5 minute screen walkthrough (or capture screenshots) on `https://codeshape-hims.vercel.app` following `docs/submission.md` (or enable `chrome://inspect/#remote-debugging` if you want automated browser screenshots).
+- Fill in `[Candidate Full Name]`, `[Candidate Contact Number]`, and `[3-5 Minute Walkthrough Link]` in `docs/submission.md` and submit before **17 December 2026, 6:00 PM IST**.

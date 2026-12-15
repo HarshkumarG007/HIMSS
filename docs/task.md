@@ -71,13 +71,13 @@
 ## PHASE 9 — DEPLOYMENT
 - [x] Create Vercel project (`codeshape-hims`) linked to `HarshkumarG007/HIMSS` & configure `AUTH_SECRET` — `Completed`
 - [x] Provision & link Neon PostgreSQL (`raspy-fire-63347580`), apply `prisma migrate deploy` & `prisma db seed` — `Completed`
-- [ ] Sync Neon `DATABASE_URL` to Vercel project env & redeploy — `Not started` (requires `vercel login` or adding `DATABASE_URL` in Vercel Dashboard)
-- [x] Deploy initial application & verify `/login` (`200`) / `/api/health` (`503` awaiting Vercel `DATABASE_URL`) — `Completed`
-- [ ] Verify complete 8-step patient journey on `https://codeshape-hims.vercel.app` — `Not started` (passed against Neon via local server; awaiting Vercel `DATABASE_URL` sync)
+- [x] Sync Neon `DATABASE_URL` to Vercel (`Production` & `Preview` Secret) & deploy (`dpl_8FfjC8d693Kx5Pyht8RaTTwtTEpQ`) — `Completed`
+- [x] Verify live `/api/health` (`200 OK`, `db: "connected"`) and `/login` (`200`) on `https://codeshape-hims.vercel.app` — `Completed`
+- [x] Verify complete 8-step patient journey + security/override on `https://codeshape-hims.vercel.app` (`npm run verify:e2e`) — `Completed`
 
 ## PHASE 10 — SUBMISSION
 - [x] Push clean GitHub repository (`https://github.com/HarshkumarG007/HIMSS`) — `Completed`
 - [x] Finalize `README.md` with setup, deployment & demo credentials — `Completed`
 - [x] Finalize API documentation (`docs/api.md`, `docs/openapi.yaml`, `docs/postman_collection.json`) — `Completed`
 - [ ] Capture 3–5 minute walkthrough recording / screenshots — `Not started`
-- [x] Prepare final submission packet template & walkthrough script ([submission.md](submission.md)) — `Completed` (candidate personal fields & walkthrough link left as placeholders; production DB verification pending)
+- [x] Prepare final submission packet template & walkthrough script ([submission.md](submission.md)) — `Completed` (candidate personal fields & walkthrough link left as placeholders)

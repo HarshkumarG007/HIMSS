@@ -27,3 +27,8 @@ Thumbs.db
 .vscode/
 .idea/
 .neon
+
+.vercel
+.env*
+!.env.example
+

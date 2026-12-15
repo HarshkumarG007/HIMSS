@@ -40,15 +40,8 @@
 
 ---
 
-## Pre-Submission Production Database Checklist
-Before submitting the live URL (`https://codeshape-hims.vercel.app`), ensure production PostgreSQL is attached and seeded:
-1. Add **Prisma Postgres** or **Neon** in Vercel Storage (`https://vercel.com/harsh-kumar-g/codeshape-hims`) so `DATABASE_URL` is configured.
-2. Run migrations and seed against production `DATABASE_URL`:
-   ```bash
-   npx prisma migrate deploy
-   npx prisma db seed
-   ```
-3. Verify live production endpoints:
-   ```bash
-   BASE_URL=https://codeshape-hims.vercel.app npm run verify:e2e
-   ```
+## Production Database & Live E2E Verification Status
+Verified live on `https://codeshape-hims.vercel.app` (Vercel `dpl_8FfjC8d693Kx5Pyht8RaTTwtTEpQ` + Neon `raspy-fire-63347580`):
+- `GET /api/health` → `200 OK` (`{"status":"ok","db":"connected"}`)
+- `prisma migrate deploy` (`20261215000000_init`) & `prisma db seed` applied cleanly.
+- `BASE_URL=https://codeshape-hims.vercel.app npm run verify:e2e` → Passed all 8 workflow steps, slot/bed conflict checks (`409`), RBAC (`401`/`403`), and audited Admin override (`DISCHARGE_DUES_OVERRIDE`).
