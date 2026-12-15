@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: hims_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hims
+      POSTGRES_PASSWORD: hims_local_dev
+      POSTGRES_DB: hims_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - hims_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hims -d hims_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  hims_pgdata:
