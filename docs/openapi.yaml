@@ -1,0 +1,389 @@
+openapi: 3.0.3
+info:
+  title: CodeShape HIMS REST API
+  version: 0.1.0
+  description: |
+    Hospital Information Management System (Evaluation MVP) REST API.
+    Uses HttpOnly cookie authentication (`hims_session`) and backend RBAC (`ADMIN`, `RECEPTION`, `DOCTOR`).
+servers:
+  - url: http://localhost:3000
+    description: Local Development Server
+tags:
+  - name: Health & Auth
+  - name: Users
+  - name: Patients
+  - name: Doctors & Consultations
+  - name: Appointments
+  - name: Wards, Beds & Admissions
+  - name: Billing & Payments
+  - name: Discharges, Dashboard & Reports
+paths:
+  /api/health:
+    get:
+      tags: [Health & Auth]
+      summary: Health check and PostgreSQL connectivity probe
+      responses:
+        "200":
+          description: Service and DB connected
+        "503":
+          description: Database unavailable
+  /api/auth/login:
+    post:
+      tags: [Health & Auth]
+      summary: Authenticate staff user and set HttpOnly session cookie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, example: reception@hims.demo }
+                password: { type: string, example: Reception@1234 }
+      responses:
+        "200": { description: Authenticated user profile }
+        "401": { description: Invalid credentials or deactivated account }
+  /api/auth/logout:
+    post:
+      tags: [Health & Auth]
+      summary: Clear session cookie
+      responses:
+        "200": { description: Logged out }
+  /api/auth/me:
+    get:
+      tags: [Health & Auth]
+      summary: Return currently authenticated user
+      responses:
+        "200": { description: Authenticated user }
+        "401": { description: Unauthorized }
+  /api/users:
+    get:
+      tags: [Users]
+      summary: List staff users (ADMIN only)
+      responses:
+        "200": { description: List of users }
+        "403": { description: Forbidden }
+    post:
+      tags: [Users]
+      summary: Create staff user (ADMIN only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password, role]
+              properties:
+                name: { type: string }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+                role: { type: string, enum: [ADMIN, RECEPTION, DOCTOR] }
+                active: { type: boolean }
+      responses:
+        "201": { description: User created }
+        "409": { description: Email already exists }
+  /api/users/{id}:
+    patch:
+      tags: [Users]
+      summary: Update user role or active status (ADMIN only)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: User updated }
+  /api/patients:
+    get:
+      tags: [Patients]
+      summary: Search/list patients by UHID, name, or phone
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: page
+          schema: { type: integer, default: 1 }
+        - in: query
+          name: limit
+          schema: { type: integer, default: 20 }
+      responses:
+        "200": { description: Paginated patients list }
+    post:
+      tags: [Patients]
+      summary: Register new patient and auto-generate UHID (ADMIN, RECEPTION)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fullName, ageYears, gender, phone, address, emergencyContactName, emergencyContactPhone]
+              properties:
+                fullName: { type: string }
+                ageYears: { type: integer }
+                dateOfBirth: { type: string, nullable: true }
+                gender: { type: string, enum: [MALE, FEMALE, OTHER] }
+                phone: { type: string }
+                address: { type: string }
+                emergencyContactName: { type: string }
+                emergencyContactPhone: { type: string }
+      responses:
+        "201": { description: Patient created with UHID }
+        "409": { description: Duplicate patient detected }
+  /api/patients/{id}:
+    get:
+      tags: [Patients]
+      summary: Get full patient profile with appointments, consultations, admissions, bills, discharges
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Patient profile }
+    patch:
+      tags: [Patients]
+      summary: Update patient details (ADMIN, RECEPTION)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Patient updated }
+  /api/doctors:
+    get:
+      tags: [Doctors & Consultations]
+      summary: List doctors
+      responses:
+        "200": { description: Doctors list }
+    post:
+      tags: [Doctors & Consultations]
+      summary: Create doctor profile (ADMIN only)
+      responses:
+        "201": { description: Doctor created }
+  /api/doctors/{id}:
+    patch:
+      tags: [Doctors & Consultations]
+      summary: Update doctor profile (ADMIN only)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Doctor updated }
+  /api/appointments:
+    get:
+      tags: [Appointments]
+      summary: List appointments (Doctor scoped to own)
+      responses:
+        "200": { description: Appointments list }
+    post:
+      tags: [Appointments]
+      summary: Book appointment with slot conflict guard (ADMIN, RECEPTION)
+      responses:
+        "201": { description: Appointment booked }
+        "409": { description: Doctor slot already booked }
+  /api/appointments/{id}:
+    get:
+      tags: [Appointments]
+      summary: Get appointment details
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Appointment detail }
+  /api/appointments/{id}/status:
+    patch:
+      tags: [Appointments]
+      summary: Update appointment status (BOOKED -> CONFIRMED -> CHECKED_IN -> COMPLETED | CANCELLED)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Status updated }
+  /api/consultations:
+    get:
+      tags: [Doctors & Consultations]
+      summary: List consultations (ADMIN, DOCTOR)
+      responses:
+        "200": { description: Consultations list }
+    post:
+      tags: [Doctors & Consultations]
+      summary: Save consultation & prescriptions and mark appointment COMPLETED (ADMIN, DOCTOR)
+      responses:
+        "201": { description: Consultation saved }
+  /api/wards:
+    get:
+      tags: [Wards, Beds & Admissions]
+      summary: List wards and nested beds
+      responses:
+        "200": { description: Wards and beds }
+    post:
+      tags: [Wards, Beds & Admissions]
+      summary: Create ward (ADMIN only)
+      responses:
+        "201": { description: Ward created }
+  /api/beds:
+    post:
+      tags: [Wards, Beds & Admissions]
+      summary: Create bed in ward (ADMIN only)
+      responses:
+        "201": { description: Bed created }
+  /api/beds/{id}:
+    patch:
+      tags: [Wards, Beds & Admissions]
+      summary: Update non-occupied bed status (ADMIN, RECEPTION)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Bed status updated }
+        "409": { description: Cannot override an occupied bed }
+  /api/admissions:
+    get:
+      tags: [Wards, Beds & Admissions]
+      summary: List admissions
+      responses:
+        "200": { description: Admissions list }
+    post:
+      tags: [Wards, Beds & Admissions]
+      summary: Admit patient and transactionally allocate AVAILABLE bed (ADMIN, RECEPTION)
+      responses:
+        "201": { description: Admitted and bed set to OCCUPIED }
+        "409": { description: Bed unavailable or patient already admitted }
+  /api/admissions/{id}:
+    get:
+      tags: [Wards, Beds & Admissions]
+      summary: Get admission details
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Admission details }
+  /api/bills:
+    get:
+      tags: [Billing & Payments]
+      summary: List bills (ADMIN, RECEPTION)
+      responses:
+        "200": { description: Bills list }
+    post:
+      tags: [Billing & Payments]
+      summary: Create itemized bill (ADMIN, RECEPTION)
+      responses:
+        "201": { description: Bill created }
+  /api/bills/{id}:
+    get:
+      tags: [Billing & Payments]
+      summary: Get bill with items and payments (ADMIN, RECEPTION)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Bill detail }
+    patch:
+      tags: [Billing & Payments]
+      summary: Update discountPaise or taxRateBps (ADMIN, RECEPTION)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Totals recalculated }
+  /api/bills/{id}/items:
+    post:
+      tags: [Billing & Payments]
+      summary: Add itemized charge line (ADMIN, RECEPTION)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "201": { description: Item added and totals recalculated }
+  /api/bills/{id}/items/{itemId}:
+    patch:
+      tags: [Billing & Payments]
+      summary: Edit itemized charge line
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+        - in: path
+          name: itemId
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Item updated }
+    delete:
+      tags: [Billing & Payments]
+      summary: Delete itemized charge line
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+        - in: path
+          name: itemId
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Item deleted }
+  /api/bills/{id}/payments:
+    post:
+      tags: [Billing & Payments]
+      summary: Record payment against bill (ADMIN, RECEPTION)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "201": { description: Payment recorded and balance updated }
+        "422": { description: Overpayment rejected }
+  /api/discharges:
+    get:
+      tags: [Discharges, Dashboard & Reports]
+      summary: List completed discharges (ADMIN, RECEPTION)
+      responses:
+        "200": { description: Discharges list }
+    post:
+      tags: [Discharges, Dashboard & Reports]
+      summary: Complete patient discharge and release bed to AVAILABLE
+      responses:
+        "201": { description: Patient discharged and bed released }
+        "403": { description: Non-Admin attempted pending dues override }
+        "409": { description: Discharge blocked due to outstanding balance }
+  /api/dashboard:
+    get:
+      tags: [Discharges, Dashboard & Reports]
+      summary: Live database KPIs and recent activity
+      responses:
+        "200": { description: Dashboard summary }
+  /api/reports/overview:
+    get:
+      tags: [Discharges, Dashboard & Reports]
+      summary: Searchable and filterable admissions/billing report
+      responses:
+        "200": { description: Report rows }
+  /api/audit-logs:
+    get:
+      tags: [Discharges, Dashboard & Reports]
+      summary: View audit logs (ADMIN only)
+      responses:
+        "200": { description: Audit log entries }

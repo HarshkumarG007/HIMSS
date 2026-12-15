@@ -1,0 +1,46 @@
+# Persistent Project Context (`memory.md`)
+
+## 1. Project Overview
+
+- **Project:** CodeShape HIMS (Hospital Information Management System — 48-Hour Full-Stack Assignment)
+- **Workspace:** `c:\Users\Lenovo\Downloads\HIMSS`
+- **Deadline:** 17 December 2026, 6:00 PM IST
+
+## 2. Current Development Phase & Status
+
+- **Completed Phases:**
+  - Phase 1: Project Inspection & Requirements Audit
+  - Phase 2: Requirements & Workflows (`PRD.md`)
+  - Phase 3: Architecture & Database (`architecture.md`, `database.md`, `api.md`, `security.md`, `decisions.md`)
+  - Phase 4: UI/UX & Engineering Standards (`design.md`, `rules.md`, `testing.md`, `deployment.md`, `task.md`, `memory.md`)
+  - Phase 5 (Code & Config Foundation): Git repo (`origin -> https://github.com/HarshkumarG007/HIMSS.git`), Next.js 16.5.1 + React 19.3.1 + Tailwind CSS 4.3.5 + Prisma 6.19.3 + Vitest 5.1.2 scaffolded, Prisma schema & initial SQL migration (`20261215000000_init`) with 3 partial unique indexes generated, synthetic `seed.ts` written, auth/RBAC/error/money/UHID utilities implemented.
+  - Phase 6 (Core Development & UI/API Integration): Implemented all shared Zod validators (`src/validators/*`), all 9 transactional domain services (`src/services/*`), all 24 protected REST API route handlers (`src/app/api/**`), responsive role-aware shell (`AppShell.tsx`), and full UI pages (`/dashboard`, `/patients`, `/patients/[id]`, `/appointments`, `/consultations`, `/wards`, `/admissions`, `/billing`, `/billing/[id]`, `/discharges`, `/reports`, `/doctors`, `/users`, `/audit-logs`), plus `README.md`.
+- **Pending Verification / Execution Steps:**
+  - Supply active PostgreSQL `DATABASE_URL` in `.env` (local Docker/Postgres or Neon/Supabase), run `npx prisma migrate deploy && npx prisma db seed`, verify live 8-step workflow in browser, deploy to Vercel, push to GitHub, and record walkthrough.
+- **Implemented Code Modules:** Full-stack Auth/Users, Patients/Profile, Doctors, Appointments, Consultations/Prescriptions, Wards/Beds, IPD Admissions, Itemized Billing/Payments, Discharge/Bed Release, Dashboard/Reports, Audit Logs.
+
+## 3. Key Technical & Database Decisions
+
+- **Stack:** Next.js 16.5.1 (App Router) + TypeScript + Tailwind CSS 4 + Prisma 6.19.3 + PostgreSQL + `npm` (Node v22.17.0, npm 11.4.2 verified).
+- **Monolith:** Single modular Next.js app with `src/services/*` business layer and `/api/*` REST route handlers.
+- **Database Integrity:** PostgreSQL partial unique indexes for active bed allocation (`Admission(bedId) WHERE status='ADMITTED'`), active patient admission (`Admission(patientId) WHERE status='ADMITTED'`), and active appointment slots (`Appointment(doctorId, scheduledAt) WHERE status <> 'CANCELLED'`).
+- **Billing Accuracy:** Integer paise for all money fields (`100 paise = ₹1.00`), basis points for tax, single-source-of-truth transactional recalculation.
+- **Roles:** `ADMIN`, `RECEPTION`, and `DOCTOR` in MVP; `NURSE`, `BILLING`, and `LAB` deferred post-core workflow.
+- **Discharge Policy:** Unpaid discharge blocked (`409`) by default; explicit `ADMIN` override allowed only with reason logged in `AuditLog`.
+- **Windows Sandbox Build Note:** Turbopack hits `os error 5` (junction creation denied) in the Windows sandbox; `npm run build:webpack` (`next build --webpack`) succeeds cleanly locally, while default `npm run build` remains intact for Linux/Vercel deployments.
+
+## 4. Environment Audit Notes & Known Constraints
+
+- `pnpm -v` fails inside the Windows sandbox (`Access is denied` on `AppData\Local\pnpm\config\config.yaml`) -> using `npm` consistently.
+- Local PostgreSQL (`127.0.0.1:5432`) is listening on the host (sandbox blocks loopback TCP, verified via host probe) and prompts for password authentication (`fe_sendauth: no password supplied`); Docker Desktop daemon is not running -> awaiting `.env` with PostgreSQL `DATABASE_URL` / `DIRECT_URL` (local password or Neon/Supabase).
+- Created `docs/openapi.yaml`, `docs/postman_collection.json`, and `scripts/verify-live-workflow.ts` (`npm run verify:e2e`) to verify all 8 workflow steps over HTTP against a running app + PostgreSQL DB.
+- `vercel` and `gh` CLIs are not currently on `PATH`, and no plugin accounts are signed in yet (`list_plugin_accounts`).
+
+## 5. Testing & Deployment Status
+
+- **Testing:** Unit & mocked RBAC/workflow API tests passing via `npm test` (`tests/unit/money-uhid.test.ts`, `tests/unit/auth-validators.test.ts`, `tests/unit/validators.test.ts`, `tests/integration/workflow-rbac.test.ts`). `npm run typecheck`, `npm run lint`, and `npm run build:webpack` verifying full production bundle. Live PostgreSQL integration & browser E2E testing pending DB setup.
+- **Deployment:** Not yet deployed (ready once managed PostgreSQL URL & Vercel project are connected).
+
+## 6. Next Recommended Task
+
+- Configure `.env` with PostgreSQL `DATABASE_URL` (local Docker/Postgres or Neon/Supabase), run `npx prisma migrate deploy && npx prisma db seed`, verify the 8-step patient journey end-to-end in the browser, push to GitHub (`HarshkumarG007/HIMSS`), and deploy to Vercel.

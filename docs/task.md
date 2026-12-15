@@ -1,0 +1,82 @@
+# Development Roadmap (`task.md`)
+
+**Deadline:** 17 December 2026, 6:00 PM IST
+
+## PHASE 1 — PROJECT UNDERSTANDING
+- [x] Inspect existing project — `Completed`
+- [x] Review dependencies and local toolchain — `Completed`
+- [x] Audit documentation — `Completed`
+- [x] Identify existing functionality — `Completed`
+- [x] Identify technical risks — `Completed`
+
+## PHASE 2 — REQUIREMENTS AND WORKFLOWS
+- [x] Analyze assignment requirements (`PRD.md`) — `Completed`
+- [x] Define user roles (`ADMIN`, `RECEPTION`, `DOCTOR`) — `Completed`
+- [x] Define patient journey — `Completed`
+- [x] Define appointment workflow — `Completed`
+- [x] Define consultation workflow — `Completed`
+- [x] Define admission workflow — `Completed`
+- [x] Define billing workflow — `Completed`
+- [x] Define discharge workflow — `Completed`
+
+## PHASE 3 — ARCHITECTURE AND DATABASE
+- [x] Finalize technology stack (`Next.js + TypeScript + Tailwind + Prisma + PostgreSQL + npm`) — `Completed`
+- [x] Design database schema (`database.md`) — `Completed`
+- [x] Define relationships & partial unique indexes — `Completed`
+- [x] Define API structure (`api.md`) — `Completed`
+- [x] Define authentication & role permissions (`security.md`) — `Completed`
+- [x] Define business rules (`rules.md`, `decisions.md`) — `Completed`
+
+## PHASE 4 — UI/UX DESIGN
+- [x] Design UI system & layout (`design.md`) — `Completed`
+- [x] Design dashboard & navigation — `Completed`
+- [x] Design patient registration & patient records — `Completed`
+- [x] Design appointments & doctor consultation — `Completed`
+- [x] Design admission & ward/bed management — `Completed`
+- [x] Design billing, payments & discharge — `Completed`
+- [x] Design responsive layouts — `Completed`
+
+## PHASE 5 — PROJECT FOUNDATION
+- [x] Initialize Git repository, `.gitignore`, and `origin` remote — `Completed`
+- [x] Initialize Next.js + TypeScript + Tailwind CSS project via `npm` — `Completed`
+- [x] Create `.env.example` and `docker-compose.yml` — `Completed`
+- [ ] Configure `.env` & verify live PostgreSQL connection (`prisma migrate deploy && prisma db seed`) — `Not started` (awaiting running local/cloud PostgreSQL `DATABASE_URL`)
+- [x] Implement Prisma schema, SQL migration (with partial unique indexes), Prisma Client & `seed.ts` — `Completed`
+- [x] Configure authentication (`bcryptjs` + `jose` cookie), `proxy.ts` & RBAC guards — `Completed`
+- [x] Configure API error handling & Zod validation — `Completed`
+- [x] Configure testing (`vitest`), `/api/health`, `/api/auth/*`, and `/login` shell — `Completed`
+
+## PHASE 6 — CORE DEVELOPMENT
+- [x] Implement authentication & role-aware app shell (`AppShell`, `Login`, `Logout`) — `Completed`
+- [x] Implement user management (`ADMIN` API & `/users` UI) — `Completed`
+- [x] Implement patient management, UHID generation & profile timeline (`/patients`, `/patients/[id]`) — `Completed`
+- [x] Implement doctor management (`/doctors`) — `Completed`
+- [x] Implement appointments & slot conflict guard (`/appointments`) — `Completed`
+- [x] Implement consultations & prescriptions (`/consultations`) — `Completed`
+- [x] Implement wards, beds & IPD admissions with transaction-safe allocation (`/wards`, `/admissions`) — `Completed`
+- [x] Implement billing (integer paise) & payment tracking (`/billing`, `/billing/[id]`) — `Completed`
+- [x] Implement discharge validation (dues block / audited Admin override) & bed release (`/discharges`) — `Completed`
+- [x] Implement live dashboard, searchable/filterable report & audit logs (`/dashboard`, `/reports`, `/audit-logs`) — `Completed`
+
+## PHASE 7 — INTEGRATION
+- [x] Connect frontend forms/tables to REST APIs — `Completed`
+- [ ] Verify end-to-end 8-step workflow against live PostgreSQL instance — `Not started` (requires running PostgreSQL `DATABASE_URL`)
+- [x] Verify business rules & RBAC state transitions via automated service/API tests — `Completed`
+
+## PHASE 8 — TESTING
+- [x] Unit tests (UHID, billing math, Zod validation, password/JWT/RBAC helpers) — `Completed`
+- [x] Service/API integration & RBAC tests (mocked DB layer for slot conflict, bed locking, discharge dues gate, `401`/`403`) — `Completed`
+- [ ] Live DB integration & browser responsive E2E smoke test — `Not started` (requires running PostgreSQL + local/cloud runtime)
+
+## PHASE 9 — DEPLOYMENT
+- [ ] Configure production PostgreSQL (Neon/Supabase) & Vercel env vars — `Not started`
+- [ ] Deploy application & verify `/api/health` — `Not started`
+- [ ] Run `prisma migrate deploy` & `prisma db seed` — `Not started`
+- [ ] Verify complete 8-step patient journey on live deployed URL — `Not started`
+
+## PHASE 10 — SUBMISSION
+- [ ] Push clean GitHub repository — `Not started`
+- [x] Finalize `README.md` with setup, deployment & demo credentials — `Completed`
+- [x] Finalize API documentation (`docs/api.md`, `docs/openapi.yaml`, `docs/postman_collection.json`) — `Completed`
+- [ ] Capture 3–5 minute walkthrough recording / screenshots — `Not started`
+- [ ] Verify live URLs & prepare final submission packet — `Not started`

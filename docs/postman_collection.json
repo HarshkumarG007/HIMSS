@@ -1,0 +1,209 @@
+{
+  "info": {
+    "name": "CodeShape HIMS API Collection",
+    "description": "End-to-end 8-step Hospital Information Management System (HIMS) evaluation MVP API collection.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000" },
+    { "key": "patientId", "value": "" },
+    { "key": "doctorId", "value": "" },
+    { "key": "appointmentId", "value": "" },
+    { "key": "bedId", "value": "" },
+    { "key": "admissionId", "value": "" },
+    { "key": "billId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "01 Health & Auth",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/health" }
+        },
+        {
+          "name": "Login (Reception)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"reception@hims.demo\",\n  \"password\": \"Reception@1234\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Login (Doctor)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"dr.sharma@hims.demo\",\n  \"password\": \"Doctor@1234\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Login (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@hims.demo\",\n  \"password\": \"Admin@1234\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Current User (/me)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/auth/me" }
+        }
+      ]
+    },
+    {
+      "name": "02 Step 1 - Patients",
+      "item": [
+        {
+          "name": "Register Patient (Auto UHID)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/patients",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Meera Krishnan\",\n  \"ageYears\": 34,\n  \"gender\": \"FEMALE\",\n  \"phone\": \"+91-98111-55001\",\n  \"address\": \"24 Indiranagar, Bengaluru\",\n  \"emergencyContactName\": \"Suresh Krishnan\",\n  \"emergencyContactPhone\": \"+91-98111-55002\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Search Patients",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/patients?q=Meera" }
+        },
+        {
+          "name": "Patient Profile Timeline",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/patients/{{patientId}}" }
+        }
+      ]
+    },
+    {
+      "name": "03 Step 2 - Doctors & Appointments",
+      "item": [
+        {
+          "name": "List Active Doctors",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/doctors?active=true" }
+        },
+        {
+          "name": "Book Appointment",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/appointments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patientId\": \"{{patientId}}\",\n  \"doctorId\": \"{{doctorId}}\",\n  \"department\": \"General Medicine\",\n  \"scheduledAt\": \"2026-12-16T10:30:00.000Z\",\n  \"reason\": \"Persistent fever and fatigue\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List Appointments",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/appointments" }
+        }
+      ]
+    },
+    {
+      "name": "04 Step 3 - Consultation (Doctor Login)",
+      "item": [
+        {
+          "name": "Save Consultation & Prescriptions",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/consultations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"appointmentId\": \"{{appointmentId}}\",\n  \"symptoms\": \"High fever, body ache\",\n  \"diagnosis\": \"Acute Viral Pyrexia (Synthetic Demo)\",\n  \"notes\": \"Recommended 24h inpatient observation\",\n  \"advice\": \"Maintain hydration\",\n  \"prescriptions\": [\n    {\n      \"medicineName\": \"Paracetamol\",\n      \"dosage\": \"650mg\",\n      \"frequency\": \"1-0-1\",\n      \"duration\": \"3 days\"\n    }\n  ]\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Steps 4 & 5 - Wards, Beds & Admission",
+      "item": [
+        {
+          "name": "List Wards & Available Beds",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/wards" }
+        },
+        {
+          "name": "Admit Patient & Allocate Bed",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/admissions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patientId\": \"{{patientId}}\",\n  \"attendingDoctorId\": \"{{doctorId}}\",\n  \"bedId\": \"{{bedId}}\",\n  \"department\": \"General Medicine\",\n  \"reason\": \"Inpatient observation and IV hydration\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 Step 6 - Billing & Payments",
+      "item": [
+        {
+          "name": "Create Itemized Bill",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/bills",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patientId\": \"{{patientId}}\",\n  \"admissionId\": \"{{admissionId}}\",\n  \"items\": [\n    {\n      \"category\": \"ROOM_BED\",\n      \"description\": \"General Ward Bed Charge (1 day)\",\n      \"quantity\": 1,\n      \"unitPricePaise\": 150000\n    },\n    {\n      \"category\": \"LABORATORY\",\n      \"description\": \"CBC & Fever Panel\",\n      \"quantity\": 1,\n      \"unitPricePaise\": 50000\n    }\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "Record Full Settlement Payment",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/bills/{{billId}}/payments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amountPaise\": 200000,\n  \"mode\": \"UPI\",\n  \"reference\": \"DEMO-UPI-9001\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Steps 7 & 8 - Discharge & Bed Release",
+      "item": [
+        {
+          "name": "Finalize Discharge & Release Bed",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/discharges",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"admissionId\": \"{{admissionId}}\",\n  \"diagnosis\": \"Resolved Viral Pyrexia\",\n  \"summary\": \"Afebrile and hemodynamically stable at discharge.\",\n  \"advice\": \"Oral hydration and rest\",\n  \"followUp\": \"Review in OPD after 5 days\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 Dashboard, Reports & Audit",
+      "item": [
+        { "name": "Dashboard KPIs", "request": { "method": "GET", "url": "{{baseUrl}}/api/dashboard" } },
+        { "name": "Operations Report", "request": { "method": "GET", "url": "{{baseUrl}}/api/reports/overview" } },
+        { "name": "Audit Logs (Admin)", "request": { "method": "GET", "url": "{{baseUrl}}/api/audit-logs" } }
+      ]
+    }
+  ]
+}
