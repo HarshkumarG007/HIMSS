@@ -40,9 +40,12 @@
 - **Testing:**
   - `npm run typecheck`, `npm run lint`, `npm test` (`4` files, `30/30` tests), and `npm run build:webpack` (`40` routes) all passing.
   - **Live DB E2E (`npm run verify:e2e`):** Passed all 8 clinical workflow steps + RBAC (`401`/`403`) + conflict (`409`) checks against live Docker PostgreSQL 16 (`127.0.0.1:55432`) and local Next.js server (`http://localhost:3000`).
+  - **SSR & Protected Route Rendering:** Verified unauthenticated redirects (`307`) on all 12 protected routes and authenticated `200 OK` rendering on all 14 frontend routes (including `/patients/[id]` and `/billing/[id]`).
+  - **Browser DevTools Walkthrough:** Blocked because Chrome remote debugging (`chrome://inspect/#remote-debugging`) is not enabled (`DevToolsActivePort` missing).
 - **GitHub & Deployment:**
   - GitHub repository pushed at `https://github.com/HarshkumarG007/HIMSS` (`main`).
   - Vercel project `codeshape-hims` (`prj_yOsMlAObua1gq1rZUIQXHo8qU3sP`) deployed `READY` at `https://codeshape-hims.vercel.app` (`/login` returns `200`, `/api/health` returns `503` awaiting production `DATABASE_URL` via Vercel Marketplace/Storage).
+  - Prepared submission packet template & 10-step walkthrough script in `docs/submission.md`.
 
 ## 6. Next Recommended Task
 

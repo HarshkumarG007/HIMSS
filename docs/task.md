@@ -80,4 +80,4 @@
 - [x] Finalize `README.md` with setup, deployment & demo credentials — `Completed`
 - [x] Finalize API documentation (`docs/api.md`, `docs/openapi.yaml`, `docs/postman_collection.json`) — `Completed`
 - [ ] Capture 3–5 minute walkthrough recording / screenshots — `Not started`
-- [ ] Verify live URLs & prepare final submission packet — `Not started`
+- [x] Prepare final submission packet template & walkthrough script ([submission.md](submission.md)) — `Completed` (candidate personal fields & walkthrough link left as placeholders; production DB verification pending)
