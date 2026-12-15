@@ -280,7 +280,104 @@ async function main() {
     "Unified patient profile history incomplete"
   );
 
-  console.log("ALL 8 E2E WORKFLOW STEPS PASSED SUCCESSFULLY.");
+  // Additional Live DB Security & Audited Admin Override Checks
+  const docForbiddenPat = await req(docJar, "POST", "/api/patients", {
+    fullName: "Blocked Doctor Create",
+    ageYears: 20,
+    gender: "MALE",
+    phone: "9999999999",
+    address: "Test Addr",
+    emergencyContactName: "Guard",
+    emergencyContactPhone: "8888888888",
+  });
+  assert(
+    docForbiddenPat.status === 403,
+    `Expected Doctor POST /api/patients 403, got ${docForbiddenPat.status}`
+  );
+
+  // Admit again with unpaid bill -> Reception override blocked (403) -> Admin override succeeds & logs AuditLog
+  const adm2Res = await req<{ admission: { id: string } }>(
+    recJar,
+    "POST",
+    "/api/admissions",
+    {
+      patientId: patient.id,
+      attendingDoctorId: drSharma.id,
+      bedId: availBed.id,
+      department: drSharma.department,
+      reason: "Admin override audit check",
+    }
+  );
+  assert(adm2Res.status === 201 && adm2Res.json.data?.admission.id, "Re-admission failed");
+  const adm2Id = adm2Res.json.data.admission.id;
+
+  const bill2Res = await req<{ bill: { id: string } }>(recJar, "POST", "/api/bills", {
+    patientId: patient.id,
+    admissionId: adm2Id,
+    items: [
+      {
+        category: "CONSULTATION",
+        description: "Follow-up fee",
+        quantity: 1,
+        unitPricePaise: 50000,
+      },
+    ],
+  });
+  assert(bill2Res.status === 201, "Second bill creation failed");
+
+  const recOverrideAttempt = await req(recJar, "POST", "/api/discharges", {
+    admissionId: adm2Id,
+    diagnosis: "Stable",
+    summary: "Requested override",
+    advice: "Rest",
+    allowPendingDuesOverride: true,
+    overrideReason: "Unauthorized reception override attempt",
+  });
+  assert(
+    recOverrideAttempt.status === 403,
+    `Expected Reception override 403, got ${recOverrideAttempt.status}`
+  );
+
+  const adminJar = new CookieJar();
+  const adminLogin = await req(adminJar, "POST", "/api/auth/login", {
+    email: process.env.DEMO_ADMIN_EMAIL || "admin@hims.demo",
+    password: process.env.DEMO_ADMIN_PASSWORD || "Admin@1234",
+  });
+  assert(adminLogin.status === 200, "Admin login failed");
+
+  const adminOverrideDis = await req<{
+    discharge: { id: string; adminOverrideUsed: boolean };
+    bed: { status: string };
+  }>(adminJar, "POST", "/api/discharges", {
+    admissionId: adm2Id,
+    diagnosis: "Stable for corporate billing",
+    summary: "Cleared with Admin dues override",
+    advice: "Follow up in 7 days",
+    allowPendingDuesOverride: true,
+    overrideReason: "Corporate TPA guarantee letter #E2E-2026",
+  });
+  assert(
+    adminOverrideDis.status === 201 &&
+      adminOverrideDis.json.data?.discharge.adminOverrideUsed === true &&
+      adminOverrideDis.json.data?.bed.status === "AVAILABLE",
+    "Admin override discharge failed"
+  );
+
+  const auditRes = await req<{
+    logs: Array<{ action: string; entityId: string }>;
+  }>(adminJar, "GET", "/api/audit-logs");
+  assert(
+    auditRes.status === 200 &&
+      auditRes.json.data?.logs.some(
+        (l) =>
+          l.action === "DISCHARGE_DUES_OVERRIDE" &&
+          l.entityId === adminOverrideDis.json.data?.discharge.id
+      ),
+    "Expected DISCHARGE_DUES_OVERRIDE entry in /api/audit-logs"
+  );
+  console.log("Security & Audited Admin Override OK: DISCHARGE_DUES_OVERRIDE logged & bed released");
+
+  console.log("ALL 8 E2E WORKFLOW STEPS + SECURITY/OVERRIDE CHECKS PASSED SUCCESSFULLY.");
 }
 
 main().catch((err) => {
