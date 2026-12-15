@@ -1,0 +1,446 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+// Mock next/headers & auth session state before importing routes/services
+const { mockState, txMock, prismaMock } = vi.hoisted(() => {
+  const mockState = {
+    currentUser: null as null | {
+      id: string;
+      name: string;
+      email: string;
+      role: "ADMIN" | "RECEPTION" | "DOCTOR";
+      active: boolean;
+      doctorId?: string | null;
+    },
+  };
+
+  const txMock = {
+    patient: {
+      findUnique: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+    },
+    doctor: {
+      findUnique: vi.fn(),
+    },
+    admission: {
+      findFirst: vi.fn(),
+      findUnique: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+    },
+    bed: {
+      findUnique: vi.fn(),
+      updateMany: vi.fn(),
+      update: vi.fn(),
+    },
+    appointment: {
+      findUnique: vi.fn(),
+      update: vi.fn(),
+    },
+    consultation: {
+      create: vi.fn(),
+      update: vi.fn(),
+    },
+    discharge: {
+      create: vi.fn(),
+    },
+    auditLog: {
+      create: vi.fn(),
+    },
+    bill: {
+      findUnique: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+    },
+    billItem: {
+      create: vi.fn(),
+    },
+    payment: {
+      create: vi.fn(),
+    },
+    uhidCounter: { upsert: vi.fn() },
+    billCounter: { upsert: vi.fn() },
+  };
+
+  const prismaMock = {
+    ...txMock,
+    user: {
+      findUnique: vi.fn(),
+      findMany: vi.fn(),
+    },
+    appointment: {
+      ...txMock.appointment,
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+    },
+    $transaction: vi.fn(async (cb: (tx: typeof txMock) => Promise<unknown>) =>
+      cb(txMock)
+    ),
+  };
+
+  return { mockState, txMock, prismaMock };
+});
+
+vi.mock("@/lib/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/auth")>();
+  const { assertAuthenticated, assertRole } = await import("@/lib/rbac");
+  return {
+    ...actual,
+    getCurrentUser: vi.fn(async () => mockState.currentUser),
+    requireAuth: vi.fn(async () => assertAuthenticated(mockState.currentUser)),
+    requireRole: vi.fn(async (roles) =>
+      assertRole(mockState.currentUser, roles)
+    ),
+  };
+});
+
+vi.mock("@/lib/prisma", () => ({
+  prisma: prismaMock,
+}));
+
+import { GET as getUsers, POST as createUser } from "@/app/api/users/route";
+import { POST as createPatient } from "@/app/api/patients/route";
+import { POST as createDoctor } from "@/app/api/doctors/route";
+import { POST as createAppointment } from "@/app/api/appointments/route";
+import { POST as saveConsultation } from "@/app/api/consultations/route";
+import { POST as createAdmission } from "@/app/api/admissions/route";
+import { POST as createBill } from "@/app/api/bills/route";
+import { POST as createDischarge } from "@/app/api/discharges/route";
+import { GET as getAuditLogs } from "@/app/api/audit-logs/route";
+
+function jsonReq(url: string, method: string, body: unknown): NextRequest {
+  return new NextRequest(new URL(url, "http://localhost:3000"), {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+describe("API RBAC and business rule enforcement", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockState.currentUser = null;
+  });
+
+  it("rejects unauthenticated requests with 401", async () => {
+    const res1 = await getUsers();
+    expect(res1.status).toBe(401);
+
+    const res2 = await createPatient(
+      jsonReq("/api/patients", "POST", { fullName: "Test" })
+    );
+    expect(res2.status).toBe(401);
+  });
+
+  it("forbids Reception from Admin-only endpoints (403)", async () => {
+    mockState.currentUser = {
+      id: "rec_1",
+      name: "Reception",
+      email: "reception@hims.demo",
+      role: "RECEPTION",
+      active: true,
+    };
+
+    const userRes = await createUser(
+      jsonReq("/api/users", "POST", {
+        name: "X",
+        email: "x@hims.demo",
+        password: "Password123",
+        role: "RECEPTION",
+      })
+    );
+    expect(userRes.status).toBe(403);
+
+    const docRes = await createDoctor(
+      jsonReq("/api/doctors", "POST", {
+        name: "Dr X",
+        department: "General",
+        speciality: "MD",
+        phone: "+91-9000000000",
+        email: "x@hims.demo",
+        availability: "9-5",
+      })
+    );
+    expect(docRes.status).toBe(403);
+
+    const auditRes = await getAuditLogs();
+    expect(auditRes.status).toBe(403);
+  });
+
+  it("forbids Doctor from Patient registration, Billing, and Discharge (403)", async () => {
+    mockState.currentUser = {
+      id: "doc_u1",
+      name: "Dr Sharma",
+      email: "dr.sharma@hims.demo",
+      role: "DOCTOR",
+      active: true,
+      doctorId: "doc_1",
+    };
+
+    const patRes = await createPatient(
+      jsonReq("/api/patients", "POST", {
+        fullName: "Test",
+        ageYears: 20,
+        gender: "MALE",
+        phone: "9999999999",
+        address: "123 Street",
+        emergencyContactName: "Parent",
+        emergencyContactPhone: "8888888888",
+      })
+    );
+    expect(patRes.status).toBe(403);
+
+    const billRes = await createBill(
+      jsonReq("/api/bills", "POST", { patientId: "p1", items: [] })
+    );
+    expect(billRes.status).toBe(403);
+
+    const disRes = await createDischarge(
+      jsonReq("/api/discharges", "POST", {
+        admissionId: "adm_1",
+        diagnosis: "OK",
+        summary: "Good recovery",
+        advice: "Rest",
+      })
+    );
+    expect(disRes.status).toBe(403);
+  });
+
+  it("prevents Doctor from consulting on another doctor's appointment (403)", async () => {
+    mockState.currentUser = {
+      id: "doc_u1",
+      name: "Dr Sharma",
+      email: "dr.sharma@hims.demo",
+      role: "DOCTOR",
+      active: true,
+      doctorId: "doc_1",
+    };
+
+    txMock.appointment.findUnique.mockResolvedValueOnce({
+      id: "appt_99",
+      patientId: "p1",
+      doctorId: "doc_2",
+      status: "BOOKED",
+      consultation: null,
+    });
+
+    const res = await saveConsultation(
+      jsonReq("/api/consultations", "POST", {
+        appointmentId: "appt_99",
+        symptoms: "Fever",
+        diagnosis: "Viral",
+        notes: "Observed",
+        advice: "Rest",
+        prescriptions: [],
+      })
+    );
+    expect(res.status).toBe(403);
+  });
+
+  it("prevents duplicate appointment booking for the same doctor and time slot (409)", async () => {
+    mockState.currentUser = {
+      id: "rec_1",
+      name: "Reception",
+      email: "reception@hims.demo",
+      role: "RECEPTION",
+      active: true,
+    };
+
+    prismaMock.patient.findUnique.mockResolvedValueOnce({ id: "p1" });
+    prismaMock.doctor.findUnique.mockResolvedValueOnce({
+      id: "doc_1",
+      active: true,
+      department: "Cardiology",
+    });
+    prismaMock.appointment.findFirst.mockResolvedValueOnce({ id: "existing_appt" });
+
+    const futureIso = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+    const res = await createAppointment(
+      jsonReq("/api/appointments", "POST", {
+        patientId: "p1",
+        doctorId: "doc_1",
+        department: "Cardiology",
+        scheduledAt: futureIso,
+        reason: "Follow-up check",
+      })
+    );
+
+    expect(res.status).toBe(409);
+    const json = await res.json();
+    expect(json.error.code).toBe("SLOT_ALREADY_BOOKED");
+  });
+
+  it("prevents allocating an occupied/unavailable bed atomically (409)", async () => {
+    mockState.currentUser = {
+      id: "rec_1",
+      name: "Reception",
+      email: "reception@hims.demo",
+      role: "RECEPTION",
+      active: true,
+    };
+
+    txMock.patient.findUnique.mockResolvedValueOnce({ id: "p1" });
+    txMock.doctor.findUnique.mockResolvedValueOnce({ id: "doc_1", active: true });
+    txMock.admission.findFirst.mockResolvedValueOnce(null);
+    txMock.bed.findUnique.mockResolvedValueOnce({
+      id: "bed_1",
+      status: "OCCUPIED",
+      bedNumber: "GW-103",
+    });
+    txMock.bed.updateMany.mockResolvedValueOnce({ count: 0 });
+
+    const res = await createAdmission(
+      jsonReq("/api/admissions", "POST", {
+        patientId: "p1",
+        attendingDoctorId: "doc_1",
+        bedId: "bed_1",
+        department: "General Medicine",
+        reason: "Observation",
+      })
+    );
+
+    expect(res.status).toBe(409);
+    const json = await res.json();
+    expect(json.error.code).toBe("BED_NOT_AVAILABLE");
+  });
+
+  it("blocks discharge with unpaid balance (409) and forbids Reception from Admin override (403)", async () => {
+    mockState.currentUser = {
+      id: "rec_1",
+      name: "Reception",
+      email: "reception@hims.demo",
+      role: "RECEPTION",
+      active: true,
+    };
+
+    txMock.admission.findUnique.mockResolvedValue({
+      id: "adm_1",
+      bedId: "bed_1",
+      status: "ADMITTED",
+      discharge: null,
+      bed: { id: "bed_1", bedNumber: "GW-101" },
+      bill: { id: "bill_1", billNumber: "BILL-2026-00001", balancePaise: 150000 },
+    });
+
+    const blockedRes = await createDischarge(
+      jsonReq("/api/discharges", "POST", {
+        admissionId: "adm_1",
+        diagnosis: "Recovered",
+        summary: "Patient stable for discharge.",
+        advice: "Take meds",
+      })
+    );
+    expect(blockedRes.status).toBe(409);
+
+    const overrideAttemptRes = await createDischarge(
+      jsonReq("/api/discharges", "POST", {
+        admissionId: "adm_1",
+        diagnosis: "Recovered",
+        summary: "Patient stable for discharge.",
+        advice: "Take meds",
+        allowPendingDuesOverride: true,
+        overrideReason: "Attempted by reception",
+      })
+    );
+    expect(overrideAttemptRes.status).toBe(403);
+  });
+
+  it("allows audited Admin override on unpaid discharge and releases bed to AVAILABLE", async () => {
+    mockState.currentUser = {
+      id: "admin_1",
+      name: "Admin",
+      email: "admin@hims.demo",
+      role: "ADMIN",
+      active: true,
+    };
+
+    txMock.admission.findUnique.mockResolvedValueOnce({
+      id: "adm_1",
+      bedId: "bed_1",
+      status: "ADMITTED",
+      discharge: null,
+      bed: { id: "bed_1", bedNumber: "GW-101" },
+      bill: { id: "bill_1", billNumber: "BILL-2026-00001", balancePaise: 150000 },
+    });
+    txMock.discharge.create.mockResolvedValueOnce({
+      id: "dis_1",
+      adminOverrideUsed: true,
+      overrideReason: "Corporate insurance credit verified",
+    });
+    txMock.admission.update.mockResolvedValueOnce({
+      id: "adm_1",
+      status: "DISCHARGED",
+    });
+    txMock.bed.update.mockResolvedValueOnce({
+      id: "bed_1",
+      bedNumber: "GW-101",
+      status: "AVAILABLE",
+    });
+
+    const res = await createDischarge(
+      jsonReq("/api/discharges", "POST", {
+        admissionId: "adm_1",
+        diagnosis: "Recovered",
+        summary: "Patient stable for discharge.",
+        advice: "Take meds",
+        allowPendingDuesOverride: true,
+        overrideReason: "Corporate insurance credit verified",
+      })
+    );
+
+    expect(res.status).toBe(201);
+    const json = await res.json();
+    expect(json.data.admission.status).toBe("DISCHARGED");
+    expect(json.data.bed.status).toBe("AVAILABLE");
+    expect(txMock.auditLog.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("completes standard zero-balance discharge and releases bed to AVAILABLE", async () => {
+    mockState.currentUser = {
+      id: "rec_1",
+      name: "Reception",
+      email: "reception@hims.demo",
+      role: "RECEPTION",
+      active: true,
+    };
+
+    txMock.admission.findUnique.mockResolvedValueOnce({
+      id: "adm_2",
+      bedId: "bed_2",
+      status: "ADMITTED",
+      discharge: null,
+      bed: { id: "bed_2", bedNumber: "GW-102" },
+      bill: { id: "bill_2", billNumber: "BILL-2026-00002", balancePaise: 0 },
+    });
+    txMock.discharge.create.mockResolvedValueOnce({
+      id: "dis_2",
+      adminOverrideUsed: false,
+    });
+    txMock.admission.update.mockResolvedValueOnce({
+      id: "adm_2",
+      status: "DISCHARGED",
+    });
+    txMock.bed.update.mockResolvedValueOnce({
+      id: "bed_2",
+      bedNumber: "GW-102",
+      status: "AVAILABLE",
+    });
+
+    const res = await createDischarge(
+      jsonReq("/api/discharges", "POST", {
+        admissionId: "adm_2",
+        diagnosis: "Resolved Viral Fever",
+        summary: "Afebrile for 48 hours.",
+        advice: "Adequate oral fluids",
+      })
+    );
+
+    expect(res.status).toBe(201);
+    const json = await res.json();
+    expect(json.data.admission.status).toBe("DISCHARGED");
+    expect(json.data.bed.status).toBe("AVAILABLE");
+    expect(txMock.auditLog.create).not.toHaveBeenCalled();
+  });
+});
