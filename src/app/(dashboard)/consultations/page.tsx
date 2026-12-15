@@ -205,6 +205,7 @@ function ConsultationsContent() {
   }
 
   const selectedAppt = appointments.find((a) => a.id === selectedId);
+  const isConsultationLocked = selectedAppt?.status === "COMPLETED";
 
   return (
     <div className="space-y-6">
@@ -437,13 +438,19 @@ function ConsultationsContent() {
             </div>
 
             <div className="flex justify-end pt-2">
-              <button
-                type="submit"
-                disabled={saving}
-                className="rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-60"
-              >
-                {saving ? "Saving..." : "Save Consultation & Complete Visit"}
-              </button>
+              {isConsultationLocked ? (
+                <span className="rounded-lg border border-slate-200 bg-slate-100 px-4 py-2 text-xs font-medium text-slate-700">
+                  Consultation completed and locked (read-only)
+                </span>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-60"
+                >
+                  {saving ? "Saving..." : "Save Consultation & Complete Visit"}
+                </button>
+              )}
             </div>
           </form>
         </div>

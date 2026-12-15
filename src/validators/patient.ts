@@ -8,10 +8,14 @@ export const createPatientSchema = z.object({
     .trim()
     .optional()
     .nullable()
-    .refine(
-      (val) => !val || !Number.isNaN(Date.parse(val)),
-      "Invalid date of birth"
-    ),
+    .refine((val) => {
+      if (!val) return true;
+      const ms = Date.parse(val);
+      if (Number.isNaN(ms)) return false;
+      const now = Date.now();
+      const maxAgeMs = 125 * 365.25 * 24 * 60 * 60 * 1000;
+      return ms <= now && ms >= now - maxAgeMs;
+    }, "Date of birth must be valid and not in the future"),
   ageYears: z.coerce
     .number()
     .int("Age must be a whole number")

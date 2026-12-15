@@ -44,16 +44,26 @@ export const updateBillAdjustmentsSchema = z.object({
   taxRateBps: z.coerce.number().int().min(0).max(10000).optional(),
 });
 
-export const recordPaymentSchema = z.object({
-  amountPaise: z.coerce
-    .number()
-    .int("Payment amount must be integer paise")
-    .positive("Payment amount must be greater than zero"),
-  mode: z.enum(paymentModes),
-  reference: z.string().trim().max(120).optional().nullable(),
-  paidAt: z
-    .string()
-    .trim()
-    .optional()
-    .refine((val) => !val || !Number.isNaN(Date.parse(val)), "Invalid payment date"),
-});
+export const recordPaymentSchema = z
+  .object({
+    amountPaise: z.coerce
+      .number()
+      .int("Payment amount must be integer paise")
+      .positive("Payment amount must be greater than zero"),
+    mode: z.enum(paymentModes),
+    reference: z.string().trim().max(120).optional().nullable(),
+    paidAt: z
+      .string()
+      .trim()
+      .optional()
+      .refine((val) => !val || !Number.isNaN(Date.parse(val)), "Invalid payment date"),
+  })
+  .superRefine((data, ctx) => {
+    if (data.mode !== "CASH" && (!data.reference || data.reference.trim().length < 2)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["reference"],
+        message: "Payment reference/receipt number is required for non-cash modes",
+      });
+    }
+  });

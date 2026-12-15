@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "verify:e2e": "tsx scripts/verify-live-workflow.ts",
+    "verify:invariants": "tsx scripts/check-invariants.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",

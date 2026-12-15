@@ -72,6 +72,12 @@ export async function processDischarge(
   if (Number.isNaN(dischargeAt.getTime())) {
     throw unprocessable("Invalid discharge date/time");
   }
+  if (dischargeAt.getTime() > Date.now() + 5 * 60 * 1000) {
+    throw unprocessable(
+      "Discharge date and time cannot be in the future",
+      "FUTURE_DISCHARGE_DATE"
+    );
+  }
 
   return withTransaction(async (tx) => {
     const admission = await tx.admission.findUnique({
@@ -89,6 +95,16 @@ export async function processDischarge(
 
     if (admission.status === "DISCHARGED" || admission.discharge) {
       throw conflict("This admission has already been discharged", "ALREADY_DISCHARGED");
+    }
+
+    if (
+      admission.admissionAt &&
+      dischargeAt.getTime() < new Date(admission.admissionAt).getTime()
+    ) {
+      throw unprocessable(
+        "Discharge date and time cannot precede admission date and time",
+        "DISCHARGE_BEFORE_ADMISSION"
+      );
     }
 
     const bill = admission.bill;

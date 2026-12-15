@@ -64,8 +64,9 @@
 - [x] Verify business rules & RBAC state transitions via automated service/API tests — `Completed`
 
 ## PHASE 8 — TESTING
-- [x] Unit tests (UHID, billing math, Zod validation, password/JWT/RBAC helpers) — `Completed`
-- [x] Service/API integration & RBAC tests (mocked DB layer for slot conflict, bed locking, discharge dues gate, `401`/`403`) — `Completed`
+- [x] Unit tests (UHID, billing math, IST helpers, permission matrix, Zod validation, password/JWT/RBAC helpers) — `Completed`
+- [x] Service/API integration & RBAC tests (slot conflict, bed locking, auto-bill on admission, consultation lock, Reception redaction, discharge dues gate, `401`/`403`) — `Completed`
+- [x] Database & billing invariant script (`npm run verify:invariants`) — `Completed`
 - [ ] Browser UI & responsive E2E smoke test — `Not started` (live HTTP E2E against PostgreSQL passed; Chrome remote debugging needed for automated browser check)
 
 ## PHASE 9 — DEPLOYMENT

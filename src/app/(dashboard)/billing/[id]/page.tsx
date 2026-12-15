@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/client-api";
 import { formatDateTime, formatInr } from "@/lib/format";
+import { computeStayDays } from "@/lib/ist";
+import { SAMPLE_RATE_CATALOG } from "@/lib/rates";
 import { StatusBadge } from "@/components/StatusBadge";
 
 interface BillDetail {
@@ -30,6 +32,7 @@ interface BillDetail {
   admission: {
     id: string;
     status: "ADMITTED" | "DISCHARGED";
+    admissionAt: string;
     bed: { bedNumber: string; dailyRatePaise: number; ward: { name: string } };
   } | null;
   items: Array<{
@@ -324,24 +327,53 @@ export default function BillDetailPage() {
                   <Plus className="h-4 w-4 text-teal-700" />
                   <span>Add Charge Line</span>
                 </h2>
-                {bill.admission && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCategory("ROOM_BED");
-                      setDescription(
-                        `${bill.admission!.bed.ward.name} - Bed ${bill.admission!.bed.bedNumber}`
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Quick-pick sample rate"
+                    defaultValue=""
+                    onChange={(e) => {
+                      const picked = SAMPLE_RATE_CATALOG.find(
+                        (item) => item.code === e.target.value
                       );
+                      if (!picked) return;
+                      setCategory(picked.category);
+                      setDescription(picked.description);
                       setQuantity("1");
-                      setUnitPriceInr(
-                        (bill.admission!.bed.dailyRatePaise / 100).toFixed(2)
-                      );
+                      setUnitPriceInr((picked.unitPricePaise / 100).toFixed(2));
                     }}
-                    className="rounded border border-teal-300 bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-800 hover:bg-teal-100"
+                    className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-700"
                   >
-                    Pre-fill Room/Bed Rate
-                  </button>
-                )}
+                    <option value="">Quick-pick rate...</option>
+                    {SAMPLE_RATE_CATALOG.map((rate) => (
+                      <option key={rate.code} value={rate.code}>
+                        {rate.description} ({formatInr(rate.unitPricePaise)})
+                      </option>
+                    ))}
+                  </select>
+                  {bill.admission &&
+                    (() => {
+                      const stayDays = computeStayDays(bill.admission.admissionAt);
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCategory("ROOM_BED");
+                            setDescription(
+                              `${bill.admission!.bed.ward.name} - Bed ${bill.admission!.bed.bedNumber} (${stayDays} day${stayDays > 1 ? "s" : ""})`
+                            );
+                            setQuantity(String(stayDays));
+                            setUnitPriceInr(
+                              (bill.admission!.bed.dailyRatePaise / 100).toFixed(2)
+                            );
+                          }}
+                          className="rounded border border-teal-300 bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-800 hover:bg-teal-100"
+                        >
+                          Pre-fill Bed Stay ({stayDays}d x{" "}
+                          {formatInr(bill.admission.bed.dailyRatePaise)})
+                        </button>
+                      );
+                    })()}
+                </div>
               </div>
 
               <select
@@ -548,9 +580,13 @@ export default function BillDetailPage() {
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Reference / Receipt # (Optional)
+                  {payMode === "CASH"
+                    ? "Receipt / Reference # (Optional)"
+                    : "Transaction Reference # *"}
                 </label>
                 <input
+                  required={payMode !== "CASH"}
+                  minLength={payMode === "CASH" ? undefined : 2}
                   value={payRef}
                   onChange={(e) => setPayRef(e.target.value)}
                   placeholder="e.g. DEMO-TXN-2026"

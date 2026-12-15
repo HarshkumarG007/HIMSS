@@ -103,6 +103,29 @@ async function main() {
     }
   }
 
+  // Idempotently ensure secondary doctor login exists for cross-doctor RBAC testing
+  const doctor2User = await prisma.user.upsert({
+    where: { email: "dr.iyer@hims.demo" },
+    update: {},
+    create: {
+      name: "Dr. Meera Iyer",
+      email: "dr.iyer@hims.demo",
+      passwordHash: doctorPasswordHash,
+      role: "DOCTOR",
+      active: true,
+    },
+  });
+
+  const drIyer = await prisma.doctor.findFirst({
+    where: { email: "dr.iyer@hims.demo" },
+  });
+  if (drIyer && !drIyer.userId) {
+    await prisma.doctor.update({
+      where: { id: drIyer.id },
+      data: { userId: doctor2User.id },
+    });
+  }
+
   // Seed Wards & Beds
   const generalWard = await prisma.ward.upsert({
     where: { name: "General Ward A" },

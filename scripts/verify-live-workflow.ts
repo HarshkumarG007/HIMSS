@@ -149,9 +149,23 @@ async function main() {
     ],
   });
   assert(consultRes.status === 201, `Step 3 consultation failed (${consultRes.status})`);
-  console.log("Step 3 OK: Consultation saved & appointment completed");
 
-  // Step 4 & 5: IPD Admission & Bed Allocation
+  // Verify completed consultation is locked against overwrite (409)
+  const lockedConsultRes = await req(docJar, "POST", "/api/consultations", {
+    appointmentId,
+    symptoms: "Tamper attempt",
+    diagnosis: "Changed diagnosis",
+    notes: "Attempted post-completion overwrite",
+    advice: "None",
+    prescriptions: [],
+  });
+  assert(
+    lockedConsultRes.status === 409,
+    `Expected completed consultation lock 409, got ${lockedConsultRes.status}`
+  );
+  console.log("Step 3 OK: Consultation saved, completed & locked (409 on overwrite)");
+
+  // Step 4 & 5: IPD Admission, Auto-Created Bill & Bed Allocation
   const wardsRes = await req<{
     wards: Array<{
       id: string;
@@ -163,7 +177,21 @@ async function main() {
     .find((b) => b.status === "AVAILABLE");
   assert(availBed, "No AVAILABLE bed found for E2E test");
 
-  const admRes = await req<{ admission: { id: string } }>(recJar, "POST", "/api/admissions", {
+  // Verify Reception cannot manually mutate bed status (ADMIN only)
+  const recBedPatch = await req(recJar, "PATCH", `/api/beds/${availBed.id}`, {
+    status: "MAINTENANCE",
+  });
+  assert(
+    recBedPatch.status === 403,
+    `Expected Reception PATCH /api/beds 403, got ${recBedPatch.status}`
+  );
+
+  const admRes = await req<{
+    admission: {
+      id: string;
+      bill: { id: string; billNumber: string; taxRateBps: number };
+    };
+  }>(recJar, "POST", "/api/admissions", {
     patientId: patient.id,
     attendingDoctorId: drSharma.id,
     bedId: availBed.id,
@@ -171,10 +199,13 @@ async function main() {
     reason: "Inpatient observation",
   });
   assert(
-    admRes.status === 201 && admRes.json.data?.admission.id,
+    admRes.status === 201 &&
+      admRes.json.data?.admission.id &&
+      admRes.json.data?.admission.bill?.id,
     `Step 4/5 admission failed (${admRes.status}): ${JSON.stringify(admRes.json)}`
   );
   const admissionId = admRes.json.data.admission.id;
+  const autoBill = admRes.json.data.admission.bill;
 
   // Attempt allocating the same occupied bed again -> 409
   const dupBedRes = await req(recJar, "POST", "/api/admissions", {
@@ -185,41 +216,55 @@ async function main() {
     reason: "Should fail",
   });
   assert(dupBedRes.status === 409, `Expected occupied bed 409, got ${dupBedRes.status}`);
-  console.log(`Steps 4 & 5 OK: Admitted to ${availBed.bedNumber} (OCCUPIED & locked)`);
+  console.log(`Steps 4 & 5 OK: Admitted to ${availBed.bedNumber} (OCCUPIED & locked) with auto-bill ${autoBill.billNumber}`);
 
-  // Step 6: Billing
-  const billRes = await req<{ bill: { id: string; grandTotalPaise: number; balancePaise: number } }>(
-    recJar,
-    "POST",
-    "/api/bills",
-    {
-      patientId: patient.id,
-      admissionId,
-      items: [
-        {
-          category: "ROOM_BED",
-          description: `Bed ${availBed.bedNumber} (1 day)`,
-          quantity: 1,
-          unitPricePaise: availBed.dailyRatePaise,
-        },
-        {
-          category: "LABORATORY",
-          description: "CBC Panel",
-          quantity: 1,
-          unitPricePaise: 50000,
-        },
-      ],
-    }
-  );
-  assert(billRes.status === 201 && billRes.json.data?.bill.id, "Step 6 create bill failed");
-  const bill = billRes.json.data.bill;
+  // Step 6: Billing (duplicate bill rejected -> itemized additions on auto-created bill)
+  const dupBillRes = await req(recJar, "POST", "/api/bills", {
+    patientId: patient.id,
+    admissionId,
+    items: [],
+  });
   assert(
-    bill.grandTotalPaise === availBed.dailyRatePaise + 50000,
-    "Grand total mismatch"
+    dupBillRes.status === 409,
+    `Expected duplicate admission bill 409, got ${dupBillRes.status}`
   );
-  console.log("Step 6 OK: Itemized bill totals verified");
 
-  // Step 7: Discharge validation (blocked with dues -> settled -> discharged)
+  const item1Res = await req(recJar, "POST", `/api/bills/${autoBill.id}/items`, {
+    category: "ROOM_BED",
+    description: `Bed ${availBed.bedNumber} (1 day)`,
+    quantity: 1,
+    unitPricePaise: availBed.dailyRatePaise,
+  });
+  assert(item1Res.status === 201, "Adding ROOM_BED item failed");
+
+  const item2Res = await req<{
+    bill: {
+      id: string;
+      subtotalPaise: number;
+      taxRateBps: number;
+      taxPaise: number;
+      grandTotalPaise: number;
+      balancePaise: number;
+    };
+  }>(recJar, "POST", `/api/bills/${autoBill.id}/items`, {
+    category: "LABORATORY",
+    description: "CBC Panel",
+    quantity: 1,
+    unitPricePaise: 50000,
+  });
+  assert(item2Res.status === 201 && item2Res.json.data?.bill.id, "Adding LAB item failed");
+  const bill = item2Res.json.data.bill;
+  const expectedSub = availBed.dailyRatePaise + 50000;
+  const expectedTax = Math.round((expectedSub * bill.taxRateBps) / 10000);
+  assert(
+    bill.subtotalPaise === expectedSub &&
+      bill.taxPaise === expectedTax &&
+      bill.grandTotalPaise === expectedSub + expectedTax,
+    "Grand total/tax mismatch"
+  );
+  console.log("Step 6 OK: Itemized bill totals & tax verified");
+
+  // Step 7: Discharge validation (blocked with dues -> non-cash ref validation -> settled -> discharged)
   const blockedDis = await req(recJar, "POST", "/api/discharges", {
     admissionId,
     diagnosis: "Recovered",
@@ -227,6 +272,15 @@ async function main() {
     advice: "Rest",
   });
   assert(blockedDis.status === 409, `Expected discharge dues block 409, got ${blockedDis.status}`);
+
+  const missingRefPay = await req(recJar, "POST", `/api/bills/${bill.id}/payments`, {
+    amountPaise: bill.grandTotalPaise,
+    mode: "UPI",
+  });
+  assert(
+    missingRefPay.status === 400,
+    `Expected missing UPI reference 400, got ${missingRefPay.status}`
+  );
 
   const payRes = await req<{ bill: { balancePaise: number; paymentStatus: string } }>(
     recJar,
@@ -265,11 +319,11 @@ async function main() {
   );
   console.log(`Steps 7 & 8 OK: Discharged & bed ${availBed.bedNumber} released to AVAILABLE`);
 
-  // Verify unified patient profile timeline
+  // Verify unified patient profile timeline + Reception clinical privacy redaction
   const profileRes = await req<{
     patient: {
       appointments: unknown[];
-      consultations: unknown[];
+      consultations: Array<{ redacted?: boolean; diagnosis?: string }>;
       admissions: unknown[];
       bills: unknown[];
     };
@@ -278,9 +332,11 @@ async function main() {
     profileRes.status === 200 &&
       profileRes.json.data?.patient.appointments.length === 1 &&
       profileRes.json.data?.patient.consultations.length === 1 &&
+      profileRes.json.data?.patient.consultations[0]?.redacted === true &&
+      profileRes.json.data?.patient.consultations[0]?.diagnosis === undefined &&
       profileRes.json.data?.patient.admissions.length === 1 &&
       profileRes.json.data?.patient.bills.length === 1,
-    "Unified patient profile history incomplete"
+    "Unified patient profile history or clinical redaction check failed"
   );
 
   // Additional Live DB Security & Audited Admin Override Checks
@@ -298,35 +354,32 @@ async function main() {
     `Expected Doctor POST /api/patients 403, got ${docForbiddenPat.status}`
   );
 
-  // Admit again with unpaid bill -> Reception override blocked (403) -> Admin override succeeds & logs AuditLog
-  const adm2Res = await req<{ admission: { id: string } }>(
-    recJar,
-    "POST",
-    "/api/admissions",
-    {
-      patientId: patient.id,
-      attendingDoctorId: drSharma.id,
-      bedId: availBed.id,
-      department: drSharma.department,
-      reason: "Admin override audit check",
-    }
-  );
-  assert(adm2Res.status === 201 && adm2Res.json.data?.admission.id, "Re-admission failed");
-  const adm2Id = adm2Res.json.data.admission.id;
-
-  const bill2Res = await req<{ bill: { id: string } }>(recJar, "POST", "/api/bills", {
+  // Admit again -> add charge to auto-created bill -> Reception override blocked (403) -> Admin override succeeds
+  const adm2Res = await req<{
+    admission: { id: string; bill: { id: string } };
+  }>(recJar, "POST", "/api/admissions", {
     patientId: patient.id,
-    admissionId: adm2Id,
-    items: [
-      {
-        category: "CONSULTATION",
-        description: "Follow-up fee",
-        quantity: 1,
-        unitPricePaise: 50000,
-      },
-    ],
+    attendingDoctorId: drSharma.id,
+    bedId: availBed.id,
+    department: drSharma.department,
+    reason: "Admin override audit check",
   });
-  assert(bill2Res.status === 201, "Second bill creation failed");
+  assert(
+    adm2Res.status === 201 &&
+      adm2Res.json.data?.admission.id &&
+      adm2Res.json.data?.admission.bill?.id,
+    "Re-admission failed"
+  );
+  const adm2Id = adm2Res.json.data.admission.id;
+  const adm2BillId = adm2Res.json.data.admission.bill.id;
+
+  const bill2ItemRes = await req(recJar, "POST", `/api/bills/${adm2BillId}/items`, {
+    category: "CONSULTATION",
+    description: "Follow-up fee",
+    quantity: 1,
+    unitPricePaise: 50000,
+  });
+  assert(bill2ItemRes.status === 201, "Second bill item addition failed");
 
   const recOverrideAttempt = await req(recJar, "POST", "/api/discharges", {
     admissionId: adm2Id,

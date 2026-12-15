@@ -29,11 +29,12 @@ interface PatientProfileData {
     doctor: { id: string; name: string; department: string };
     consultation: {
       id: string;
-      symptoms: string;
-      diagnosis: string;
-      notes: string;
-      advice: string;
-      prescriptions: Array<{
+      redacted?: boolean;
+      symptoms?: string;
+      diagnosis?: string;
+      notes?: string;
+      advice?: string;
+      prescriptions?: Array<{
         id: string;
         medicineName: string;
         dosage: string;
@@ -368,39 +369,45 @@ export default function PatientProfilePage() {
                   <StatusBadge status={appt.status} />
                 </div>
 
-                {appt.consultation && (
-                  <div className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
-                    <p>
-                      <span className="font-semibold">Symptoms:</span>{" "}
-                      {appt.consultation.symptoms}
-                    </p>
-                    <p className="mt-1">
-                      <span className="font-semibold">Diagnosis:</span>{" "}
-                      {appt.consultation.diagnosis}
-                    </p>
-                    <p className="mt-1">
-                      <span className="font-semibold">Notes:</span>{" "}
-                      {appt.consultation.notes}
-                    </p>
-                    <p className="mt-1">
-                      <span className="font-semibold">Advice:</span>{" "}
-                      {appt.consultation.advice}
-                    </p>
-                    {appt.consultation.prescriptions.length > 0 && (
-                      <div className="mt-2">
-                        <span className="font-semibold">Prescriptions:</span>
-                        <ul className="mt-1 list-disc pl-5">
-                          {appt.consultation.prescriptions.map((rx) => (
-                            <li key={rx.id}>
-                              {rx.medicineName} ({rx.dosage}, {rx.frequency} for{" "}
-                              {rx.duration})
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                )}
+                {appt.consultation &&
+                  (appt.consultation.redacted ? (
+                    <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                      Consultation recorded (clinical notes &amp; prescription visible only to Doctors &amp; Admin).
+                    </div>
+                  ) : (
+                    <div className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
+                      <p>
+                        <span className="font-semibold">Symptoms:</span>{" "}
+                        {appt.consultation.symptoms}
+                      </p>
+                      <p className="mt-1">
+                        <span className="font-semibold">Diagnosis:</span>{" "}
+                        {appt.consultation.diagnosis}
+                      </p>
+                      <p className="mt-1">
+                        <span className="font-semibold">Notes:</span>{" "}
+                        {appt.consultation.notes}
+                      </p>
+                      <p className="mt-1">
+                        <span className="font-semibold">Advice:</span>{" "}
+                        {appt.consultation.advice}
+                      </p>
+                      {appt.consultation.prescriptions &&
+                        appt.consultation.prescriptions.length > 0 && (
+                          <div className="mt-2">
+                            <span className="font-semibold">Prescriptions:</span>
+                            <ul className="mt-1 list-disc pl-5">
+                              {appt.consultation.prescriptions.map((rx) => (
+                                <li key={rx.id}>
+                                  {rx.medicineName} ({rx.dosage}, {rx.frequency} for{" "}
+                                  {rx.duration})
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                    </div>
+                  ))}
               </div>
             ))}
           </div>

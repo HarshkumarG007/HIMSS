@@ -1,11 +1,10 @@
 import { prisma } from "@/lib/prisma";
+import { getIstDayRange } from "@/lib/ist";
 import type { AuthenticatedUser } from "@/lib/rbac";
 import type { AdmissionStatus, PaymentStatus } from "@prisma/client";
 
 export async function getDashboardSummary(actor: AuthenticatedUser) {
-  const now = new Date();
-  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-  const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  const { gte: startOfDay, lte: endOfDay } = getIstDayRange();
 
   const doctorAppointmentScope =
     actor.role === "DOCTOR"

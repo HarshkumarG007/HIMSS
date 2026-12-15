@@ -1,5 +1,7 @@
 import { prisma, withTransaction } from "@/lib/prisma";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
+import { getDefaultTaxRateBps } from "@/lib/rates";
+import { createBillInTx } from "./billing-service";
 import type { AdmissionStatus, BedStatus, BedType, WardType } from "@prisma/client";
 
 export async function listWardsWithBeds() {
@@ -67,7 +69,8 @@ export async function createBed(input: {
 
 export async function updateBedStatus(
   bedId: string,
-  nextStatus: Exclude<BedStatus, "OCCUPIED">
+  nextStatus: Exclude<BedStatus, "OCCUPIED">,
+  actorUserId?: string
 ) {
   return withTransaction(async (tx) => {
     const bed = await tx.bed.findUnique({
@@ -91,10 +94,28 @@ export async function updateBedStatus(
       );
     }
 
-    return tx.bed.update({
+    const updated = await tx.bed.update({
       where: { id: bedId },
       data: { status: nextStatus },
     });
+
+    if (actorUserId && bed.status !== nextStatus) {
+      await tx.auditLog.create({
+        data: {
+          actorUserId,
+          action: "BED_STATUS_CHANGED",
+          entityType: "Bed",
+          entityId: bedId,
+          details: {
+            bedNumber: bed.bedNumber,
+            previousStatus: bed.status,
+            newStatus: nextStatus,
+          },
+        },
+      });
+    }
+
+    return updated;
   });
 }
 
@@ -187,6 +208,12 @@ export async function createAdmission(
   if (Number.isNaN(admissionAt.getTime())) {
     throw unprocessable("Invalid admission date/time");
   }
+  if (admissionAt.getTime() > Date.now() + 5 * 60 * 1000) {
+    throw unprocessable(
+      "Admission date and time cannot be in the future",
+      "FUTURE_ADMISSION_DATE"
+    );
+  }
 
   const [patient, doctor] = await Promise.all([
     prisma.patient.findUnique({ where: { id: input.patientId }, select: { id: true } }),
@@ -241,7 +268,7 @@ export async function createAdmission(
       );
     }
 
-    return tx.admission.create({
+    const admission = await tx.admission.create({
       data: {
         patientId: input.patientId,
         attendingDoctorId: input.attendingDoctorId,
@@ -258,5 +285,25 @@ export async function createAdmission(
         bed: { include: { ward: true } },
       },
     });
+
+    const bill = await createBillInTx(tx, {
+      patientId: input.patientId,
+      admissionId: admission.id,
+      taxRateBps: getDefaultTaxRateBps(),
+      items: [],
+    });
+
+    return {
+      ...admission,
+      bill: {
+        id: bill.id,
+        billNumber: bill.billNumber,
+        taxRateBps: bill.taxRateBps,
+        grandTotalPaise: bill.grandTotalPaise,
+        amountPaidPaise: bill.amountPaidPaise,
+        balancePaise: bill.balancePaise,
+        paymentStatus: bill.paymentStatus,
+      },
+    };
   });
 }

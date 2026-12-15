@@ -103,9 +103,11 @@ vi.mock("@/lib/prisma", () => ({
 
 import { GET as getUsers, POST as createUser } from "@/app/api/users/route";
 import { POST as createPatient } from "@/app/api/patients/route";
+import { GET as getPatientById } from "@/app/api/patients/[id]/route";
 import { POST as createDoctor } from "@/app/api/doctors/route";
 import { POST as createAppointment } from "@/app/api/appointments/route";
 import { POST as saveConsultation } from "@/app/api/consultations/route";
+import { PATCH as patchBedStatus } from "@/app/api/beds/[id]/route";
 import { POST as createAdmission } from "@/app/api/admissions/route";
 import { POST as createBill } from "@/app/api/bills/route";
 import { POST as createDischarge } from "@/app/api/discharges/route";
@@ -443,5 +445,175 @@ describe("API RBAC and business rule enforcement", () => {
     expect(json.data.admission.status).toBe("DISCHARGED");
     expect(json.data.bed.status).toBe("AVAILABLE");
     expect(txMock.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it("auto-creates an admission bill atomically when allocating an available bed", async () => {
+    mockState.currentUser = {
+      id: "rec_1",
+      name: "Reception",
+      email: "reception@hims.demo",
+      role: "RECEPTION",
+      active: true,
+    };
+
+    prismaMock.patient.findUnique.mockResolvedValueOnce({ id: "p1" });
+    prismaMock.doctor.findUnique.mockResolvedValueOnce({ id: "doc_1", active: true });
+    txMock.admission.findFirst.mockResolvedValueOnce(null);
+    txMock.bed.findUnique.mockResolvedValueOnce({
+      id: "bed_1",
+      status: "AVAILABLE",
+      bedNumber: "GW-101",
+    });
+    txMock.bed.updateMany.mockResolvedValueOnce({ count: 1 });
+    txMock.admission.create.mockResolvedValueOnce({
+      id: "adm_new",
+      patientId: "p1",
+      bedId: "bed_1",
+      status: "ADMITTED",
+      patient: { id: "p1", uhid: "HIMS-2026-00001", fullName: "Test" },
+      attendingDoctor: { id: "doc_1", name: "Dr. Sharma", department: "General" },
+      bed: { bedNumber: "GW-101", ward: { name: "General Ward A" } },
+    });
+    txMock.billCounter.upsert.mockResolvedValueOnce({ year: 2026, lastNumber: 12 });
+    txMock.bill.create.mockResolvedValueOnce({
+      id: "bill_auto",
+      billNumber: "BILL-2026-00012",
+      taxRateBps: 500,
+      grandTotalPaise: 0,
+      amountPaidPaise: 0,
+      balancePaise: 0,
+      paymentStatus: "UNPAID",
+    });
+
+    const res = await createAdmission(
+      jsonReq("/api/admissions", "POST", {
+        patientId: "p1",
+        attendingDoctorId: "doc_1",
+        bedId: "bed_1",
+        department: "General Medicine",
+        reason: "Fever workup",
+      })
+    );
+
+    expect(res.status).toBe(201);
+    const json = await res.json();
+    expect(json.data.admission.bill.billNumber).toBe("BILL-2026-00012");
+    expect(txMock.bill.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("locks completed consultations against overwrite and redacts clinical notes for Reception", async () => {
+    mockState.currentUser = {
+      id: "doc_u1",
+      name: "Dr Sharma",
+      email: "dr.sharma@hims.demo",
+      role: "DOCTOR",
+      active: true,
+      doctorId: "doc_1",
+    };
+
+    txMock.appointment.findUnique.mockResolvedValueOnce({
+      id: "appt_done",
+      patientId: "p1",
+      doctorId: "doc_1",
+      status: "COMPLETED",
+      consultation: { id: "con_1" },
+    });
+
+    const lockedRes = await saveConsultation(
+      jsonReq("/api/consultations", "POST", {
+        appointmentId: "appt_done",
+        symptoms: "Updated",
+        diagnosis: "Updated diagnosis",
+        notes: "Updated",
+        advice: "Updated",
+        prescriptions: [],
+      })
+    );
+    expect(lockedRes.status).toBe(409);
+
+    mockState.currentUser = {
+      id: "rec_1",
+      name: "Reception",
+      email: "reception@hims.demo",
+      role: "RECEPTION",
+      active: true,
+    };
+
+    prismaMock.patient.findUnique.mockResolvedValueOnce({
+      id: "p1",
+      uhid: "HIMS-2026-00001",
+      fullName: "Test Patient",
+      appointments: [
+        {
+          id: "appt_1",
+          consultation: {
+            id: "con_1",
+            createdAt: new Date(),
+            diagnosis: "Confidential diagnosis",
+            symptoms: "Confidential symptoms",
+          },
+        },
+      ],
+      consultations: [
+        {
+          id: "con_1",
+          appointmentId: "appt_1",
+          createdAt: new Date(),
+          doctor: { id: "doc_1", name: "Dr. Sharma", department: "General" },
+          diagnosis: "Confidential diagnosis",
+        },
+      ],
+      admissions: [],
+      bills: [],
+    });
+
+    const recProfileRes = await getPatientById(
+      new NextRequest(new URL("/api/patients/p1", "http://localhost:3000")),
+      { params: Promise.resolve({ id: "p1" }) }
+    );
+    expect(recProfileRes.status).toBe(200);
+    const body = await recProfileRes.json();
+    expect(body.data.patient.consultations[0].redacted).toBe(true);
+    expect(body.data.patient.consultations[0].diagnosis).toBeUndefined();
+    expect(body.data.patient.appointments[0].consultation.diagnosis).toBeUndefined();
+  });
+
+  it("forbids Reception from changing bed status and rejects discharge before admissionAt", async () => {
+    mockState.currentUser = {
+      id: "rec_1",
+      name: "Reception",
+      email: "reception@hims.demo",
+      role: "RECEPTION",
+      active: true,
+    };
+
+    const bedRes = await patchBedStatus(
+      jsonReq("/api/beds/bed_1", "PATCH", { status: "CLEANING" }),
+      { params: Promise.resolve({ id: "bed_1" }) }
+    );
+    expect(bedRes.status).toBe(403);
+
+    txMock.admission.findUnique.mockResolvedValueOnce({
+      id: "adm_1",
+      bedId: "bed_1",
+      admissionAt: new Date("2026-12-15T10:00:00.000Z"),
+      status: "ADMITTED",
+      discharge: null,
+      bed: { id: "bed_1", bedNumber: "GW-101" },
+      bill: { id: "bill_1", billNumber: "BILL-2026-00001", balancePaise: 0 },
+    });
+
+    const earlyDisRes = await createDischarge(
+      jsonReq("/api/discharges", "POST", {
+        admissionId: "adm_1",
+        dischargeAt: "2026-12-15T09:00:00.000Z",
+        diagnosis: "Recovered",
+        summary: "Discharge too early",
+        advice: "Rest",
+      })
+    );
+    expect(earlyDisRes.status).toBe(422);
+    const errJson = await earlyDisRes.json();
+    expect(errJson.error.code).toBe("DISCHARGE_BEFORE_ADMISSION");
   });
 });

@@ -9,11 +9,11 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string; itemId: string }> }
 ) {
   try {
-    await requireRole(["ADMIN", "RECEPTION"]);
+    const actor = await requireRole(["ADMIN", "RECEPTION"]);
     const { id, itemId } = await params;
     const body = await request.json();
     const parsed = updateBillItemSchema.parse(body);
-    const bill = await updateBillItem(id, itemId, parsed);
+    const bill = await updateBillItem(id, itemId, parsed, actor.id);
     return ok({ bill });
   } catch (error) {
     return handleApiError(error);
@@ -25,9 +25,9 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string; itemId: string }> }
 ) {
   try {
-    await requireRole(["ADMIN", "RECEPTION"]);
+    const actor = await requireRole(["ADMIN", "RECEPTION"]);
     const { id, itemId } = await params;
-    const bill = await deleteBillItem(id, itemId);
+    const bill = await deleteBillItem(id, itemId, actor.id);
     return ok({ bill });
   } catch (error) {
     return handleApiError(error);

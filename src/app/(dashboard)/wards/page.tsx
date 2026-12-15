@@ -334,27 +334,35 @@ export default function WardsPage() {
                       </div>
 
                       {bed.status !== "OCCUPIED" ? (
-                        <div className="mt-3 flex flex-wrap gap-1.5">
-                          {(["AVAILABLE", "CLEANING", "MAINTENANCE"] as const).map(
-                            (st) => (
-                              <button
-                                key={st}
-                                type="button"
-                                disabled={bed.status === st}
-                                onClick={() =>
-                                  void handleChangeBedStatus(bed.id, st)
-                                }
-                                className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
-                                  bed.status === st
-                                    ? "bg-slate-200 text-slate-500"
-                                    : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
-                                }`}
-                              >
-                                {st}
-                              </button>
-                            )
-                          )}
-                        </div>
+                        isAdmin ? (
+                          <div className="mt-3 flex flex-wrap gap-1.5">
+                            {(["AVAILABLE", "CLEANING", "MAINTENANCE"] as const).map(
+                              (st) => (
+                                <button
+                                  key={st}
+                                  type="button"
+                                  disabled={bed.status === st}
+                                  onClick={() =>
+                                    void handleChangeBedStatus(bed.id, st)
+                                  }
+                                  className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
+                                    bed.status === st
+                                      ? "bg-slate-200 text-slate-500"
+                                      : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                                  }`}
+                                >
+                                  {st}
+                                </button>
+                              )
+                            )}
+                          </div>
+                        ) : (
+                          <p className="mt-3 text-[11px] text-slate-500">
+                            {bed.status === "AVAILABLE"
+                              ? "Ready for admission allocation"
+                              : "Status managed by Admin"}
+                          </p>
+                        )
                       ) : (
                         <p className="mt-3 text-[11px] text-slate-500">
                           Released automatically upon discharge

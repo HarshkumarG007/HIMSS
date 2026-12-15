@@ -39,6 +39,7 @@ A responsive, full-stack, role-aware Hospital Information Management System buil
 | **Admin** | `admin@hims.demo` | `Admin@1234` | Full access, user/doctor/ward management, audit logs, audited dues override |
 | **Reception** | `reception@hims.demo` | `Reception@1234` | Patient registration, OPD booking, IPD admission & bed allocation, billing, payments, standard zero-dues discharge |
 | **Doctor** | `dr.sharma@hims.demo` | `Doctor@1234` | Assigned appointments, clinical consultations & prescriptions, patient/inpatient read view |
+| **Doctor 2** | `dr.iyer@hims.demo` | `Doctor@1234` | Cardiology profile (for verifying per-doctor appointment/consultation isolation) |
 
 ---
 
@@ -80,9 +81,10 @@ Full API specifications are maintained in:
 - [docs/openapi.yaml](docs/openapi.yaml) — OpenAPI 3.0.3 specification
 - [docs/postman_collection.json](docs/postman_collection.json) — Importable Postman collection matching the 8-step reviewer workflow
 
-Automated live end-to-end verification script (against local dev or the live Vercel deployment):
+Automated live verification scripts (against local dev or live Vercel/Neon):
 ```bash
 npm run verify:e2e
+npm run verify:invariants
 # Or against live production:
 BASE_URL=https://himss-portal.vercel.app npm run verify:e2e
 ```
@@ -115,6 +117,13 @@ Live deployment runs on **Vercel** (`https://himss-portal.vercel.app`) backed by
 - `NURSE`, `BILLING`, and `LAB` roles are deferred outside the MVP scope (`ADMIN`, `RECEPTION`, `DOCTOR` are implemented).
 - Currency defaults to INR (`₹`, stored in integer paise) with configurable tax and discounts; no live payment gateway is integrated.
 - On restricted Windows sandboxes where NTFS junction creation is blocked, use `npm run build:webpack` locally (`npm run build` works normally on Linux/Vercel).
+
+---
+
+## AI Assistance & Third-Party Components Disclosure
+- **Development Workflow:** Built with AI-assisted full-stack engineering inside Google Antigravity, with every architectural decision, database invariant, business rule, API handler, UI screen, and test case reviewed and verified against live PostgreSQL and Vercel production deployments.
+- **Open-Source Libraries & Managed Services:** Next.js, React, Tailwind CSS, Lucide Icons, Prisma ORM, Neon PostgreSQL, Vercel, `jose`, `bcryptjs`, `zod`, and Vitest.
+- **Synthetic Data Only:** All patient, clinical, billing, and user records in seed data and tests are synthetic evaluation fixtures; no real patient PHI/PII is used anywhere.
 
 ---
 

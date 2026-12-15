@@ -23,6 +23,7 @@
 | **Admin** | `admin@hims.demo` | `Admin@1234` |
 | **Reception** | `reception@hims.demo` | `Reception@1234` |
 | **Doctor** | `dr.sharma@hims.demo` | `Doctor@1234` |
+| **Doctor 2** | `dr.iyer@hims.demo` | `Doctor@1234` |
 
 ---
 
@@ -33,8 +34,8 @@
 4. **Doctor Consultation (`/consultations`):** Switch to `dr.sharma@hims.demo` -> record symptoms, diagnosis, notes, advice, and prescription items -> show appointment updates to `COMPLETED`.
 5. **IPD Admission (`/admissions`):** Switch back to `reception@hims.demo` -> admit patient with attending doctor & reason.
 6. **Bed Allocation (`/wards` & `/admissions`):** Select an `AVAILABLE` bed -> show bed turns `OCCUPIED` and cannot be allocated to another active admission.
-7. **Itemized Billing (`/billing/[id]`):** Create bill with Room/Bed charge + additional Laboratory/Procedure charge -> show subtotal, discount/tax, grand total, and outstanding balance in INR (`₹`, stored in integer paise).
-8. **Discharge Validation (`/discharges`):** Attempt discharge while dues remain -> show backend blocks discharge (`409`); mention audited Admin override (`ADMIN` only).
+7. **Itemized Billing (`/billing/[id]`):** Open the auto-created admission bill -> click **Pre-fill Bed Stay** (auto-computes stay days × bed rate) and pick a **Quick-pick rate** (Laboratory/Procedure) -> show subtotal, discount/tax, grand total, and outstanding balance in INR (`₹`, stored in integer paise).
+8. **Discharge Validation (`/discharges`):** Attempt discharge while dues remain -> show `Discharge Gate: BLOCKED` banner and backend `409` rejection; mention audited Admin override (`ADMIN` only).
 9. **Payment Settlement (`/billing/[id]`):** Record payment (`UPI`) -> show status updates to `PAID` and outstanding balance `₹0.00`.
 10. **Discharge Completion & Bed Release (`/discharges` & `/patients/[id]`):** Finalize discharge -> confirm admission becomes `DISCHARGED`, bed returns to `AVAILABLE`, and unified Patient Profile displays the complete clinical + billing + discharge journey.
 

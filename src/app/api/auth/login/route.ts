@@ -26,12 +26,8 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    if (!user) {
+    if (!user || !user.active) {
       throw unauthorized("Invalid email or password");
-    }
-
-    if (!user.active) {
-      throw unauthorized("This account has been deactivated. Contact an administrator.");
     }
 
     const passwordMatches = await verifyPassword(password, user.passwordHash);

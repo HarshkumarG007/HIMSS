@@ -23,11 +23,11 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await requireRole(["ADMIN", "RECEPTION"]);
+    const actor = await requireRole(["ADMIN", "RECEPTION"]);
     const { id } = await params;
     const body = await request.json();
     const parsed = updateBillAdjustmentsSchema.parse(body);
-    const bill = await updateBillAdjustments(id, parsed);
+    const bill = await updateBillAdjustments(id, parsed, actor.id);
     return ok({ bill });
   } catch (error) {
     return handleApiError(error);

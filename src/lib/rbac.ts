@@ -10,6 +10,87 @@ export interface AuthenticatedUser {
   doctorId?: string | null;
 }
 
+export type Permission =
+  | "dashboard:read"
+  | "users:manage"
+  | "doctors:read"
+  | "doctors:manage"
+  | "patients:read"
+  | "patients:write"
+  | "appointments:read"
+  | "appointments:write"
+  | "consultations:read"
+  | "consultations:write"
+  | "wards:read"
+  | "wards:manage"
+  | "beds:status_manage"
+  | "admissions:read"
+  | "admissions:write"
+  | "billing:read"
+  | "billing:write"
+  | "payments:record"
+  | "discharge:process"
+  | "discharge:override_dues"
+  | "reports:read"
+  | "audit:read";
+
+export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
+  ADMIN: [
+    "dashboard:read",
+    "users:manage",
+    "doctors:read",
+    "doctors:manage",
+    "patients:read",
+    "patients:write",
+    "appointments:read",
+    "appointments:write",
+    "consultations:read",
+    "consultations:write",
+    "wards:read",
+    "wards:manage",
+    "beds:status_manage",
+    "admissions:read",
+    "admissions:write",
+    "billing:read",
+    "billing:write",
+    "payments:record",
+    "discharge:process",
+    "discharge:override_dues",
+    "reports:read",
+    "audit:read",
+  ],
+  RECEPTION: [
+    "dashboard:read",
+    "doctors:read",
+    "patients:read",
+    "patients:write",
+    "appointments:read",
+    "appointments:write",
+    "wards:read",
+    "admissions:read",
+    "admissions:write",
+    "billing:read",
+    "billing:write",
+    "payments:record",
+    "discharge:process",
+    "reports:read",
+  ],
+  DOCTOR: [
+    "dashboard:read",
+    "doctors:read",
+    "patients:read",
+    "appointments:read",
+    "consultations:read",
+    "consultations:write",
+    "wards:read",
+    "admissions:read",
+  ],
+};
+
+export function hasPermission(role: UserRole, permission: Permission): boolean {
+  return ROLE_PERMISSIONS[role].includes(permission);
+}
+
 export function assertAuthenticated(
   user: AuthenticatedUser | null | undefined
 ): AuthenticatedUser {
@@ -27,6 +108,19 @@ export function assertRole(
   if (!allowedRoles.includes(authed.role)) {
     throw forbidden(
       `Role ${authed.role} is not authorized to perform this action`
+    );
+  }
+  return authed;
+}
+
+export function assertPermission(
+  user: AuthenticatedUser | null | undefined,
+  permission: Permission
+): AuthenticatedUser {
+  const authed = assertAuthenticated(user);
+  if (!hasPermission(authed.role, permission)) {
+    throw forbidden(
+      `Role ${authed.role} lacks permission (${permission})`
     );
   }
   return authed;

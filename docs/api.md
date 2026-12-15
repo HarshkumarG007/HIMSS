@@ -22,7 +22,7 @@ Base Path: `/api` | Auth: `hims_session` (`HttpOnly` cookie) | Format: JSON (`{ 
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/patients` | `ADMIN, RECEPTION, DOCTOR` | Query: `q` (UHID/name/phone), `page`, `limit`. |
 | `POST` | `/api/patients` | `ADMIN, RECEPTION` | Auto-generates unique `uhid`; rejects duplicate `(fullName, phone)` (`409`). |
-| `GET` | `/api/patients/[id]` | `ADMIN, RECEPTION, DOCTOR` | Returns full profile + appointments, consultations, admissions, bills, payments, discharges. |
+| `GET` | `/api/patients/[id]` | `ADMIN, RECEPTION, DOCTOR` | Returns full profile + history; clinical consultation notes/prescriptions are redacted (`{ redacted: true }`) for `RECEPTION`. |
 | `PATCH` | `/api/patients/[id]` | `ADMIN, RECEPTION` | Update patient demographic & emergency contact fields. |
 
 ## 4. Doctors & Consultations
@@ -32,7 +32,7 @@ Base Path: `/api` | Auth: `hims_session` (`HttpOnly` cookie) | Format: JSON (`{ 
 | `POST` | `/api/doctors` | `ADMIN` | Create doctor profile (optionally linked to `userId`). |
 | `PATCH` | `/api/doctors/[id]` | `ADMIN` | Update profile, fee, availability, `active`. |
 | `GET` | `/api/consultations` | `ADMIN, DOCTOR` | List consultations (Doctor scoped to own unless Admin). |
-| `POST` | `/api/consultations` | `ADMIN, DOCTOR` | `{ appointmentId, symptoms, diagnosis, notes, advice, prescriptions[] }`. Doctor must match `appointment.doctorId`. Atomically marks appointment `COMPLETED`. |
+| `POST` | `/api/consultations` | `ADMIN, DOCTOR` | `{ appointmentId, symptoms, diagnosis, notes, advice, prescriptions[] }`. Doctor must match `appointment.doctorId`. Atomically marks appointment `COMPLETED` and locks consultation against further edits (`409 CONSULTATION_LOCKED`). |
 
 ## 5. Appointments
 | Method | Endpoint | Access | Notes |
@@ -48,9 +48,9 @@ Base Path: `/api` | Auth: `hims_session` (`HttpOnly` cookie) | Format: JSON (`{ 
 | `GET` | `/api/wards` | `ADMIN, RECEPTION, DOCTOR` | List wards with nested beds and status counts. |
 | `POST` | `/api/wards` | `ADMIN` | Create ward. |
 | `POST` | `/api/beds` | `ADMIN` | Create bed in ward (`AVAILABLE` default). |
-| `PATCH` | `/api/beds/[id]` | `ADMIN, RECEPTION` | Update status (`AVAILABLE`, `CLEANING`, `MAINTENANCE`); **blocks** manual override of `OCCUPIED` bed with active admission (`409`). |
+| `PATCH` | `/api/beds/[id]` | `ADMIN` | Update status (`AVAILABLE`, `CLEANING`, `MAINTENANCE`) with audit log; **blocks** manual override of `OCCUPIED` bed (`409`). |
 | `GET` | `/api/admissions` | `ADMIN, RECEPTION, DOCTOR` | Query: `status` (`ADMITTED | DISCHARGED`), `q`. |
-| `POST` | `/api/admissions` | `ADMIN, RECEPTION` | Transactionally allocates `AVAILABLE` bed (`-> OCCUPIED`) and creates `ADMITTED` record (`409` if bed occupied/unavailable or patient already admitted). |
+| `POST` | `/api/admissions` | `ADMIN, RECEPTION` | Transactionally allocates `AVAILABLE` bed (`-> OCCUPIED`), creates `ADMITTED` record, and auto-creates its initial `Bill` (`409` if bed occupied/unavailable or patient already admitted). |
 | `GET` | `/api/admissions/[id]` | `ADMIN, RECEPTION, DOCTOR` | Admission details, bed, patient, bill, discharge info. |
 
 ## 7. Billing & Payments
@@ -63,7 +63,7 @@ Base Path: `/api` | Auth: `hims_session` (`HttpOnly` cookie) | Format: JSON (`{ 
 | `PATCH` | `/api/bills/[id]/items/[itemId]` | `ADMIN, RECEPTION` | Edit item quantity/unitPrice/description/category; recalculates totals (`422` if new total < already paid). |
 | `DELETE` | `/api/bills/[id]/items/[itemId]` | `ADMIN, RECEPTION` | Remove item (`422` if new total < already paid). |
 | `PATCH` | `/api/bills/[id]` | `ADMIN, RECEPTION` | Update `discountPaise` or `taxRateBps`; recalculates totals. |
-| `POST` | `/api/bills/[id]/payments` | `ADMIN, RECEPTION` | `{ amountPaise, mode, reference?, paidAt? }`; validates `0 < amountPaise <= balancePaise` (`422`), recalculates `amountPaidPaise`, `balancePaise`, `paymentStatus`. |
+| `POST` | `/api/bills/[id]/payments` | `ADMIN, RECEPTION` | `{ amountPaise, mode, reference?, paidAt? }`; requires `reference` for non-`CASH` modes, validates `0 < amountPaise <= balancePaise` (`422`), recalculates `amountPaidPaise`, `balancePaise`, `paymentStatus`. |
 
 ## 8. Discharge, Dashboard & Reports
 | Method | Endpoint | Access | Notes |

@@ -16,8 +16,44 @@ const PROTECTED_PREFIXES = [
   "/audit-logs",
 ];
 
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function isSameOrigin(request: NextRequest): boolean {
+  const originHeader = request.headers.get("origin");
+  if (!originHeader) {
+    return true;
+  }
+  const expectedHost =
+    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  if (!expectedHost) {
+    return false;
+  }
+  try {
+    const originUrl = new URL(originHeader);
+    return originUrl.host === expectedHost;
+  } catch {
+    return false;
+  }
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  if (pathname.startsWith("/api/")) {
+    if (MUTATING_METHODS.has(request.method) && !isSameOrigin(request)) {
+      return NextResponse.json(
+        {
+          error: {
+            code: "FORBIDDEN_ORIGIN",
+            message: "Cross-origin mutating request rejected",
+          },
+        },
+        { status: 403 }
+      );
+    }
+    return NextResponse.next();
+  }
+
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
   const session = token ? await verifySessionToken(token) : null;
 
@@ -39,5 +75,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
 };

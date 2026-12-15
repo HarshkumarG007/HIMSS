@@ -166,7 +166,9 @@ function AdmissionsContent() {
       });
       setReason("");
       setSuccess(
-        `Patient admitted and allocated bed ${res.admission.bed.bedNumber} (status set to OCCUPIED).`
+        res.admission.bill
+          ? `Patient admitted, allocated bed ${res.admission.bed.bedNumber} (OCCUPIED), and bill ${res.admission.bill.billNumber} created.`
+          : `Patient admitted and allocated bed ${res.admission.bed.bedNumber} (status set to OCCUPIED).`
       );
       reloadAll();
     } catch (err) {

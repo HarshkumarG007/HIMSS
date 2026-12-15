@@ -1,5 +1,6 @@
 import { prisma, withTransaction } from "@/lib/prisma";
 import { calculateBillTotals, computeLineTotalPaise } from "@/lib/money";
+import { getIstYear } from "@/lib/ist";
 import { formatBillNumber } from "@/lib/uhid";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
 import type {
@@ -50,6 +51,7 @@ async function recalculateBillInTx(
         select: {
           id: true,
           status: true,
+          admissionAt: true,
           department: true,
           bed: { select: { bedNumber: true, ward: { select: { name: true } } } },
         },
@@ -144,7 +146,7 @@ export async function getBillById(id: string) {
   return bill;
 }
 
-export async function createBill(input: {
+export interface CreateBillInput {
   patientId: string;
   admissionId?: string | null;
   appointmentId?: string | null;
@@ -156,7 +158,61 @@ export async function createBill(input: {
     quantity: number;
     unitPricePaise: number;
   }>;
-}) {
+}
+
+export async function createBillInTx(
+  tx: Prisma.TransactionClient,
+  input: CreateBillInput
+) {
+  const computedItems = input.items.map((item) => ({
+    category: item.category,
+    description: item.description,
+    quantity: item.quantity,
+    unitPricePaise: item.unitPricePaise,
+    totalPaise: computeLineTotalPaise(item.quantity, item.unitPricePaise),
+  }));
+
+  const totals = calculateBillTotals({
+    itemTotalsPaise: computedItems.map((i) => i.totalPaise),
+    discountPaise: input.discountPaise ?? 0,
+    taxRateBps: input.taxRateBps ?? 0,
+    paymentAmountsPaise: [],
+  });
+
+  const year = getIstYear();
+  const counter = await tx.billCounter.upsert({
+    where: { year },
+    update: { lastNumber: { increment: 1 } },
+    create: { year, lastNumber: 1 },
+  });
+
+  const billNumber = formatBillNumber(year, counter.lastNumber);
+
+  return tx.bill.create({
+    data: {
+      billNumber,
+      patientId: input.patientId,
+      admissionId: input.admissionId ?? null,
+      appointmentId: input.appointmentId ?? null,
+      subtotalPaise: totals.subtotalPaise,
+      discountPaise: totals.discountPaise,
+      taxRateBps: totals.taxRateBps,
+      taxPaise: totals.taxPaise,
+      grandTotalPaise: totals.grandTotalPaise,
+      amountPaidPaise: totals.amountPaidPaise,
+      balancePaise: totals.balancePaise,
+      paymentStatus: totals.paymentStatus,
+      items: { create: computedItems },
+    },
+    include: {
+      patient: { select: { id: true, uhid: true, fullName: true } },
+      items: true,
+      payments: true,
+    },
+  });
+}
+
+export async function createBill(input: CreateBillInput) {
   return withTransaction(async (tx) => {
     const patient = await tx.patient.findUnique({
       where: { id: input.patientId },
@@ -204,52 +260,7 @@ export async function createBill(input: {
       }
     }
 
-    const computedItems = input.items.map((item) => ({
-      category: item.category,
-      description: item.description,
-      quantity: item.quantity,
-      unitPricePaise: item.unitPricePaise,
-      totalPaise: computeLineTotalPaise(item.quantity, item.unitPricePaise),
-    }));
-
-    const totals = calculateBillTotals({
-      itemTotalsPaise: computedItems.map((i) => i.totalPaise),
-      discountPaise: input.discountPaise ?? 0,
-      taxRateBps: input.taxRateBps ?? 0,
-      paymentAmountsPaise: [],
-    });
-
-    const year = new Date().getFullYear();
-    const counter = await tx.billCounter.upsert({
-      where: { year },
-      update: { lastNumber: { increment: 1 } },
-      create: { year, lastNumber: 1 },
-    });
-
-    const billNumber = formatBillNumber(year, counter.lastNumber);
-
-    return tx.bill.create({
-      data: {
-        billNumber,
-        patientId: input.patientId,
-        admissionId: input.admissionId ?? null,
-        appointmentId: input.appointmentId ?? null,
-        subtotalPaise: totals.subtotalPaise,
-        discountPaise: totals.discountPaise,
-        taxRateBps: totals.taxRateBps,
-        taxPaise: totals.taxPaise,
-        grandTotalPaise: totals.grandTotalPaise,
-        amountPaidPaise: totals.amountPaidPaise,
-        balancePaise: totals.balancePaise,
-        paymentStatus: totals.paymentStatus,
-        items: { create: computedItems },
-      },
-      include: {
-        patient: { select: { id: true, uhid: true, fullName: true } },
-        items: true,
-        payments: true,
-      },
-    });
+    return createBillInTx(tx, input);
   });
 }
 
@@ -289,7 +300,8 @@ export async function updateBillItem(
     description: string;
     quantity: number;
     unitPricePaise: number;
-  }>
+  }>,
+  actorUserId?: string
 ) {
   return withTransaction(async (tx) => {
     await assertBillMutable(tx, billId);
@@ -318,33 +330,71 @@ export async function updateBillItem(
       },
     });
 
+    if (actorUserId) {
+      await tx.auditLog.create({
+        data: {
+          actorUserId,
+          action: "BILL_ITEM_UPDATED",
+          entityType: "Bill",
+          entityId: billId,
+          details: {
+            itemId,
+            previousTotalPaise: existing.totalPaise,
+            newTotalPaise: totalPaise,
+          },
+        },
+      });
+    }
+
     return recalculateBillInTx(tx, billId);
   });
 }
 
-export async function deleteBillItem(billId: string, itemId: string) {
+export async function deleteBillItem(
+  billId: string,
+  itemId: string,
+  actorUserId?: string
+) {
   return withTransaction(async (tx) => {
     await assertBillMutable(tx, billId);
 
     const existing = await tx.billItem.findFirst({
       where: { id: itemId, billId },
-      select: { id: true },
+      select: { id: true, description: true, totalPaise: true },
     });
     if (!existing) {
       throw notFound("Bill item not found");
     }
 
     await tx.billItem.delete({ where: { id: itemId } });
+
+    if (actorUserId) {
+      await tx.auditLog.create({
+        data: {
+          actorUserId,
+          action: "BILL_ITEM_DELETED",
+          entityType: "Bill",
+          entityId: billId,
+          details: {
+            itemId,
+            description: existing.description,
+            totalPaise: existing.totalPaise,
+          },
+        },
+      });
+    }
+
     return recalculateBillInTx(tx, billId);
   });
 }
 
 export async function updateBillAdjustments(
   billId: string,
-  patch: { discountPaise?: number; taxRateBps?: number }
+  patch: { discountPaise?: number; taxRateBps?: number },
+  actorUserId?: string
 ) {
   return withTransaction(async (tx) => {
-    await assertBillMutable(tx, billId);
+    const previous = await assertBillMutable(tx, billId);
 
     await tx.bill.update({
       where: { id: billId },
@@ -357,6 +407,23 @@ export async function updateBillAdjustments(
           : {}),
       },
     });
+
+    if (actorUserId) {
+      await tx.auditLog.create({
+        data: {
+          actorUserId,
+          action: "BILL_ADJUSTMENTS_UPDATED",
+          entityType: "Bill",
+          entityId: billId,
+          details: {
+            previousDiscountPaise: previous.discountPaise,
+            newDiscountPaise: patch.discountPaise ?? previous.discountPaise,
+            previousTaxRateBps: previous.taxRateBps,
+            newTaxRateBps: patch.taxRateBps ?? previous.taxRateBps,
+          },
+        },
+      });
+    }
 
     return recalculateBillInTx(tx, billId);
   });
@@ -375,6 +442,12 @@ export async function recordPayment(
   const paidAt = input.paidAt ? new Date(input.paidAt) : new Date();
   if (Number.isNaN(paidAt.getTime())) {
     throw unprocessable("Invalid payment timestamp");
+  }
+  if (paidAt.getTime() > Date.now() + 5 * 60 * 1000) {
+    throw unprocessable(
+      "Payment date and time cannot be in the future",
+      "FUTURE_PAYMENT_DATE"
+    );
   }
 
   return withTransaction(async (tx) => {

@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { CalendarClock, Plus, AlertCircle, CheckCircle2 } from "lucide-react";
 import { apiFetch } from "@/lib/client-api";
 import { formatDateTime } from "@/lib/format";
+import { getIstDateKey, getIstTimeHHMM, istDateTimeToIso } from "@/lib/ist";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ConfirmModal } from "@/components/ConfirmModal";
 
@@ -50,16 +51,43 @@ function AppointmentsContent() {
   const [patientId, setPatientId] = useState(initialPatientId);
   const [doctorId, setDoctorId] = useState("");
   const [department, setDepartment] = useState("");
+  const [slotDate, setSlotDate] = useState(() => getIstDateKey());
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [scheduledAt, setScheduledAt] = useState(() => {
     const d = new Date(Date.now() + 30 * 60 * 1000);
-    d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
-      d.getHours()
-    )}:${pad(d.getMinutes())}`;
+    d.setMinutes(Math.ceil(d.getMinutes() / 30) * 30, 0, 0);
+    return `${getIstDateKey(d)}T${getIstTimeHHMM(d)}`;
   });
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const STANDARD_SLOTS = [
+    "09:00",
+    "09:30",
+    "10:00",
+    "10:30",
+    "11:00",
+    "11:30",
+    "12:00",
+    "14:00",
+    "14:30",
+    "15:00",
+    "16:00",
+    "17:00",
+    "18:00",
+    "19:00",
+  ];
+
+  const bookedTimesForDoctorDate = new Set(
+    appointments
+      .filter(
+        (a) =>
+          a.doctor.id === doctorId &&
+          a.status !== "CANCELLED" &&
+          getIstDateKey(new Date(a.scheduledAt)) === slotDate
+      )
+      .map((a) => getIstTimeHHMM(a.scheduledAt))
+  );
 
   const [cancelTarget, setCancelTarget] = useState<AppointmentRow | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
@@ -116,10 +144,10 @@ function AppointmentsContent() {
     };
   }, [statusFilter, refreshTick]);
 
-  const reloadAppointments = useCallback(
-    () => setRefreshTick((n) => n + 1),
-    []
-  );
+  const reloadAppointments = useCallback(() => {
+    setNowMs(Date.now());
+    setRefreshTick((n) => n + 1);
+  }, []);
 
   async function handleBook(e: React.FormEvent) {
     e.preventDefault();
@@ -127,7 +155,10 @@ function AppointmentsContent() {
     setError(null);
     setSuccess(null);
     try {
-      const isoString = new Date(scheduledAt).toISOString();
+      const hasTz = /[Zz]|[+-]\d{2}:\d{2}$/.test(scheduledAt);
+      const isoString = hasTz
+        ? new Date(scheduledAt).toISOString()
+        : new Date(`${scheduledAt}:00+05:30`).toISOString();
       await apiFetch("/api/appointments", {
         method: "POST",
         body: JSON.stringify({
@@ -268,13 +299,18 @@ function AppointmentsContent() {
 
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">
-              Date &amp; Time Slot *
+              Date &amp; Time Slot (IST) *
             </label>
             <input
               type="datetime-local"
               required
               value={scheduledAt}
-              onChange={(e) => setScheduledAt(e.target.value)}
+              onChange={(e) => {
+                setScheduledAt(e.target.value);
+                if (e.target.value.includes("T")) {
+                  setSlotDate(e.target.value.split("T")[0]);
+                }
+              }}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-teal-600"
             />
           </div>
@@ -291,6 +327,51 @@ function AppointmentsContent() {
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-teal-600"
             />
           </div>
+
+          {doctorId && (
+            <div className="sm:col-span-2 lg:col-span-5 rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-700">
+                  Quick 30-Min Slots for Selected Doctor ({slotDate} IST)
+                </span>
+                <input
+                  type="date"
+                  value={slotDate}
+                  onChange={(e) => setSlotDate(e.target.value)}
+                  className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {STANDARD_SLOTS.map((hhmm) => {
+                  const taken = bookedTimesForDoctorDate.has(hhmm);
+                  const selected = scheduledAt === `${slotDate}T${hhmm}`;
+                  const slotPast =
+                    new Date(istDateTimeToIso(slotDate, hhmm)).getTime() <
+                    nowMs - 10 * 60 * 1000;
+                  return (
+                    <button
+                      key={hhmm}
+                      type="button"
+                      disabled={taken || slotPast}
+                      onClick={() => setScheduledAt(`${slotDate}T${hhmm}`)}
+                      className={`rounded-md px-2.5 py-1 font-mono text-xs font-medium transition ${
+                        taken
+                          ? "cursor-not-allowed bg-red-100 text-red-700 line-through"
+                          : slotPast
+                            ? "cursor-not-allowed bg-slate-200 text-slate-400"
+                            : selected
+                              ? "bg-teal-700 text-white"
+                              : "border border-slate-300 bg-white text-slate-700 hover:bg-teal-50"
+                      }`}
+                    >
+                      {hhmm}
+                      {taken ? " (Booked)" : ""}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="sm:col-span-2 lg:col-span-5">
             <button

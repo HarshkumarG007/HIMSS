@@ -47,12 +47,19 @@ export async function saveConsultation(
       throw notFound("Appointment not found");
     }
 
+    if (actor.role === "DOCTOR" && appointment.doctorId !== actor.doctorId) {
+      throw forbidden("Doctors may only record consultations for their own appointments");
+    }
+
     if (appointment.status === "CANCELLED") {
       throw conflict("Cannot record consultation for a cancelled appointment");
     }
 
-    if (actor.role === "DOCTOR" && appointment.doctorId !== actor.doctorId) {
-      throw forbidden("Doctors may only record consultations for their own appointments");
+    if (appointment.status === "COMPLETED") {
+      throw conflict(
+        "This consultation has already been completed and locked",
+        "CONSULTATION_LOCKED"
+      );
     }
 
     const consultation = appointment.consultation

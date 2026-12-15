@@ -9,9 +9,9 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await requireRole(["ADMIN", "RECEPTION", "DOCTOR"]);
+    const actor = await requireRole(["ADMIN", "RECEPTION", "DOCTOR"]);
     const { id } = await params;
-    const patient = await getPatientProfile(id);
+    const patient = await getPatientProfile(id, actor.role);
     return ok({ patient });
   } catch (error) {
     return handleApiError(error);

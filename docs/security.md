@@ -27,16 +27,17 @@ Frontend route guards improve UX only; **all authorization is enforced inside AP
 | Patient View / Search / Profile | Allow | Allow | Allow |
 | Appointment Create / Edit / Cancel | Allow | Allow | `403` (status only for own) |
 | Appointment View | All | All | Assigned only |
-| Consultation Save / Complete | Allow | `403` | Assigned only |
-| Ward / Bed Create / Edit Status | Allow | View / Allocate only | `403` |
+| Consultation Save / Complete | Allow | `403` | Assigned only (locked once `COMPLETED`) |
+| Ward / Bed Create / Edit Status | Allow | View only | `403` |
 | IPD Admission & Bed Allocation | Allow | Allow | View Inpatients |
 | Billing & Payments (Create/Edit/Pay) | Allow | Allow | `403` |
 | Standard Discharge (`balance === 0`) | Allow | Allow | `403` |
 | **Override Unpaid Discharge (`balance > 0`)** | **Allow (Audited)** | **`403`** | **`403`** |
 | Audit Logs View | Allow | `403` | `403` |
 
-## 4. Input Validation & Injection Protection
-- All request payloads and query filters are validated with **Zod** (`strict` type parsing, bounded string lengths, positive integer checks for prices/quantities, valid enum checks).
+## 4. Input Validation, Origin Guard & Injection Protection
+- All request payloads and query filters are validated with **Zod** (`strict` type parsing, bounded string lengths, positive integer checks for prices/quantities, valid enum checks, non-cash payment reference checks, and `Asia/Kolkata` date boundaries).
+- `proxy.ts` enforces same-origin `Origin` verification (`403 FORBIDDEN_ORIGIN`) on cross-origin mutating `/api/*` requests.
 - Prisma parameterized queries prevent SQL injection across all search and filter queries.
 
 ## 5. Secrets & Error Handling
@@ -48,4 +49,5 @@ Frontend route guards improve UX only; **all authorization is enforced inside AP
 - Critical governance actions write immutable `AuditLog` rows (`actorUserId`, `action`, `entityType`, `entityId`, `details`, `createdAt`):
   - `DISCHARGE_DUES_OVERRIDE` (includes `billId`, `outstandingPaise`, `overrideReason`)
   - `USER_CREATED`, `USER_UPDATED`, `USER_STATUS_CHANGED`
+  - `BED_STATUS_CHANGED`, `BILL_ITEM_UPDATED`, `BILL_ITEM_DELETED`, `BILL_ADJUSTMENTS_UPDATED`
 - Only **synthetic demo data** is permitted in seed scripts, documentation, tests, and live demos. Real patient PII/PHI must never be entered.

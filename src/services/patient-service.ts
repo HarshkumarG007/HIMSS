@@ -1,7 +1,8 @@
 import { prisma, withTransaction } from "@/lib/prisma";
 import { conflict, notFound } from "@/lib/errors";
+import { getIstYear } from "@/lib/ist";
 import { formatUhid } from "@/lib/uhid";
-import type { Gender } from "@prisma/client";
+import type { Gender, UserRole } from "@prisma/client";
 
 function normalizePhoneDigits(phone: string): string {
   return phone.replace(/\D/g, "");
@@ -74,7 +75,7 @@ export async function createPatient(input: {
       );
     }
 
-    const year = new Date().getFullYear();
+    const year = getIstYear();
     const counter = await tx.uhidCounter.upsert({
       where: { year },
       update: { lastNumber: { increment: 1 } },
@@ -99,7 +100,7 @@ export async function createPatient(input: {
   });
 }
 
-export async function getPatientProfile(id: string) {
+export async function getPatientProfile(id: string, actorRole?: UserRole) {
   const patient = await prisma.patient.findUnique({
     where: { id },
     include: {
@@ -157,6 +158,29 @@ export async function getPatientProfile(id: string) {
     throw notFound("Patient not found");
   }
 
+  if (actorRole === "RECEPTION") {
+    return {
+      ...patient,
+      appointments: patient.appointments.map((appt) => ({
+        ...appt,
+        consultation: appt.consultation
+          ? {
+              id: appt.consultation.id,
+              createdAt: appt.consultation.createdAt,
+              redacted: true as const,
+            }
+          : null,
+      })),
+      consultations: patient.consultations.map((c) => ({
+        id: c.id,
+        appointmentId: c.appointmentId,
+        createdAt: c.createdAt,
+        doctor: c.doctor,
+        redacted: true as const,
+      })),
+    };
+  }
+
   return patient;
 }
 
@@ -175,10 +199,37 @@ export async function updatePatient(
 ) {
   const existing = await prisma.patient.findUnique({
     where: { id },
-    select: { id: true },
+    select: { id: true, fullName: true, phone: true },
   });
   if (!existing) {
     throw notFound("Patient not found");
+  }
+
+  if (input.fullName !== undefined || input.phone !== undefined) {
+    const nextName = (input.fullName ?? existing.fullName).trim();
+    const nextPhone = (input.phone ?? existing.phone).trim();
+    const normalizedName = nextName.toLowerCase();
+    const normalizedPhone = normalizePhoneDigits(nextPhone);
+
+    const candidates = await prisma.patient.findMany({
+      where: {
+        id: { not: id },
+        fullName: { equals: nextName, mode: "insensitive" },
+      },
+      select: { id: true, fullName: true, phone: true, uhid: true },
+    });
+
+    const duplicate = candidates.find(
+      (c) =>
+        c.fullName.trim().toLowerCase() === normalizedName &&
+        normalizePhoneDigits(c.phone) === normalizedPhone
+    );
+    if (duplicate) {
+      throw conflict(
+        `A patient with matching name and phone already exists (${duplicate.uhid})`,
+        "DUPLICATE_PATIENT"
+      );
+    }
   }
 
   return prisma.patient.update({

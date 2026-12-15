@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { getIstDayRange } from "@/lib/ist";
 import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
 import type { AuthenticatedUser } from "@/lib/rbac";
 import type { AppointmentStatus } from "@prisma/client";
@@ -6,7 +7,7 @@ import type { AppointmentStatus } from "@prisma/client";
 const ALLOWED_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
   BOOKED: ["CONFIRMED", "CHECKED_IN", "CANCELLED"],
   CONFIRMED: ["CHECKED_IN", "CANCELLED"],
-  CHECKED_IN: ["COMPLETED", "CANCELLED"],
+  CHECKED_IN: ["CANCELLED"],
   COMPLETED: [],
   CANCELLED: [],
 };
@@ -30,12 +31,8 @@ export async function listAppointments(
   actor: AuthenticatedUser
 ) {
   let dayRange: { gte: Date; lte: Date } | undefined;
-  if (params.date) {
-    const start = new Date(`${params.date}T00:00:00.000`);
-    const end = new Date(`${params.date}T23:59:59.999`);
-    if (!Number.isNaN(start.getTime())) {
-      dayRange = { gte: start, lte: end };
-    }
+  if (params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date.trim())) {
+    dayRange = getIstDayRange(params.date.trim());
   }
 
   const scopedDoctorId =
@@ -43,7 +40,7 @@ export async function listAppointments(
       ? actor.doctorId ?? "__unlinked_doctor__"
       : params.doctorId;
 
-  return prisma.appointment.findMany({
+  const appointments = await prisma.appointment.findMany({
     where: {
       ...(params.status ? { status: params.status } : {}),
       ...(scopedDoctorId ? { doctorId: scopedDoctorId } : {}),
@@ -57,6 +54,17 @@ export async function listAppointments(
     },
     orderBy: { scheduledAt: "desc" },
   });
+
+  if (actor.role === "RECEPTION") {
+    return appointments.map((a) => ({
+      ...a,
+      consultation: a.consultation
+        ? { id: a.consultation.id, createdAt: a.consultation.createdAt, redacted: true as const }
+        : null,
+    }));
+  }
+
+  return appointments;
 }
 
 export async function createAppointment(
@@ -145,6 +153,19 @@ export async function getAppointmentById(id: string, actor: AuthenticatedUser) {
 
   if (actor.role === "DOCTOR" && appointment.doctorId !== actor.doctorId) {
     throw forbidden("Doctors may only view their own assigned appointments");
+  }
+
+  if (actor.role === "RECEPTION") {
+    return {
+      ...appointment,
+      consultation: appointment.consultation
+        ? {
+            id: appointment.consultation.id,
+            createdAt: appointment.consultation.createdAt,
+            redacted: true as const,
+          }
+        : null,
+    };
   }
 
   return appointment;

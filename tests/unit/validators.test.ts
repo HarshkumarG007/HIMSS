@@ -19,6 +19,19 @@ describe("Domain Zod validators", () => {
     });
     expect(valid.success).toBe(true);
 
+    expect(
+      createPatientSchema.safeParse({
+        fullName: "Nikhil Joshi",
+        dateOfBirth: "2999-01-01",
+        ageYears: 35,
+        gender: "MALE",
+        phone: "+91-98111-22334",
+        address: "101 Civil Lines, Jaipur",
+        emergencyContactName: "Ritu Joshi",
+        emergencyContactPhone: "+91-98111-22335",
+      }).success
+    ).toBe(false);
+
     const invalid = createPatientSchema.safeParse({
       fullName: "Nikhil Joshi",
       ageYears: -5,
@@ -92,6 +105,16 @@ describe("Domain Zod validators", () => {
     ).toBe(false);
     expect(
       recordPaymentSchema.safeParse({ amountPaise: 50000, mode: "UPI" }).success
+    ).toBe(false);
+    expect(
+      recordPaymentSchema.safeParse({
+        amountPaise: 50000,
+        mode: "UPI",
+        reference: "UPI-2026-01",
+      }).success
+    ).toBe(true);
+    expect(
+      recordPaymentSchema.safeParse({ amountPaise: 50000, mode: "CASH" }).success
     ).toBe(true);
     expect(
       billItemInputSchema.safeParse({

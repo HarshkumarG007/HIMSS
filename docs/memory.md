@@ -39,7 +39,9 @@
 ## 5. Testing & Deployment Status
 
 - **Testing:**
-  - `npm run typecheck`, `npm run lint`, `npm test` (`4` files, `30/30` tests), and `npm run build:webpack` (`40` routes) all passing.
+  - `npm run typecheck`, `npm run lint`, `npm test` (`5` files, `38/38` tests), and `npm run build:webpack` (`40` routes) all passing.
+  - Added `Asia/Kolkata` IST helpers (`src/lib/ist.ts`), sample rate catalog (`src/lib/rates.ts`), central `ROLE_PERMISSIONS` matrix (`src/lib/rbac.ts`), same-origin CSRF check on mutating `/api/*` (`src/proxy.ts`), auto-bill creation inside `createAdmission()`, completed-consultation immutability lock, Reception clinical privacy redaction, non-cash payment reference requirement, `ADMIN`-only bed status edits + `AuditLog` coverage on bill/bed mutations, 30-min IST slot picker, 1-click Stay Bed Charge & Quick-Pick UI, and `scripts/check-invariants.ts`.
+  - `npm run verify:invariants` passed against Neon PostgreSQL (`1` occupied bed == `1` active admission, `8` bills recomputed cleanly).
   - **Live Production E2E (`BASE_URL=https://himss-portal.vercel.app npm run verify:e2e`):** Passed all 8 clinical workflow steps + RBAC (`401`/`403`) + conflict (`409`) + audited Admin discharge override (`DISCHARGE_DUES_OVERRIDE` in `/api/audit-logs`) against live Vercel production + **Neon PostgreSQL (`raspy-fire-63347580`)**.
   - **SSR & Protected Route Rendering:** Verified unauthenticated redirects (`307`) on all 12 protected routes and authenticated `200 OK` rendering on all 14 frontend routes (including `/patients/[id]` and `/billing/[id]`).
   - **Browser DevTools Walkthrough:** Blocked because Chrome remote debugging (`chrome://inspect/#remote-debugging`) is not enabled (`DevToolsActivePort` missing).

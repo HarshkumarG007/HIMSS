@@ -242,7 +242,9 @@ function DischargesContent() {
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold">
-                    Final Bill &amp; Balance Check
+                    {hasOutstandingDues
+                      ? "Discharge Gate: BLOCKED (Pending Dues)"
+                      : "Discharge Gate: OPEN (Settled)"}
                   </span>
                   {selectedAdm.bill ? (
                     <StatusBadge status={selectedAdm.bill.paymentStatus} />
