@@ -45,6 +45,7 @@
 - **GitHub & Deployment:**
   - GitHub repository pushed at `https://github.com/HarshkumarG007/HIMSS` (`main`).
   - Neon project `raspy-fire-63347580` (`org-cool-math-22842833`) linked via `neon init` (`neon.ts`, `.env` populated, MCP configured), migrated (`20261215000000_init`), and seeded (`prisma/seed.ts`).
+  - Installed all 8 Neon agent skills into `.agents/skills/` (`neon`, `neon-postgres`, `postgres-best-practices`, `neon-auth`, `neon-object-storage`, `neon-functions`, `neon-ai-gateway`, `neon-realtime`) from `https://neon.com/.well-known/agent-skills/` with SHA-256 verification (workaround for Node.js `v22.17.0` < `22.20.0` required by `neon skills` CLI), and verified `Neon` MCP server (`https://mcp.neon.tech/mcp`) + existing `cloudflare` MCP server preserved in `C:\Users\Lenovo\.gemini\config\mcp_config.json`.
   - Vercel project `codeshape-hims` (`prj_yOsMlAObua1gq1rZUIQXHo8qU3sP`) deployed `READY` at `https://codeshape-hims.vercel.app` (`/login` returns `200`, `/api/health` returns `503` awaiting syncing Neon `DATABASE_URL` into Vercel env vars).
   - Prepared submission packet template & 10-step walkthrough script in `docs/submission.md`.
   - Added MIT `LICENSE` file and License reference in `README.md`.
