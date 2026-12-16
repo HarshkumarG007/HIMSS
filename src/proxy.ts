@@ -23,8 +23,10 @@ function isSameOrigin(request: NextRequest): boolean {
   if (!originHeader) {
     return true;
   }
+  const forwardedHost = request.headers.get("x-forwarded-host");
   const expectedHost =
-    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+    (forwardedHost ? forwardedHost.split(",")[0]?.trim() : null) ??
+    request.headers.get("host");
   if (!expectedHost) {
     return false;
   }

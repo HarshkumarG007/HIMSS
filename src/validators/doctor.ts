@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { phoneSchema } from "./common";
 
-export const createDoctorSchema = z.object({
+const doctorBaseSchema = z.object({
   userId: z.string().trim().min(1).optional().nullable(),
   name: z.string().trim().min(2, "Doctor name is required").max(120),
   department: z.string().trim().min(2, "Department is required").max(80),
@@ -18,4 +18,6 @@ export const createDoctorSchema = z.object({
   active: z.boolean().optional().default(true),
 });
 
-export const updateDoctorSchema = createDoctorSchema.partial();
+export const createDoctorSchema = doctorBaseSchema.strict();
+
+export const updateDoctorSchema = doctorBaseSchema.partial().strict();

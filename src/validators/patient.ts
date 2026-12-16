@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { phoneSchema } from "./common";
 
-export const createPatientSchema = z.object({
+const patientBaseSchema = z.object({
   fullName: z.string().trim().min(2, "Full name is required").max(120),
   dateOfBirth: z
     .string()
@@ -32,4 +32,6 @@ export const createPatientSchema = z.object({
   emergencyContactPhone: phoneSchema,
 });
 
-export const updatePatientSchema = createPatientSchema.partial();
+export const createPatientSchema = patientBaseSchema.strict();
+
+export const updatePatientSchema = patientBaseSchema.partial().strict();

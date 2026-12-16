@@ -3,12 +3,24 @@ import { Prisma } from "@prisma/client";
 import { ZodError } from "zod";
 import { AppError } from "./errors";
 
+export const API_SECURITY_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, private",
+  Pragma: "no-cache",
+  "X-Content-Type-Options": "nosniff",
+} as const;
+
 export function ok<T>(data: T, status = 200, meta?: Record<string, unknown>) {
-  return NextResponse.json(meta ? { data, meta } : { data }, { status });
+  return NextResponse.json(meta ? { data, meta } : { data }, {
+    status,
+    headers: API_SECURITY_HEADERS,
+  });
 }
 
 export function created<T>(data: T) {
-  return NextResponse.json({ data }, { status: 201 });
+  return NextResponse.json(
+    { data },
+    { status: 201, headers: API_SECURITY_HEADERS }
+  );
 }
 
 export function handleApiError(error: unknown) {
@@ -21,7 +33,7 @@ export function handleApiError(error: unknown) {
           ...(error.details ? { details: error.details } : {}),
         },
       },
-      { status: error.statusCode }
+      { status: error.statusCode, headers: API_SECURITY_HEADERS }
     );
   }
 
@@ -43,7 +55,7 @@ export function handleApiError(error: unknown) {
           details: fieldErrors,
         },
       },
-      { status: 400 }
+      { status: 400, headers: API_SECURITY_HEADERS }
     );
   }
 
@@ -56,7 +68,7 @@ export function handleApiError(error: unknown) {
             message: "A conflicting record already exists",
           },
         },
-        { status: 409 }
+        { status: 409, headers: API_SECURITY_HEADERS }
       );
     }
 
@@ -68,7 +80,7 @@ export function handleApiError(error: unknown) {
             message: "Requested record was not found",
           },
         },
-        { status: 404 }
+        { status: 404, headers: API_SECURITY_HEADERS }
       );
     }
 
@@ -80,7 +92,7 @@ export function handleApiError(error: unknown) {
             message: "Referenced record does not exist",
           },
         },
-        { status: 400 }
+        { status: 400, headers: API_SECURITY_HEADERS }
       );
     }
   }
@@ -93,7 +105,7 @@ export function handleApiError(error: unknown) {
           message: "Malformed JSON request body",
         },
       },
-      { status: 400 }
+      { status: 400, headers: API_SECURITY_HEADERS }
     );
   }
 
@@ -106,6 +118,6 @@ export function handleApiError(error: unknown) {
         message: "An unexpected error occurred",
       },
     },
-    { status: 500 }
+    { status: 500, headers: API_SECURITY_HEADERS }
   );
 }

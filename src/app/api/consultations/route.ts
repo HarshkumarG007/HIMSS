@@ -4,6 +4,8 @@ import { created, handleApiError, ok } from "@/lib/api-response";
 import { listConsultations, saveConsultation } from "@/services/consultation-service";
 import { createConsultationSchema } from "@/validators/consultation";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   try {
     const actor = await requireRole(["ADMIN", "DOCTOR"]);

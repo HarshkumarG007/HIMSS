@@ -4,6 +4,8 @@ import { created, handleApiError, ok } from "@/lib/api-response";
 import { createUser, listUsers } from "@/services/user-service";
 import { createUserSchema } from "@/validators/auth";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   try {
     await requireRole(["ADMIN"]);

@@ -1,0 +1,443 @@
+import fs from "node:fs";
+import path from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+const { mockState, prismaMock } = vi.hoisted(() => {
+  const mockState = {
+    currentUser: null as null | {
+      id: string;
+      name: string;
+      email: string;
+      role: "ADMIN" | "RECEPTION" | "DOCTOR";
+      active: boolean;
+      doctorId?: string | null;
+    },
+  };
+
+  const prismaMock = {
+    $queryRaw: vi.fn(async () => [{ "?column?": 1 }]),
+    $transaction: vi.fn(async (cb: (tx: typeof prismaMock) => Promise<unknown>) =>
+      cb(prismaMock)
+    ),
+    user: {
+      findUnique: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+    },
+    auditLog: { create: vi.fn(), findMany: vi.fn() },
+    doctor: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
+    ward: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn() },
+    bed: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn() },
+    bill: { findMany: vi.fn(), findUnique: vi.fn(), count: vi.fn() },
+    billItem: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
+    payment: { create: vi.fn() },
+    admission: { findMany: vi.fn(), count: vi.fn() },
+    appointment: { count: vi.fn(), findMany: vi.fn() },
+    patient: { count: vi.fn(), findMany: vi.fn() },
+    discharge: { findMany: vi.fn() },
+  };
+
+  return { mockState, prismaMock };
+});
+
+vi.mock("@/lib/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/auth")>();
+  const { assertAuthenticated, assertRole } = await import("@/lib/rbac");
+  return {
+    ...actual,
+    setSessionCookie: vi.fn(async () => {}),
+    clearSessionCookie: vi.fn(async () => {}),
+    getCurrentUser: vi.fn(async () => mockState.currentUser),
+    requireAuth: vi.fn(async () => assertAuthenticated(mockState.currentUser)),
+    requireRole: vi.fn(async (roles) =>
+      assertRole(mockState.currentUser, roles)
+    ),
+  };
+});
+
+vi.mock("@/lib/prisma", () => ({
+  prisma: prismaMock,
+  withTransaction: prismaMock.$transaction,
+}));
+
+import { hashPassword } from "@/lib/password";
+import { proxy } from "@/proxy";
+import { GET as getHealth } from "@/app/api/health/route";
+import { POST as loginPost } from "@/app/api/auth/login/route";
+import { GET as getMe } from "@/app/api/auth/me/route";
+import { GET as getAuditLogs } from "@/app/api/audit-logs/route";
+import { GET as getDashboard } from "@/app/api/dashboard/route";
+import { GET as getReports } from "@/app/api/reports/overview/route";
+import { GET as getUsers, POST as createUser } from "@/app/api/users/route";
+import { PATCH as patchUser } from "@/app/api/users/[id]/route";
+import { POST as createDoctor } from "@/app/api/doctors/route";
+import { PATCH as patchDoctor } from "@/app/api/doctors/[id]/route";
+import { POST as createWard } from "@/app/api/wards/route";
+import { POST as createBed } from "@/app/api/beds/route";
+import { PATCH as patchBed } from "@/app/api/beds/[id]/route";
+import { POST as createPatient } from "@/app/api/patients/route";
+import { PATCH as patchPatient } from "@/app/api/patients/[id]/route";
+import { GET as getBills } from "@/app/api/bills/route";
+import { PATCH as patchBill } from "@/app/api/bills/[id]/route";
+import { POST as addBillItem } from "@/app/api/bills/[id]/items/route";
+import {
+  PATCH as patchBillItem,
+  DELETE as deleteBillItem,
+} from "@/app/api/bills/[id]/items/[itemId]/route";
+import { POST as postPayment } from "@/app/api/bills/[id]/payments/route";
+import { GET as getDischarges, POST as postDischarge } from "@/app/api/discharges/route";
+
+function collectApiRouteFiles(dir: string): string[] {
+  const results: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectApiRouteFiles(full));
+    } else if (entry.name === "route.ts") {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+function makeReq(
+  urlPath: string,
+  method: string,
+  body?: unknown,
+  headers?: Record<string, string>
+) {
+  return new NextRequest(new URL(urlPath, "http://localhost:3000"), {
+    method,
+    headers: {
+      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...headers,
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+}
+
+describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockState.currentUser = null;
+  });
+
+  it("verifies every non-public route under src/app/api enforces auth/RBAC and handleApiError", () => {
+    const apiRoot = path.resolve(process.cwd(), "src/app/api");
+    const routeFiles = collectApiRouteFiles(apiRoot);
+    expect(routeFiles.length).toBeGreaterThanOrEqual(28);
+
+    const publicRoutes = new Set([
+      "auth/login/route.ts",
+      "auth/logout/route.ts",
+      "health/route.ts",
+    ]);
+
+    for (const file of routeFiles) {
+      const rel = path.relative(apiRoot, file).replace(/\\/g, "/");
+      const src = fs.readFileSync(file, "utf8");
+
+      if (!publicRoutes.has(rel)) {
+        const hasAuthCheck =
+          src.includes("requireRole(") || src.includes("requireAuth(");
+        expect(hasAuthCheck, `Missing auth guard in ${rel}`).toBe(true);
+      }
+
+      if (rel !== "health/route.ts") {
+        expect(src.includes("handleApiError("), `Missing handleApiError in ${rel}`).toBe(
+          true
+        );
+      }
+
+      if (/export async function GET\(\s*\)/.test(src)) {
+        expect(
+          src.includes('export const dynamic = "force-dynamic"'),
+          `Parameterless GET route ${rel} must export dynamic = "force-dynamic"`
+        ).toBe(true);
+      }
+    }
+  });
+
+  it("emits no-store Cache-Control and X-Content-Type-Options on private & health API responses", async () => {
+    const healthRes = await getHealth();
+    expect(healthRes.status).toBe(200);
+    expect(healthRes.headers.get("cache-control")).toContain("no-store");
+    expect(healthRes.headers.get("x-content-type-options")).toBe("nosniff");
+
+    const unauthRes = await getMe();
+    expect(unauthRes.status).toBe(401);
+    expect(unauthRes.headers.get("cache-control")).toContain("no-store");
+  });
+
+  it("returns 401 when unauthenticated across every protected endpoint", async () => {
+    const checks = [
+      getAuditLogs(),
+      getDashboard(),
+      getReports(makeReq("/api/reports/overview", "GET")),
+      getUsers(),
+      patchUser(makeReq("/api/users/u1", "PATCH", { active: false }), {
+        params: Promise.resolve({ id: "u1" }),
+      }),
+      createDoctor(makeReq("/api/doctors", "POST", {})),
+      patchDoctor(makeReq("/api/doctors/d1", "PATCH", {}), {
+        params: Promise.resolve({ id: "d1" }),
+      }),
+      createWard(makeReq("/api/wards", "POST", {})),
+      createBed(makeReq("/api/beds", "POST", {})),
+      patchBed(makeReq("/api/beds/b1", "PATCH", { status: "CLEANING" }), {
+        params: Promise.resolve({ id: "b1" }),
+      }),
+      getBills(makeReq("/api/bills", "GET")),
+      patchBill(makeReq("/api/bills/bill1", "PATCH", { discountPaise: 0 }), {
+        params: Promise.resolve({ id: "bill1" }),
+      }),
+      addBillItem(makeReq("/api/bills/bill1/items", "POST", {}), {
+        params: Promise.resolve({ id: "bill1" }),
+      }),
+      patchBillItem(makeReq("/api/bills/bill1/items/i1", "PATCH", {}), {
+        params: Promise.resolve({ id: "bill1", itemId: "i1" }),
+      }),
+      deleteBillItem(makeReq("/api/bills/bill1/items/i1", "DELETE"), {
+        params: Promise.resolve({ id: "bill1", itemId: "i1" }),
+      }),
+      postPayment(makeReq("/api/bills/bill1/payments", "POST", {}), {
+        params: Promise.resolve({ id: "bill1" }),
+      }),
+      getDischarges(makeReq("/api/discharges", "GET")),
+    ];
+
+    const responses = await Promise.all(checks);
+    for (const res of responses) {
+      expect(res.status).toBe(401);
+      expect(res.headers.get("cache-control")).toContain("no-store");
+    }
+  });
+
+  it("enforces backend 403 restrictions for DOCTOR and RECEPTION roles", async () => {
+    mockState.currentUser = {
+      id: "doc_u1",
+      name: "Dr. Sharma",
+      email: "dr.sharma@hims.demo",
+      role: "DOCTOR",
+      active: true,
+      doctorId: "doc_1",
+    };
+
+    const docForbidden = await Promise.all([
+      getUsers(),
+      getAuditLogs(),
+      getReports(makeReq("/api/reports/overview", "GET")),
+      getBills(makeReq("/api/bills", "GET")),
+      patchBill(makeReq("/api/bills/bill1", "PATCH", { discountPaise: 0 }), {
+        params: Promise.resolve({ id: "bill1" }),
+      }),
+      deleteBillItem(makeReq("/api/bills/bill1/items/i1", "DELETE"), {
+        params: Promise.resolve({ id: "bill1", itemId: "i1" }),
+      }),
+      postPayment(makeReq("/api/bills/bill1/payments", "POST", {}), {
+        params: Promise.resolve({ id: "bill1" }),
+      }),
+      getDischarges(makeReq("/api/discharges", "GET")),
+      postDischarge(makeReq("/api/discharges", "POST", {})),
+    ]);
+    for (const res of docForbidden) {
+      expect(res.status).toBe(403);
+    }
+
+    mockState.currentUser = {
+      id: "rec_1",
+      name: "Reception",
+      email: "reception@hims.demo",
+      role: "RECEPTION",
+      active: true,
+    };
+
+    const recForbidden = await Promise.all([
+      getUsers(),
+      patchUser(makeReq("/api/users/u1", "PATCH", { active: false }), {
+        params: Promise.resolve({ id: "u1" }),
+      }),
+      createDoctor(makeReq("/api/doctors", "POST", {})),
+      patchDoctor(makeReq("/api/doctors/d1", "PATCH", { active: false }), {
+        params: Promise.resolve({ id: "d1" }),
+      }),
+      createWard(makeReq("/api/wards", "POST", {})),
+      createBed(makeReq("/api/beds", "POST", {})),
+      patchBed(makeReq("/api/beds/b1", "PATCH", { status: "MAINTENANCE" }), {
+        params: Promise.resolve({ id: "b1" }),
+      }),
+      getAuditLogs(),
+    ]);
+    for (const res of recForbidden) {
+      expect(res.status).toBe(403);
+    }
+  });
+
+  it("rejects unknown/tampered mass-assignment body fields via strict Zod schemas (400)", async () => {
+    mockState.currentUser = {
+      id: "admin_1",
+      name: "Admin",
+      email: "admin@hims.demo",
+      role: "ADMIN",
+      active: true,
+    };
+
+    const injectedResponses = await Promise.all([
+      createPatient(
+        makeReq("/api/patients", "POST", {
+          fullName: "Strict Test",
+          ageYears: 30,
+          gender: "MALE",
+          phone: "9876543210",
+          address: "10 MG Road, Bengaluru",
+          emergencyContactName: "Contact",
+          emergencyContactPhone: "9876543211",
+          uhid: "HIMS-FORGED-9999",
+        })
+      ),
+      patchPatient(
+        makeReq("/api/patients/p1", "PATCH", {
+          phone: "9876543219",
+          uhid: "HIMS-FORGED-9999",
+        }),
+        { params: Promise.resolve({ id: "p1" }) }
+      ),
+      patchUser(
+        makeReq("/api/users/u1", "PATCH", {
+          active: false,
+          passwordHash: "$2b$10$forged",
+        }),
+        { params: Promise.resolve({ id: "u1" }) }
+      ),
+      patchBill(
+        makeReq("/api/bills/b1", "PATCH", {
+          discountPaise: 500,
+          balancePaise: 0,
+        }),
+        { params: Promise.resolve({ id: "b1" }) }
+      ),
+      postPayment(
+        makeReq("/api/bills/b1/payments", "POST", {
+          amountPaise: 50000,
+          mode: "CASH",
+          recordedById: "forged_actor",
+        }),
+        { params: Promise.resolve({ id: "b1" }) }
+      ),
+      postDischarge(
+        makeReq("/api/discharges", "POST", {
+          admissionId: "adm_1",
+          diagnosis: "Recovered",
+          summary: "Stable discharge summary",
+          advice: "Hydrate",
+          overrideById: "forged_admin",
+        })
+      ),
+    ]);
+
+    for (const res of injectedResponses) {
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error.code).toBe("VALIDATION_ERROR");
+    }
+  });
+
+  it("blocks cross-origin mutating API calls in proxy.ts while allowing same-origin forwarded hosts", async () => {
+    const crossOrigin = makeReq(
+      "/api/patients",
+      "POST",
+      { fullName: "Test" },
+      {
+        host: "himss-portal.vercel.app",
+        origin: "https://evil.example.com",
+      }
+    );
+    const crossRes = await proxy(crossOrigin);
+    expect(crossRes.status).toBe(403);
+    const crossJson = await crossRes.json();
+    expect(crossJson.error.code).toBe("FORBIDDEN_ORIGIN");
+
+    const sameOriginMultiHop = makeReq(
+      "/api/patients",
+      "POST",
+      { fullName: "Test" },
+      {
+        "x-forwarded-host": "himss-portal.vercel.app, internal-edge.local",
+        origin: "https://himss-portal.vercel.app",
+      }
+    );
+    const sameRes = await proxy(sameOriginMultiHop);
+    expect(sameRes.status).toBe(200);
+  });
+
+  it("never exposes passwordHash in login or user management responses", async () => {
+    const passwordHash = await hashPassword("Admin@1234");
+    prismaMock.user.findUnique.mockResolvedValueOnce({
+      id: "u_admin",
+      name: "System Administrator",
+      email: "admin@hims.demo",
+      passwordHash,
+      role: "ADMIN",
+      active: true,
+      doctorProfile: null,
+    });
+
+    const loginRes = await loginPost(
+      makeReq("/api/auth/login", "POST", {
+        email: "admin@hims.demo",
+        password: "Admin@1234",
+      })
+    );
+    expect(loginRes.status).toBe(200);
+    const loginText = JSON.stringify(await loginRes.json());
+    expect(loginText).not.toContain("passwordHash");
+    expect(loginText).not.toContain(passwordHash);
+
+    mockState.currentUser = {
+      id: "u_admin",
+      name: "System Administrator",
+      email: "admin@hims.demo",
+      role: "ADMIN",
+      active: true,
+    };
+
+    prismaMock.user.findUnique.mockResolvedValueOnce(null);
+    prismaMock.user.create.mockResolvedValueOnce({
+      id: "u_new",
+      name: "Nurse Test",
+      email: "nurse.test@hims.demo",
+      role: "RECEPTION",
+      active: true,
+      createdAt: new Date(),
+    });
+    prismaMock.user.findMany.mockResolvedValueOnce([
+      {
+        id: "u_new",
+        name: "Nurse Test",
+        email: "nurse.test@hims.demo",
+        role: "RECEPTION",
+        active: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        doctorProfile: null,
+      },
+    ]);
+
+    const createRes = await createUser(
+      makeReq("/api/users", "POST", {
+        name: "Nurse Test",
+        email: "nurse.test@hims.demo",
+        password: "Password@123",
+        role: "RECEPTION",
+      })
+    );
+    expect(createRes.status).toBe(201);
+    expect(JSON.stringify(await createRes.json())).not.toContain("passwordHash");
+
+    const listRes = await getUsers();
+    expect(listRes.status).toBe(200);
+    expect(JSON.stringify(await listRes.json())).not.toContain("passwordHash");
+  });
+});

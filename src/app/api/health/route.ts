@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
-import { ok } from "@/lib/api-response";
+import { API_SECURITY_HEADERS, ok } from "@/lib/api-response";
 import { NextResponse } from "next/server";
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
@@ -18,7 +20,7 @@ export async function GET() {
           message: "Database connection unavailable",
         },
       },
-      { status: 503 }
+      { status: 503, headers: API_SECURITY_HEADERS }
     );
   }
 }

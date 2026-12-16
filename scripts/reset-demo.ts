@@ -2,19 +2,31 @@
  * Restores the HIMSS Portal PostgreSQL database to the clean synthetic demo baseline.
  * Deletes records in strict foreign-key order inside a transaction, then re-runs seedDemoDatabase().
  *
- * Usage: npm run db:reset-demo
+ * Safety guards:
+ * - Requires ALLOW_DEMO_RESET=true
+ * - Refuses execution when NODE_ENV=production
+ * - For non-local database hosts (e.g. Neon), requires CONFIRM_DB_HOST=<target-hostname>
+ *
+ * Usage:
+ *   ALLOW_DEMO_RESET=true npm run db:reset-demo
  */
 import { PrismaClient } from "@prisma/client";
 import { seedDemoDatabase } from "../prisma/seed-data";
+import { assertSafeDemoReset } from "../src/lib/db-safety";
 
 const prisma = new PrismaClient();
 
 async function main() {
-  if (!process.env.DATABASE_URL) {
-    throw new Error("DATABASE_URL is required to reset the demo database.");
-  }
+  const target = assertSafeDemoReset({
+    databaseUrl: process.env.DATABASE_URL,
+    allowDemoReset: process.env.ALLOW_DEMO_RESET,
+    confirmDbHost: process.env.CONFIRM_DB_HOST,
+    nodeEnv: process.env.NODE_ENV,
+  });
 
-  console.log("Resetting HIMSS Portal database to clean synthetic baseline...");
+  console.log(
+    `Resetting HIMSS Portal database (${target.hostname}) to clean synthetic baseline...`
+  );
 
   await prisma.$transaction(
     async (tx) => {
