@@ -23,8 +23,8 @@
 
 - **Stack:** Next.js 16.5.1 (App Router) + TypeScript + Tailwind CSS 4 + Prisma 6.19.3 + PostgreSQL + `npm` (Node v22.17.0, npm 11.4.2 verified).
 - **Monolith:** Single modular Next.js app with `src/services/*` business layer and `/api/*` REST route handlers.
-- **Database Integrity:** PostgreSQL partial unique indexes for active bed allocation (`Admission(bedId) WHERE status='ADMITTED'`), active patient admission (`Admission(patientId) WHERE status='ADMITTED'`), and active appointment slots (`Appointment(doctorId, scheduledAt) WHERE status <> 'CANCELLED'`).
-- **Billing Accuracy:** Integer paise for all money fields (`100 paise = ₹1.00`), basis points for tax, single-source-of-truth transactional recalculation.
+- **Database Integrity:** PostgreSQL partial unique indexes (`Appointment`, `Admission`) + additive SQL `CHECK` constraints (`20261216000000_financial_check_constraints` on `BillItem`, `Bill`, `Payment`, `Discharge`) + canonical `SELECT ... FOR UPDATE` row locking (`Bill -> Admission -> Bed` in `src/lib/db-locks.ts`).
+- **Billing Accuracy:** Integer paise for all money fields (`100 paise = ₹1.00`), pure string decimal parsing (`rupeesToPaise`, `percentToBps`), integer half-up tax division, and single-source-of-truth transactional recalculation.
 - **Roles:** `ADMIN`, `RECEPTION`, and `DOCTOR` in MVP; `NURSE`, `BILLING`, and `LAB` deferred post-core workflow.
 - **Discharge Policy:** Unpaid discharge blocked (`409`) by default; explicit `ADMIN` override allowed only with reason logged in `AuditLog`.
 - **Windows Sandbox Build Note:** Turbopack hits `os error 5` (junction creation denied) in the Windows sandbox; `npm run build:webpack` (`next build --webpack`) succeeds cleanly locally, while default `npm run build` remains intact for Linux/Vercel deployments.
@@ -37,10 +37,11 @@
 
 ## 5. Testing & Deployment Status
 
-- **Testing:**
-  - `npm run typecheck`, `npm run lint`, `npm test` (`5` files, `38/38` tests), and `npm run build:webpack` (`40` routes) all passing.
-  - Added `Asia/Kolkata` IST helpers (`src/lib/ist.ts`), sample rate catalog (`src/lib/rates.ts`), central `ROLE_PERMISSIONS` matrix (`src/lib/rbac.ts`), same-origin CSRF check on mutating `/api/*` (`src/proxy.ts`), auto-bill creation inside `createAdmission()`, completed-consultation immutability lock, Reception clinical privacy redaction, non-cash payment reference requirement, `ADMIN`-only bed status edits + `AuditLog` coverage on bill/bed mutations, 30-min IST slot picker, 1-click Stay Bed Charge & Quick-Pick UI, and `scripts/check-invariants.ts`.
-  - `npm run verify:invariants` passed against Neon PostgreSQL right after `npm run db:reset-demo` (`1` occupied bed == `1` active admission, `1` clean seeded bill verified; baseline restored cleanly to `4` patients, `4` doctors, `3` wards, `10` beds, `2` appointments, `1` admission, `1` bill).
+- **Testing & Security Hardening (Batches A–C):**
+  - **Batch A (Security & Ops Safeguards):** Guarded `scripts/reset-demo.ts` via `assertSafeDemoReset` (`ALLOW_DEMO_RESET=true`, `NODE_ENV=production` refusal, `CONFIRM_DB_HOST` for non-local databases), added HTTP security headers in `next.config.ts`, `Cache-Control: no-store` headers in `src/lib/api-response.ts`, `force-dynamic` on parameterless API routes, `.strict()` Zod write schemas, and automated route-scan + `passwordHash` zero-leak tests (`tests/integration/security-routes.test.ts`, `tests/unit/db-safety.test.ts`).
+  - **Batch B (DB Locking, Constraints & Financial Math):** Added `src/lib/db-locks.ts` (`Bill -> Admission -> Bed` `FOR UPDATE`), applied additive SQL `CHECK` constraints migration `20261216000000_financial_check_constraints` to Neon without resetting data, switched tax division to integer half-up & UI forms to `rupeesToPaise`/`percentToBps`, and verified concurrency races & rollback integrity (`tests/integration/concurrency-locks.test.ts`).
+  - **Batch C (Clinical UX & Accessibility):** Added `Skip to content` landmark, tablet icon rail (`AppShell.tsx`), semantic non-color `StatusBadge` icons, `aria-busy` `LoadingSkeleton`s, Escape-key handling (`ConfirmModal.tsx`), picker-mode `BedPickerBoard` (`admissions/page.tsx`), 6-stage `JourneyRail` (`patients/[id]/page.tsx`), and live 10-char counter + audit acknowledgement on `discharges/page.tsx`.
+  - Full suite passing: `npm run typecheck`, `npm run lint`, `npx vitest run` (`8` files, `55/55` tests), `npm run verify:invariants`, and `npm run build` (`45` routes).
 - **Live Production E2E (`BASE_URL=https://himss-portal.vercel.app npm run verify:e2e`):** Passed all 8 clinical workflow steps + RBAC (`401`/`403`) + conflict (`409`) + audited Admin discharge override (`DISCHARGE_DUES_OVERRIDE` in `/api/audit-logs`) against live Vercel production + **Neon PostgreSQL (`raspy-fire-63347580`)**.
 - **SSR & Protected Route Rendering:** Verified unauthenticated redirects (`307`) on all protected routes and authenticated `200 OK` rendering across all frontend routes.
 - **Browser DevTools Walkthrough:** Blocked because Chrome remote debugging (`chrome://inspect/#remote-debugging`) is not enabled (`DevToolsActivePort` missing).

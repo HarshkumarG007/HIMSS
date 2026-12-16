@@ -309,7 +309,7 @@ HIMSS/
 ├── package.json                 # Project dependencies & scripts (dev, test, verify:e2e, verify:invariants)
 ├── prisma/
 │   ├── schema.prisma            # Master blueprint of all hospital tables & relationships
-│   ├── migrations/              # Versioned SQL setup including partial unique indexes (slot/bed locks)
+│   ├── migrations/              # Versioned SQL setup including partial unique indexes & CHECK constraints
 │   ├── seed-data.ts             # Shared synthetic demo dataset builder (4 staff, 4 doctors, 3 wards, 10 beds, 4 patients)
 │   └── seed.ts                  # Idempotent CLI seed runner invoking seed-data.ts
 ├── scripts/
@@ -376,13 +376,13 @@ Follow the 10-screen walkthrough in [docs/submission.md](docs/submission.md) to 
    ```bash
    npm run typecheck
    npm run lint
-   npm test                  # 5 test files, 38 unit & API integration tests
+   npm test                  # 8 test files, 55 unit, security & concurrency integration tests
    npm run verify:invariants # Verifies bed/admission parity & recomputes every DB bill
    npm run build             # (or npm run build:webpack on restricted Windows sandboxes)
    ```
-6. **Reset demo data & run live end-to-end verification:**
+6. **Reset demo data (local/guarded) & run live end-to-end verification:**
    ```bash
-   npm run db:reset-demo     # Cleanly wipes and re-seeds synthetic demo baseline
+   ALLOW_DEMO_RESET=true npm run db:reset-demo     # Refuses NODE_ENV=production; remote hosts also require CONFIRM_DB_HOST
    BASE_URL=https://himss-portal.vercel.app npm run verify:e2e
    ```
 

@@ -103,12 +103,18 @@ CREATE UNIQUE INDEX uniq_active_admission_patient
   WHERE "status" = 'ADMITTED';
 ```
 
+Added in `20261216000000_financial_check_constraints` (additive SQL migration) plus canonical `SELECT ... FOR UPDATE` row locking (`Bill -> Admission -> Bed` order via `src/lib/db-locks.ts`):
+- `BillItem`: `quantity >= 1`, `unitPricePaise >= 0`, `totalPaise = quantity * unitPricePaise`
+- `Bill`: `subtotalPaise >= 0`, `0 <= discountPaise <= subtotalPaise`, `0 <= taxRateBps <= 10000`, `taxPaise >= 0`, `grandTotalPaise = subtotalPaise - discountPaise + taxPaise`, `0 <= amountPaidPaise <= grandTotalPaise`, `balancePaise = grandTotalPaise - amountPaidPaise`
+- `Payment`: `amountPaise > 0`
+- `Discharge`: `adminOverrideUsed = false OR length(trim(coalesce(overrideReason, ''))) >= 10`
+
 ## 4. Monetary Single Source of Truth Formula
 All calculations run inside `prisma.$transaction`:
 1. `totalPaise = quantity * unitPricePaise`
 2. `subtotalPaise = SUM(BillItem.totalPaise)`
 3. `taxablePaise = MAX(0, subtotalPaise - discountPaise)`
-4. `taxPaise = ROUND((taxablePaise * taxRateBps) / 10000)`
+4. `taxPaise = FLOOR((taxablePaise * taxRateBps + 5000) / 10000)` (pure integer half-up rounding)
 5. `grandTotalPaise = taxablePaise + taxPaise`
 6. `amountPaidPaise = SUM(Payment.amountPaise)`
 7. `balancePaise = MAX(0, grandTotalPaise - amountPaidPaise)`
@@ -120,4 +126,4 @@ Shared idempotent seed builder (`prisma/seed-data.ts`) generating purely synthet
 - **Doctors (4):** Cardiology, General Medicine, Orthopedics, Pediatrics.
 - **Wards (3) & Beds (10):** General Ward (4 beds, `₹1,500/day`), Semi-Private Ward (3 beds, `₹3,000/day`), ICU (3 beds, `₹6,500/day`) — mix of `AVAILABLE` (7), `OCCUPIED` (1 with pre-seeded active admission & partially paid bill `BILL-YYYY-00001`), `CLEANING` (1), and `MAINTENANCE` (1).
 - **Sample Patients (4) & IST Appointments (2):** Realistic synthetic baseline ready for walkthroughs and E2E verification.
-- **Clean Reset (`npm run db:reset-demo`):** `scripts/reset-demo.ts` runs FK-ordered deletes inside `prisma.$transaction` and re-invokes `seedDemoDatabase(prisma)` to restore the clean baseline.
+- **Clean Reset (`ALLOW_DEMO_RESET=true npm run db:reset-demo`):** `scripts/reset-demo.ts` validates `assertSafeDemoReset` (refuses `NODE_ENV=production` and requires `CONFIRM_DB_HOST=<hostname>` for non-local database URLs), runs FK-ordered deletes inside `prisma.$transaction`, and re-invokes `seedDemoDatabase(prisma)` to restore the clean baseline.
