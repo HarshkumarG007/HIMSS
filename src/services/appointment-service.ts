@@ -35,10 +35,10 @@ export async function listAppointments(
     dayRange = getIstDayRange(params.date.trim());
   }
 
-  const scopedDoctorId =
-    actor.role === "DOCTOR"
-      ? actor.doctorId ?? "__unlinked_doctor__"
-      : params.doctorId;
+  const isDoctor = actor.role === "DOCTOR";
+  const scopedDoctorId = isDoctor
+    ? actor.doctorId ?? "__unlinked_doctor__"
+    : params.doctorId;
 
   const appointments = await prisma.appointment.findMany({
     where: {
@@ -48,7 +48,14 @@ export async function listAppointments(
       ...(dayRange ? { scheduledAt: dayRange } : {}),
     },
     include: {
-      patient: { select: { id: true, uhid: true, fullName: true, phone: true } },
+      patient: {
+        select: {
+          id: true,
+          uhid: true,
+          fullName: true,
+          ...(!isDoctor ? { phone: true } : {}),
+        },
+      },
       doctor: { select: { id: true, name: true, department: true, speciality: true } },
       consultation: { select: { id: true, diagnosis: true, createdAt: true } },
     },

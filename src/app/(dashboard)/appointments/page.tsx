@@ -17,7 +17,7 @@ interface AppointmentRow {
   scheduledAt: string;
   reason: string;
   status: "BOOKED" | "CONFIRMED" | "CHECKED_IN" | "COMPLETED" | "CANCELLED";
-  patient: { id: string; uhid: string; fullName: string; phone: string };
+  patient: { id: string; uhid: string; fullName: string; phone?: string | null };
   doctor: { id: string; name: string; department: string };
   consultation: { id: string; diagnosis: string } | null;
 }

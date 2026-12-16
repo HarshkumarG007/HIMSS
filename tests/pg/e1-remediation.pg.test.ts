@@ -8,7 +8,7 @@ import {
   recordLoginFailure,
 } from "@/lib/rate-limit";
 import { createPatient, listPatients, updatePatient } from "@/services/patient-service";
-import { getAppointmentById } from "@/services/appointment-service";
+import { getAppointmentById, listAppointments } from "@/services/appointment-service";
 import { saveConsultation } from "@/services/consultation-service";
 import { addBillItem, createBill } from "@/services/billing-service";
 import { createUser, updateUser } from "@/services/user-service";
@@ -321,11 +321,16 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
         doctorId: null,
       };
 
-      // 1. Minimal patient projection on getAppointmentById for DOCTOR
+      // 1. Minimal patient projection on getAppointmentById & listAppointments for DOCTOR
       const apptView = await getAppointmentById(appt.id, docActor);
       expect((apptView.patient as Record<string, unknown>).address).toBeUndefined();
       expect((apptView.patient as Record<string, unknown>).emergencyContactPhone).toBeUndefined();
       expect((apptView.patient as Record<string, unknown>).phone).toBeUndefined();
+
+      const listedAppts = await listAppointments({}, docActor);
+      const foundListed = listedAppts.find((a) => a.id === appt.id);
+      expect(foundListed).toBeDefined();
+      expect((foundListed!.patient as Record<string, unknown>).phone).toBeUndefined();
 
       // 2. ADMIN must not author clinical consultations
       await expect(

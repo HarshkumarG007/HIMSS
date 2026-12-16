@@ -65,6 +65,7 @@ import { GET as getPatients } from "@/app/api/patients/route";
 import { GET as getPatientById } from "@/app/api/patients/[id]/route";
 import { GET as getAdmissions } from "@/app/api/admissions/route";
 import { GET as getAdmissionById } from "@/app/api/admissions/[id]/route";
+import { GET as getAppointments } from "@/app/api/appointments/route";
 import { GET as getDashboard } from "@/app/api/dashboard/route";
 import { GET as getWards } from "@/app/api/wards/route";
 
@@ -198,5 +199,41 @@ describe("R-01: Strict Doctor clinical & financial data isolation", () => {
       prismaMock.ward.findMany.mock.calls[0][0].include.beds.include.admissions.where
         .attendingDoctorId
     ).toBe("doc_sharma");
+  });
+
+  it("excludes patient.phone from /api/appointments list responses for DOCTOR while retaining it for RECEPTION", async () => {
+    prismaMock.appointment.findMany.mockResolvedValueOnce([]);
+    const docRes = await getAppointments(
+      new NextRequest(new URL("/api/appointments", "http://localhost:3000"))
+    );
+    expect(docRes.status).toBe(200);
+    const docQuery = prismaMock.appointment.findMany.mock.calls[0][0];
+    expect(docQuery.where.doctorId).toBe("doc_sharma");
+    expect(docQuery.include.patient.select.phone).toBeUndefined();
+
+    mockState.currentUser = {
+      id: "rec_1",
+      name: "Reception",
+      email: "reception@hims.demo",
+      role: "RECEPTION",
+      active: true,
+    };
+    prismaMock.appointment.findMany.mockResolvedValueOnce([
+      {
+        id: "appt_r1",
+        patient: { id: "p1", uhid: "HIMS-2026-00001", fullName: "Asha", phone: "+91-98111-11111" },
+        doctor: { id: "doc_sharma", name: "Dr. Sharma", department: "Cardiology", speciality: "MD" },
+        consultation: { id: "con_1", diagnosis: "Sensitive Note", createdAt: new Date() },
+      },
+    ]);
+    const recRes = await getAppointments(
+      new NextRequest(new URL("/api/appointments", "http://localhost:3000"))
+    );
+    expect(recRes.status).toBe(200);
+    const recQuery = prismaMock.appointment.findMany.mock.calls[1][0];
+    expect(recQuery.include.patient.select.phone).toBe(true);
+    const recBody = await recRes.json();
+    expect(recBody.data.appointments[0].consultation.redacted).toBe(true);
+    expect(recBody.data.appointments[0].consultation.diagnosis).toBeUndefined();
   });
 });
