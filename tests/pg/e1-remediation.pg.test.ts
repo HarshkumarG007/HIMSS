@@ -299,7 +299,7 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
       const sqlRows = await prisma.$queryRaw<Array<{ cname: string; sqlnorm: string }>>`
         SELECT
           "canonicalName" AS cname,
-          lower(regexp_replace(btrim(normalize("fullName", NFKC)), '\s+', ' ', 'g')) AS sqlnorm
+          lower(regexp_replace(btrim(normalize("fullName", NFKC)), '\\s+', ' ', 'g')) AS sqlnorm
         FROM "Patient"
         WHERE "id" = ${createdId}
       `;
