@@ -7,7 +7,7 @@ import { parseListPagination } from "@/validators/common";
 
 export async function GET(request: NextRequest) {
   try {
-    await requirePermission("reports:read");
+    const actor = await requirePermission("reports:read");
     const sp = request.nextUrl.searchParams;
     const rawAdm = sp.get("admissionStatus");
     const rawPay = sp.get("paymentStatus");
@@ -23,13 +23,16 @@ export async function GET(request: NextRequest) {
         : undefined;
     const { page, limit } = parseListPagination(sp, 100);
 
-    const rows = await getOperationsReport({
-      q: sp.get("q") ?? undefined,
-      admissionStatus,
-      paymentStatus,
-      page,
-      limit,
-    });
+    const rows = await getOperationsReport(
+      {
+        q: sp.get("q") ?? undefined,
+        admissionStatus,
+        paymentStatus,
+        page,
+        limit,
+      },
+      actor
+    );
 
     return ok({ rows });
   } catch (error) {

@@ -8,8 +8,8 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    await requirePermission("users:manage");
-    const users = await listUsers();
+    const actor = await requirePermission("users:manage");
+    const users = await listUsers(actor);
     return ok({ users });
   } catch (error) {
     return handleApiError(error);
@@ -21,7 +21,7 @@ export async function POST(request: NextRequest) {
     const actor = await requirePermission("users:manage");
     const body = await request.json();
     const parsed = createUserSchema.parse(body);
-    const user = await createUser(parsed, actor.id);
+    const user = await createUser(parsed, actor);
     return created({ user });
   } catch (error) {
     return handleApiError(error);

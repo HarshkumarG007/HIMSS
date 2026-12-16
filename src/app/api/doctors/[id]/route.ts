@@ -9,11 +9,11 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await requirePermission("doctors:manage");
+    const actor = await requirePermission("doctors:manage");
     const { id } = await params;
     const body = await request.json();
     const parsed = updateDoctorSchema.parse(body);
-    const doctor = await updateDoctor(id, parsed);
+    const doctor = await updateDoctor(id, parsed, actor);
     return ok({ doctor });
   } catch (error) {
     return handleApiError(error);

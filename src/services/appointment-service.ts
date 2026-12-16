@@ -2,7 +2,7 @@ import { Prisma, type AppointmentStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getIstDayRange } from "@/lib/ist";
 import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
-import type { AuthenticatedUser } from "@/lib/rbac";
+import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 
 const ALLOWED_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
   BOOKED: ["CONFIRMED", "CHECKED_IN", "CANCELLED"],
@@ -30,14 +30,15 @@ export async function listAppointments(
   },
   actor: AuthenticatedUser
 ) {
+  const verifiedActor = assertPermission(actor, "appointments:read");
   let dayRange: { gte: Date; lte: Date } | undefined;
   if (params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date.trim())) {
     dayRange = getIstDayRange(params.date.trim());
   }
 
-  const isDoctor = actor.role === "DOCTOR";
+  const isDoctor = verifiedActor.role === "DOCTOR";
   const scopedDoctorId = isDoctor
-    ? actor.doctorId ?? "__unlinked_doctor__"
+    ? verifiedActor.doctorId ?? "__unlinked_doctor__"
     : params.doctorId;
 
   const appointments = await prisma.appointment.findMany({
@@ -62,7 +63,7 @@ export async function listAppointments(
     orderBy: { scheduledAt: "desc" },
   });
 
-  if (actor.role === "RECEPTION") {
+  if (verifiedActor.role === "RECEPTION") {
     return appointments.map((a) => ({
       ...a,
       consultation: a.consultation
@@ -82,8 +83,10 @@ export async function createAppointment(
     scheduledAt: string;
     reason: string;
   },
-  actorUserId: string
+  actor: AuthenticatedUser
 ) {
+  const verifiedActor = assertPermission(actor, "appointments:write");
+  const actorUserId = verifiedActor.id;
   const slot = normalizeSlotTimestamp(input.scheduledAt);
   const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
   if (slot < oneHourAgo) {
@@ -158,6 +161,7 @@ export async function createAppointment(
 }
 
 export async function getAppointmentById(id: string, actor: AuthenticatedUser) {
+  const verifiedActor = assertPermission(actor, "appointments:read");
   const appointment = await prisma.appointment.findUnique({
     where: { id },
     include: {
@@ -168,7 +172,7 @@ export async function getAppointmentById(id: string, actor: AuthenticatedUser) {
           fullName: true,
           ageYears: true,
           gender: true,
-          ...(actor.role !== "DOCTOR" ? { phone: true } : {}),
+          ...(verifiedActor.role !== "DOCTOR" ? { phone: true } : {}),
         },
       },
       doctor: {
@@ -215,6 +219,7 @@ export async function updateAppointmentStatus(
   nextStatus: AppointmentStatus,
   actor: AuthenticatedUser
 ) {
+  const verifiedActor = assertPermission(actor, "appointments:status_own");
   const appointment = await prisma.appointment.findUnique({
     where: { id },
     select: { id: true, status: true, doctorId: true },
@@ -224,7 +229,7 @@ export async function updateAppointmentStatus(
     throw notFound("Appointment not found");
   }
 
-  if (actor.role === "DOCTOR" && appointment.doctorId !== actor.doctorId) {
+  if (verifiedActor.role === "DOCTOR" && appointment.doctorId !== verifiedActor.doctorId) {
     throw forbidden("Doctors may only update their own assigned appointments");
   }
 

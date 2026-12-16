@@ -13,7 +13,7 @@ export async function POST(
     const { id } = await params;
     const body = await request.json();
     const parsed = recordPaymentSchema.parse(body);
-    const bill = await recordPayment(id, parsed, actor.id);
+    const bill = await recordPayment(id, parsed, actor);
     return created({ bill });
   } catch (error) {
     return handleApiError(error);

@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
     const actor = await requirePermission("patients:write");
     const body = await request.json();
     const parsed = createPatientSchema.parse(body);
-    const patient = await createPatient(parsed, actor.id);
+    const patient = await createPatient(parsed, actor);
     return created({ patient });
   } catch (error) {
     return handleApiError(error);

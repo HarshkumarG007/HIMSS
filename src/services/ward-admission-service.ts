@@ -3,12 +3,13 @@ import { prisma, withTransaction } from "@/lib/prisma";
 import { lockBedForUpdate, lockBedNowait } from "@/lib/db-locks";
 import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
 import { getDefaultTaxRateBps } from "@/lib/rates";
-import type { AuthenticatedUser } from "@/lib/rbac";
+import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 import { createBillInTx } from "./billing-service";
 
-export async function listWardsWithBeds(actor?: AuthenticatedUser) {
-  const isDoctor = actor?.role === "DOCTOR";
-  const doctorId = actor?.doctorId ?? "__unlinked_doctor__";
+export async function listWardsWithBeds(actor: AuthenticatedUser) {
+  const verifiedActor = assertPermission(actor, "wards:read");
+  const isDoctor = verifiedActor.role === "DOCTOR";
+  const doctorId = verifiedActor.doctorId ?? "__unlinked_doctor__";
 
   return prisma.ward.findMany({
     include: {
@@ -32,12 +33,16 @@ export async function listWardsWithBeds(actor?: AuthenticatedUser) {
   });
 }
 
-export async function createWard(input: {
-  name: string;
-  type: WardType;
-  description?: string | null;
-  dailyRatePaise: number;
-}) {
+export async function createWard(
+  input: {
+    name: string;
+    type: WardType;
+    description?: string | null;
+    dailyRatePaise: number;
+  },
+  actor: AuthenticatedUser
+) {
+  assertPermission(actor, "wards:manage");
   return prisma.ward.create({
     data: {
       name: input.name,
@@ -48,13 +53,17 @@ export async function createWard(input: {
   });
 }
 
-export async function createBed(input: {
-  wardId: string;
-  roomNumber: string;
-  bedNumber: string;
-  type: BedType;
-  dailyRatePaise: number;
-}) {
+export async function createBed(
+  input: {
+    wardId: string;
+    roomNumber: string;
+    bedNumber: string;
+    type: BedType;
+    dailyRatePaise: number;
+  },
+  actor: AuthenticatedUser
+) {
+  assertPermission(actor, "wards:manage");
   const ward = await prisma.ward.findUnique({
     where: { id: input.wardId },
     select: { id: true },
@@ -78,8 +87,10 @@ export async function createBed(input: {
 export async function updateBedStatus(
   bedId: string,
   nextStatus: Exclude<BedStatus, "OCCUPIED">,
-  actorUserId?: string
+  actor: AuthenticatedUser
 ) {
+  const verifiedActor = assertPermission(actor, "beds:status_manage");
+  const actorUserId = verifiedActor.id;
   return withTransaction(async (tx) => {
     await lockBedForUpdate(tx, bedId);
 
@@ -136,11 +147,12 @@ export async function listAdmissions(
     page?: number;
     limit?: number;
   },
-  actor?: AuthenticatedUser
+  actor: AuthenticatedUser
 ) {
+  const verifiedActor = assertPermission(actor, "admissions:read");
   const q = (params.q ?? "").trim();
-  const isDoctor = actor?.role === "DOCTOR";
-  const doctorId = actor?.doctorId ?? "__unlinked_doctor__";
+  const isDoctor = verifiedActor.role === "DOCTOR";
+  const doctorId = verifiedActor.doctorId ?? "__unlinked_doctor__";
   const limit = Math.min(100, Math.max(1, params.limit ?? 100));
   const page = Math.max(1, params.page ?? 1);
   const skip = (page - 1) * limit;
@@ -199,8 +211,9 @@ export async function listAdmissions(
   });
 }
 
-export async function getAdmissionById(id: string, actor?: AuthenticatedUser) {
-  const isDoctor = actor?.role === "DOCTOR";
+export async function getAdmissionById(id: string, actor: AuthenticatedUser) {
+  const verifiedActor = assertPermission(actor, "admissions:read");
+  const isDoctor = verifiedActor.role === "DOCTOR";
 
   const admission = await prisma.admission.findUnique({
     where: { id },
@@ -250,7 +263,7 @@ export async function getAdmissionById(id: string, actor?: AuthenticatedUser) {
     throw notFound("Admission record not found");
   }
 
-  if (isDoctor && admission.attendingDoctorId !== (actor?.doctorId ?? "__unlinked_doctor__")) {
+  if (isDoctor && admission.attendingDoctorId !== (verifiedActor.doctorId ?? "__unlinked_doctor__")) {
     throw forbidden("Doctors may only view admissions assigned to them");
   }
 
@@ -266,8 +279,10 @@ export async function createAdmission(
     admissionAt?: string;
     reason: string;
   },
-  actorUserId: string
+  actor: AuthenticatedUser
 ) {
+  const verifiedActor = assertPermission(actor, "admissions:write");
+  const actorUserId = verifiedActor.id;
   const admissionAt = input.admissionAt ? new Date(input.admissionAt) : new Date();
   if (Number.isNaN(admissionAt.getTime())) {
     throw unprocessable("Invalid admission date/time");

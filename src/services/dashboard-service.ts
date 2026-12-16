@@ -1,12 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import { getIstDayRange } from "@/lib/ist";
-import type { AuthenticatedUser } from "@/lib/rbac";
+import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 import type { AdmissionStatus, PaymentStatus } from "@prisma/client";
 
 export async function getDashboardSummary(actor: AuthenticatedUser) {
+  const verifiedActor = assertPermission(actor, "dashboard:read");
   const { gte: startOfDay, lte: endOfDay } = getIstDayRange();
-  const isDoctor = actor.role === "DOCTOR";
-  const doctorId = actor.doctorId ?? "__unlinked_doctor__";
+  const isDoctor = verifiedActor.role === "DOCTOR";
+  const doctorId = verifiedActor.doctorId ?? "__unlinked_doctor__";
 
   const doctorAppointmentScope = isDoctor ? { doctorId } : {};
   const doctorAdmissionScope = isDoctor ? { attendingDoctorId: doctorId } : {};
@@ -116,13 +117,17 @@ export async function getDashboardSummary(actor: AuthenticatedUser) {
   };
 }
 
-export async function getOperationsReport(params: {
-  q?: string;
-  admissionStatus?: AdmissionStatus;
-  paymentStatus?: PaymentStatus;
-  page?: number;
-  limit?: number;
-}) {
+export async function getOperationsReport(
+  params: {
+    q?: string;
+    admissionStatus?: AdmissionStatus;
+    paymentStatus?: PaymentStatus;
+    page?: number;
+    limit?: number;
+  },
+  actor: AuthenticatedUser
+) {
+  assertPermission(actor, "reports:read");
   const q = (params.q ?? "").trim();
   const limit = Math.min(100, Math.max(1, params.limit ?? 100));
   const page = Math.max(1, params.page ?? 1);
@@ -174,7 +179,8 @@ export async function getOperationsReport(params: {
   });
 }
 
-export async function listAuditLogs() {
+export async function listAuditLogs(actor: AuthenticatedUser) {
+  assertPermission(actor, "audit:read");
   return prisma.auditLog.findMany({
     take: 100,
     orderBy: { createdAt: "desc" },

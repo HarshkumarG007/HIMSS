@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
     const actor = await requirePermission("admissions:write");
     const body = await request.json();
     const parsed = createAdmissionSchema.parse(body);
-    const admission = await createAdmission(parsed, actor.id);
+    const admission = await createAdmission(parsed, actor);
     return created({ admission });
   } catch (error) {
     return handleApiError(error);

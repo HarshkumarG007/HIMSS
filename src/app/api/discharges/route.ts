@@ -7,11 +7,11 @@ import { createDischargeSchema } from "@/validators/discharge";
 
 export async function GET(request: NextRequest) {
   try {
-    await requirePermission("discharge:process");
+    const actor = await requirePermission("discharge:process");
     const sp = request.nextUrl.searchParams;
     const q = sp.get("q") ?? undefined;
     const { page, limit } = parseListPagination(sp, 100);
-    const discharges = await listDischarges({ q, page, limit });
+    const discharges = await listDischarges({ q, page, limit }, actor);
     return ok({ discharges });
   } catch (error) {
     return handleApiError(error);

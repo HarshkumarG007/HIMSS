@@ -7,8 +7,8 @@ import {
   normalizeCanonicalPhone,
 } from "@/lib/patient-identity";
 import { formatUhid } from "@/lib/uhid";
-import type { AuthenticatedUser } from "@/lib/rbac";
-import type { Gender, UserRole } from "@prisma/client";
+import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import type { Gender } from "@prisma/client";
 
 export { normalizeCanonicalName, normalizeCanonicalPhone };
 
@@ -18,15 +18,16 @@ export async function listPatients(
     page?: number;
     limit?: number;
   },
-  actor?: AuthenticatedUser
+  actor: AuthenticatedUser
 ) {
+  const verifiedActor = assertPermission(actor, "patients:read");
   const q = (params.q ?? "").trim();
   const page = params.page ?? 1;
   const limit = params.limit ?? 20;
   const skip = (page - 1) * limit;
 
-  const isDoctor = actor?.role === "DOCTOR";
-  const doctorId = actor?.doctorId ?? "__unlinked_doctor__";
+  const isDoctor = verifiedActor.role === "DOCTOR";
+  const doctorId = verifiedActor.doctorId ?? "__unlinked_doctor__";
 
   const searchFilter = q
     ? {
@@ -93,8 +94,10 @@ export async function createPatient(
     confirmDuplicate?: boolean;
     duplicateReviewReason?: string | null;
   },
-  actorUserId?: string
+  actor: AuthenticatedUser
 ) {
+  const verifiedActor = assertPermission(actor, "patients:write");
+  const actorUserId = verifiedActor.id;
   const canonicalPhone = normalizeCanonicalPhone(input.phone);
   const canonicalName = normalizeCanonicalName(input.fullName);
   const cleanName = input.fullName.normalize("NFKC").trim().replace(/\s+/g, " ");
@@ -183,14 +186,11 @@ export async function createPatient(
 
 export async function getPatientProfile(
   id: string,
-  actorOrRole?: AuthenticatedUser | UserRole
+  actor: AuthenticatedUser
 ) {
-  const actorRole =
-    typeof actorOrRole === "string" ? actorOrRole : actorOrRole?.role;
-  const actorDoctorId =
-    typeof actorOrRole === "object" && actorOrRole
-      ? actorOrRole.doctorId ?? "__unlinked_doctor__"
-      : undefined;
+  const verifiedActor = assertPermission(actor, "patients:read");
+  const actorRole = verifiedActor.role;
+  const actorDoctorId = verifiedActor.doctorId ?? "__unlinked_doctor__";
 
   const patient = await prisma.patient.findUnique({
     where: { id },
@@ -323,8 +323,10 @@ export async function updatePatient(
     confirmDuplicate: boolean;
     duplicateReviewReason: string | null;
   }>,
-  actorUserId?: string
+  actor: AuthenticatedUser
 ) {
+  const verifiedActor = assertPermission(actor, "patients:write");
+  const actorUserId = verifiedActor.id;
   const reviewReason = input.duplicateReviewReason?.trim() || null;
   if (input.confirmDuplicate && (!reviewReason || reviewReason.length < 10)) {
     throw badRequest(

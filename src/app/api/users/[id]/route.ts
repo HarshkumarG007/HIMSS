@@ -13,7 +13,7 @@ export async function PATCH(
     const { id } = await params;
     const body = await request.json();
     const parsed = updateUserSchema.parse(body);
-    const user = await updateUser(id, parsed, actor.id);
+    const user = await updateUser(id, parsed, actor);
     return ok({ user });
   } catch (error) {
     return handleApiError(error);

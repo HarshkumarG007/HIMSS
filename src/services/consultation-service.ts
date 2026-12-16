@@ -2,12 +2,13 @@ import { Prisma } from "@prisma/client";
 import { prisma, withTransaction } from "@/lib/prisma";
 import { conflict, forbidden, notFound } from "@/lib/errors";
 import { lockAppointmentForUpdate } from "@/lib/db-locks";
-import type { AuthenticatedUser } from "@/lib/rbac";
+import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 
 export async function listConsultations(actor: AuthenticatedUser) {
+  const verifiedActor = assertPermission(actor, "consultations:read");
   const doctorScope =
-    actor.role === "DOCTOR"
-      ? { doctorId: actor.doctorId ?? "__unlinked_doctor__" }
+    verifiedActor.role === "DOCTOR"
+      ? { doctorId: verifiedActor.doctorId ?? "__unlinked_doctor__" }
       : {};
 
   return prisma.consultation.findMany({
@@ -40,7 +41,8 @@ export async function saveConsultation(
   },
   actor: AuthenticatedUser
 ) {
-  if (actor.role !== "DOCTOR" || !actor.doctorId) {
+  const verifiedActor = assertPermission(actor, "consultations:write");
+  if (verifiedActor.role !== "DOCTOR" || !verifiedActor.doctorId) {
     throw forbidden(
       "Only an authenticated doctor linked to the appointment may complete consultations"
     );
@@ -58,7 +60,7 @@ export async function saveConsultation(
       throw notFound("Appointment not found");
     }
 
-    if (appointment.doctorId !== actor.doctorId) {
+    if (appointment.doctorId !== verifiedActor.doctorId) {
       throw forbidden("Doctors may only record consultations for their own appointments");
     }
 

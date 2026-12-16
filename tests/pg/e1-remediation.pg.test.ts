@@ -1,6 +1,7 @@
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import { AppError } from "@/lib/errors";
+import type { AuthenticatedUser } from "@/lib/rbac";
 import {
   checkLoginRateLimit,
   clearLoginFailures,
@@ -10,7 +11,9 @@ import {
 import { createPatient, listPatients, updatePatient } from "@/services/patient-service";
 import { getAppointmentById, listAppointments } from "@/services/appointment-service";
 import { saveConsultation } from "@/services/consultation-service";
-import { addBillItem, createBill } from "@/services/billing-service";
+import { addBillItem, createBill, recordPayment } from "@/services/billing-service";
+import { createAdmission } from "@/services/ward-admission-service";
+import { getOperationsReport, listAuditLogs } from "@/services/dashboard-service";
 import { createUser, updateUser } from "@/services/user-service";
 import {
   assertSafePgTestDatabaseUrl,
@@ -22,8 +25,11 @@ assertSafePgTestDatabaseUrl();
 const prisma = createTestPrismaClient();
 
 let receptionUser!: { id: string; name: string; email: string };
+let receptionActor!: AuthenticatedUser;
 let doctorSharma!: { id: string; userId: string; department: string };
+let doctorActor!: AuthenticatedUser;
 let adminUser!: { id: string; name: string; email: string };
+let adminActor!: AuthenticatedUser;
 
 describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite", () => {
   beforeAll(async () => {
@@ -39,7 +45,23 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
     });
 
     receptionUser = rec;
+    receptionActor = {
+      id: rec.id,
+      name: rec.name,
+      email: rec.email,
+      role: rec.role,
+      active: rec.active,
+      doctorId: null,
+    };
     adminUser = adm;
+    adminActor = {
+      id: adm.id,
+      name: adm.name,
+      email: adm.email,
+      role: adm.role,
+      active: adm.active,
+      doctorId: null,
+    };
     if (!docUser.doctorProfile) {
       throw new Error("Seeded dr.sharma doctor profile missing in test DB");
     }
@@ -47,6 +69,14 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
       id: docUser.doctorProfile.id,
       userId: docUser.id,
       department: docUser.doctorProfile.department,
+    };
+    doctorActor = {
+      id: docUser.id,
+      name: docUser.name,
+      email: docUser.email,
+      role: docUser.role,
+      active: docUser.active,
+      doctorId: docUser.doctorProfile.id,
     };
   });
 
@@ -160,8 +190,8 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
       };
 
       const settled = await runWithBarrier([
-        () => createPatient(payload),
-        () => createPatient(payload),
+        () => createPatient(payload, receptionActor),
+        () => createPatient(payload, receptionActor),
       ]);
 
       const fulfilled = settled.filter((r) => r.status === "fulfilled");
@@ -190,25 +220,31 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
       const sharedPhone = `+91-98222-${String(ts).slice(-5)}`;
       const [r1, r2] = await runWithBarrier([
         () =>
-          createPatient({
-            fullName: `Asha Family ${ts}`,
-            ageYears: 36,
-            gender: "FEMALE",
-            phone: sharedPhone,
-            address: "22 Residency Road, Pune",
-            emergencyContactName: "Rohan Family",
-            emergencyContactPhone: sharedPhone,
-          }),
+          createPatient(
+            {
+              fullName: `Asha Family ${ts}`,
+              ageYears: 36,
+              gender: "FEMALE",
+              phone: sharedPhone,
+              address: "22 Residency Road, Pune",
+              emergencyContactName: "Rohan Family",
+              emergencyContactPhone: sharedPhone,
+            },
+            receptionActor
+          ),
         () =>
-          createPatient({
-            fullName: `Rohan Family ${ts}`,
-            ageYears: 38,
-            gender: "MALE",
-            phone: `0${sharedPhone.replace(/\D/g, "").slice(-10)}`,
-            address: "22 Residency Road, Pune",
-            emergencyContactName: "Asha Family",
-            emergencyContactPhone: sharedPhone,
-          }),
+          createPatient(
+            {
+              fullName: `Rohan Family ${ts}`,
+              ageYears: 38,
+              gender: "MALE",
+              phone: `0${sharedPhone.replace(/\D/g, "").slice(-10)}`,
+              address: "22 Residency Road, Pune",
+              emergencyContactName: "Asha Family",
+              emergencyContactPhone: sharedPhone,
+            },
+            receptionActor
+          ),
       ]);
 
       expect(r1.status).toBe("fulfilled");
@@ -223,25 +259,31 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
 
       const [r1, r2] = await runWithBarrier([
         () =>
-          createPatient({
-            fullName: fullWidthVariant,
-            ageYears: 31,
-            gender: "FEMALE",
-            phone,
-            address: "18 NFKC Lane",
-            emergencyContactName: "NFKC Guardian",
-            emergencyContactPhone: "+91-98000-00018",
-          }),
+          createPatient(
+            {
+              fullName: fullWidthVariant,
+              ageYears: 31,
+              gender: "FEMALE",
+              phone,
+              address: "18 NFKC Lane",
+              emergencyContactName: "NFKC Guardian",
+              emergencyContactPhone: "+91-98000-00018",
+            },
+            receptionActor
+          ),
         () =>
-          createPatient({
-            fullName: standardVariant,
-            ageYears: 31,
-            gender: "FEMALE",
-            phone: `0${phone.replace(/\D/g, "").slice(-10)}`,
-            address: "18 NFKC Lane",
-            emergencyContactName: "NFKC Guardian",
-            emergencyContactPhone: "+91-98000-00018",
-          }),
+          createPatient(
+            {
+              fullName: standardVariant,
+              ageYears: 31,
+              gender: "FEMALE",
+              phone: `0${phone.replace(/\D/g, "").slice(-10)}`,
+              address: "18 NFKC Lane",
+              emergencyContactName: "NFKC Guardian",
+              emergencyContactPhone: "+91-98000-00018",
+            },
+            receptionActor
+          ),
       ]);
 
       const fulfilled = [r1, r2].filter((r) => r.status === "fulfilled");
@@ -292,7 +334,7 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
         emergencyContactPhone: "+91-98000-00009",
       };
 
-      const first = await createPatient(base, receptionUser.id);
+      const first = await createPatient(base, receptionActor);
       await expect(
         createPatient(
           {
@@ -300,14 +342,14 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
             confirmDuplicate: true,
             duplicateReviewReason: "Separate twin verified with Aadhaar document",
           },
-          receptionUser.id
+          receptionActor
         )
       ).resolves.toHaveProperty("uhid");
 
       const updated = await updatePatient(
         first.id,
         { address: "15 Park Street, Kolkata" },
-        receptionUser.id
+        receptionActor
       );
       expect(updated.address).toBe("15 Park Street, Kolkata");
 
@@ -332,15 +374,18 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
   describe("GM-03 & H-02: Consultation Concurrency, Authorship & Projection", () => {
     it("serializes concurrent consultations with CONSULTATION_LOCKED, blocks ADMIN authorship, and minimizes appointment patient DTO", async () => {
       const ts = Date.now();
-      const pat = await createPatient({
-        fullName: `Consult Race Patient ${ts}`,
-        ageYears: 40,
-        gender: "MALE",
-        phone: `+91-98333-${String(ts).slice(-5)}`,
-        address: "Secret Residential Address 42",
-        emergencyContactName: "Secret Emergency Contact",
-        emergencyContactPhone: "+91-98999-99999",
-      });
+      const pat = await createPatient(
+        {
+          fullName: `Consult Race Patient ${ts}`,
+          ageYears: 40,
+          gender: "MALE",
+          phone: `+91-98333-${String(ts).slice(-5)}`,
+          address: "Secret Residential Address 42",
+          emergencyContactName: "Secret Emergency Contact",
+          emergencyContactPhone: "+91-98999-99999",
+        },
+        receptionActor
+      );
 
       const appt = await prisma.appointment.create({
         data: {
@@ -457,50 +502,72 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
   describe("GM-04a: Financial INT4 Overflow Prevention", () => {
     it("rejects INT4-overflowing line items cleanly with AppError instead of Postgres numeric overflow", async () => {
       const ts = Date.now();
-      const pat = await createPatient({
-        fullName: `Bill Overflow Pat ${ts}`,
-        ageYears: 50,
-        gender: "OTHER",
-        phone: `+91-98444-${String(ts).slice(-5)}`,
-        address: "100 Billing Ave",
-        emergencyContactName: "Billing Guard",
-        emergencyContactPhone: "+91-98000-00002",
-      });
-      const bill = await createBill({
-        patientId: pat.id,
-        taxRateBps: 500,
-        items: [],
-      });
+      const pat = await createPatient(
+        {
+          fullName: `Bill Overflow Pat ${ts}`,
+          ageYears: 50,
+          gender: "OTHER",
+          phone: `+91-98444-${String(ts).slice(-5)}`,
+          address: "100 Billing Ave",
+          emergencyContactName: "Billing Guard",
+          emergencyContactPhone: "+91-98000-00002",
+        },
+        receptionActor
+      );
+      const bill = await createBill(
+        {
+          patientId: pat.id,
+          taxRateBps: 500,
+          items: [],
+        },
+        receptionActor
+      );
 
       await expect(
-        addBillItem(bill.id, {
-          category: "PROCEDURE",
-          description: "INT4 Overflow Item",
-          quantity: 1000,
-          unitPricePaise: 100000000, // 100,000,000,000 > INT4 max
-        })
+        addBillItem(
+          bill.id,
+          {
+            category: "PROCEDURE",
+            description: "INT4 Overflow Item",
+            quantity: 1000,
+            unitPricePaise: 100000000, // 100,000,000,000 > INT4 max
+          },
+          receptionActor
+        )
       ).rejects.toBeInstanceOf(AppError);
 
       // Cumulative INT4 overflow across multiple valid line items (3 * 10^9 > 2,147,483,647) must roll back cleanly
-      await addBillItem(bill.id, {
-        category: "PROCEDURE",
-        description: "Valid Large Package 1",
-        quantity: 10,
-        unitPricePaise: 100_000_000,
-      });
-      await addBillItem(bill.id, {
-        category: "PROCEDURE",
-        description: "Valid Large Package 2",
-        quantity: 10,
-        unitPricePaise: 100_000_000,
-      });
-      await expect(
-        addBillItem(bill.id, {
+      await addBillItem(
+        bill.id,
+        {
           category: "PROCEDURE",
-          description: "Overflow Tipping Item 3",
-          quantity: 5,
+          description: "Valid Large Package 1",
+          quantity: 10,
           unitPricePaise: 100_000_000,
-        })
+        },
+        receptionActor
+      );
+      await addBillItem(
+        bill.id,
+        {
+          category: "PROCEDURE",
+          description: "Valid Large Package 2",
+          quantity: 10,
+          unitPricePaise: 100_000_000,
+        },
+        receptionActor
+      );
+      await expect(
+        addBillItem(
+          bill.id,
+          {
+            category: "PROCEDURE",
+            description: "Overflow Tipping Item 3",
+            quantity: 5,
+            unitPricePaise: 100_000_000,
+          },
+          receptionActor
+        )
       ).rejects.toMatchObject({
         statusCode: 422,
         code: "BILL_TOTAL_OVERFLOW",
@@ -511,15 +578,18 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
 
     it("maps concurrent duplicate admission bills cleanly to 409 DUPLICATE_ADMISSION_BILL", async () => {
       const ts = Date.now();
-      const pat = await createPatient({
-        fullName: `Dup Bill Pat ${ts}`,
-        ageYears: 45,
-        gender: "MALE",
-        phone: `+91-98666-${String(ts).slice(-5)}`,
-        address: "11 Finance Road",
-        emergencyContactName: "Bill Guardian",
-        emergencyContactPhone: "+91-98000-00003",
-      });
+      const pat = await createPatient(
+        {
+          fullName: `Dup Bill Pat ${ts}`,
+          ageYears: 45,
+          gender: "MALE",
+          phone: `+91-98666-${String(ts).slice(-5)}`,
+          address: "11 Finance Road",
+          emergencyContactName: "Bill Guardian",
+          emergencyContactPhone: "+91-98000-00003",
+        },
+        receptionActor
+      );
       const freeBed = await prisma.bed.findFirst({ where: { status: "AVAILABLE" } });
       if (!freeBed) throw new Error("No AVAILABLE bed in test DB");
       const adm = await prisma.admission.create({
@@ -536,8 +606,8 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
       });
 
       const [b1, b2] = await runWithBarrier([
-        () => createBill({ patientId: pat.id, admissionId: adm.id, items: [] }),
-        () => createBill({ patientId: pat.id, admissionId: adm.id, items: [] }),
+        () => createBill({ patientId: pat.id, admissionId: adm.id, items: [] }, receptionActor),
+        () => createBill({ patientId: pat.id, admissionId: adm.id, items: [] }, receptionActor),
       ]);
       const okCount = [b1, b2].filter((r) => r.status === "fulfilled").length;
       const fails = [b1, b2].filter((r) => r.status === "rejected");
@@ -573,7 +643,7 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
               password: "Password@123",
               role: "RECEPTION",
             },
-            adminUser.id
+            adminActor
           ),
         () =>
           createUser(
@@ -583,7 +653,7 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
               password: "Password@123",
               role: "RECEPTION",
             },
-            adminUser.id
+            adminActor
           ),
       ]);
       expect([u1, u2].filter((r) => r.status === "fulfilled")).toHaveLength(1);
@@ -628,9 +698,24 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
       });
 
       try {
+        const extraActorA: AuthenticatedUser = {
+          id: extraA.id,
+          name: extraA.name,
+          email: extraA.email,
+          role: "ADMIN",
+          active: true,
+        };
+        const extraActorB: AuthenticatedUser = {
+          id: extraB.id,
+          name: extraB.name,
+          email: extraB.email,
+          role: "ADMIN",
+          active: true,
+        };
+
         const [d1, d2] = await runWithBarrier([
-          () => updateUser(extraA.id, { active: false }, extraB.id),
-          () => updateUser(extraB.id, { active: false }, extraA.id),
+          () => updateUser(extraA.id, { active: false }, extraActorB),
+          () => updateUser(extraB.id, { active: false }, extraActorA),
         ]);
 
         const succeeded = [d1, d2].filter((r) => r.status === "fulfilled");
@@ -655,6 +740,54 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
           });
         });
       }
+    });
+  });
+
+  describe("Service-Boundary Direct Authorization (Real PostgreSQL)", () => {
+    it("blocks direct unauthorized/inactive service calls without HTTP route wrapper and leaves zero rows written", async () => {
+      const inactiveReception: AuthenticatedUser = { ...receptionActor, active: false };
+      const rogueEmail = `rogue-svc-${Date.now()}@hims.demo`;
+
+      await expect(
+        createUser(
+          { name: "Rogue", email: rogueEmail, password: "Password@123", role: "ADMIN" },
+          receptionActor
+        )
+      ).rejects.toMatchObject({ statusCode: 403 });
+      expect(await prisma.user.findUnique({ where: { email: rogueEmail } })).toBeNull();
+
+      await expect(
+        createPatient(
+          {
+            fullName: "Unauthorized Direct Service",
+            ageYears: 30,
+            gender: "MALE",
+            phone: "+91-98001-12233",
+            address: "10 Bypass Road",
+            emergencyContactName: "Guard",
+            emergencyContactPhone: "+91-98000-00000",
+          },
+          doctorActor
+        )
+      ).rejects.toMatchObject({ statusCode: 403 });
+
+      await expect(
+        createBill({ patientId: "any", items: [] }, inactiveReception)
+      ).rejects.toMatchObject({ statusCode: 401 });
+
+      await expect(
+        recordPayment("any", { amountPaise: 100, mode: "CASH" }, doctorActor)
+      ).rejects.toMatchObject({ statusCode: 403 });
+
+      await expect(
+        createAdmission(
+          { patientId: "any", attendingDoctorId: doctorSharma.id, bedId: "any", department: "Cardiology", reason: "Bypass" },
+          doctorActor
+        )
+      ).rejects.toMatchObject({ statusCode: 403 });
+
+      await expect(listAuditLogs(receptionActor)).rejects.toMatchObject({ statusCode: 403 });
+      await expect(getOperationsReport({}, doctorActor)).rejects.toMatchObject({ statusCode: 403 });
     });
   });
 });

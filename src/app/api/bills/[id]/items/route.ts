@@ -9,11 +9,11 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await requirePermission("billing:write");
+    const actor = await requirePermission("billing:write");
     const { id } = await params;
     const body = await request.json();
     const parsed = billItemInputSchema.parse(body);
-    const bill = await addBillItem(id, parsed);
+    const bill = await addBillItem(id, parsed, actor);
     return created({ bill });
   } catch (error) {
     return handleApiError(error);

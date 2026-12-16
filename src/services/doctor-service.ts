@@ -1,10 +1,15 @@
 import { prisma } from "@/lib/prisma";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
+import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 
-export async function listDoctors(params?: {
-  department?: string;
-  active?: boolean;
-}) {
+export async function listDoctors(
+  params: {
+    department?: string;
+    active?: boolean;
+  },
+  actor: AuthenticatedUser
+) {
+  assertPermission(actor, "doctors:read");
   return prisma.doctor.findMany({
     where: {
       ...(params?.department
@@ -19,17 +24,21 @@ export async function listDoctors(params?: {
   });
 }
 
-export async function createDoctor(input: {
-  userId?: string | null;
-  name: string;
-  department: string;
-  speciality: string;
-  phone: string;
-  email: string;
-  availability: string;
-  consultationFeePaise: number;
-  active?: boolean;
-}) {
+export async function createDoctor(
+  input: {
+    userId?: string | null;
+    name: string;
+    department: string;
+    speciality: string;
+    phone: string;
+    email: string;
+    availability: string;
+    consultationFeePaise: number;
+    active?: boolean;
+  },
+  actor: AuthenticatedUser
+) {
+  assertPermission(actor, "doctors:manage");
   if (input.userId) {
     const user = await prisma.user.findUnique({
       where: { id: input.userId },
@@ -73,8 +82,10 @@ export async function updateDoctor(
     availability: string;
     consultationFeePaise: number;
     active: boolean;
-  }>
+  }>,
+  actor: AuthenticatedUser
 ) {
+  assertPermission(actor, "doctors:manage");
   const existing = await prisma.doctor.findUnique({
     where: { id },
     select: { id: true },

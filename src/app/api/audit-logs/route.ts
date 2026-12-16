@@ -6,8 +6,8 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    await requirePermission("audit:read");
-    const logs = await listAuditLogs();
+    const actor = await requirePermission("audit:read");
+    const logs = await listAuditLogs(actor);
     return ok({ logs });
   } catch (error) {
     return handleApiError(error);

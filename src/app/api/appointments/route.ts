@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
     const actor = await requirePermission("appointments:write");
     const body = await request.json();
     const parsed = createAppointmentSchema.parse(body);
-    const appointment = await createAppointment(parsed, actor.id);
+    const appointment = await createAppointment(parsed, actor);
     return created({ appointment });
   } catch (error) {
     return handleApiError(error);

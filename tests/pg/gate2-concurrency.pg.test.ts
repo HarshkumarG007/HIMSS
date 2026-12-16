@@ -130,7 +130,7 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
             scheduledAt: slotIso,
             reason: `Concurrent slot booking ${idx}`,
           },
-          receptionActor.id
+          receptionActor
         )
       )
     );
@@ -177,7 +177,7 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
             department: doctorSharma.department,
             reason: `NOWAIT bed contention race ${idx}`,
           },
-          receptionActor.id
+          receptionActor
         )
       )
     );
@@ -214,7 +214,7 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
             department: doctorSharma.department,
             reason: "Same patient race bed 1",
           },
-          receptionActor.id
+          receptionActor
         ),
       () =>
         createAdmission(
@@ -225,7 +225,7 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
             department: doctorSharma.department,
             reason: "Same patient race bed 2",
           },
-          receptionActor.id
+          receptionActor
         ),
     ]);
 
@@ -255,21 +255,24 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
         emergencyContactName: "Pay Guardian",
         emergencyContactPhone: "+91-98000-00040",
       },
-      receptionActor.id
+      receptionActor
     );
 
-    const fullBill = await createBill({
-      patientId: pat.id,
-      taxRateBps: 0,
-      items: [
-        {
-          category: "CONSULTATION",
-          description: "Full race fee",
-          quantity: 1,
-          unitPricePaise: 200_000,
-        },
-      ],
-    });
+    const fullBill = await createBill(
+      {
+        patientId: pat.id,
+        taxRateBps: 0,
+        items: [
+          {
+            category: "CONSULTATION",
+            description: "Full race fee",
+            quantity: 1,
+            unitPricePaise: 200_000,
+          },
+        ],
+      },
+      receptionActor
+    );
 
     const fullSettled = await runWithBarrier(
       Array.from({ length: 5 }, (_, idx) => () =>
@@ -280,7 +283,7 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
             mode: "UPI",
             reference: `UPI-FULL-${ts}-${idx}`,
           },
-          receptionActor.id
+          receptionActor
         )
       )
     );
@@ -304,18 +307,21 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
     expect(settledBill.payments).toHaveLength(1);
 
     // Concurrent partial payments exceeding bill total (3 x 100,000 against 200,000)
-    const partialBill = await createBill({
-      patientId: pat.id,
-      taxRateBps: 0,
-      items: [
-        {
-          category: "PROCEDURE",
-          description: "Partial race item",
-          quantity: 2,
-          unitPricePaise: 100_000,
-        },
-      ],
-    });
+    const partialBill = await createBill(
+      {
+        patientId: pat.id,
+        taxRateBps: 0,
+        items: [
+          {
+            category: "PROCEDURE",
+            description: "Partial race item",
+            quantity: 2,
+            unitPricePaise: 100_000,
+          },
+        ],
+      },
+      receptionActor
+    );
 
     const partialSettled = await runWithBarrier(
       Array.from({ length: 3 }, (_, idx) => () =>
@@ -326,7 +332,7 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
             mode: "CARD",
             reference: `CARD-PART-${ts}-${idx}`,
           },
-          receptionActor.id
+          receptionActor
         )
       )
     );
@@ -358,7 +364,7 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
         emergencyContactName: "Discharge Guardian",
         emergencyContactPhone: "+91-98000-00050",
       },
-      receptionActor.id
+      receptionActor
     );
 
     const createdAdm = await createAdmission(
@@ -369,7 +375,7 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
         department: doctorSharma.department,
         reason: "Discharge atomicity verification",
       },
-      receptionActor.id
+      receptionActor
     );
 
     await prisma.billItem.create({
@@ -424,7 +430,7 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
     await recordPayment(
       createdAdm.bill.id,
       { amountPaise: 150_000, mode: "CASH" },
-      receptionActor.id
+      receptionActor
     );
 
     const [d1, d2] = await runWithBarrier([
@@ -579,10 +585,13 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
         emergencyContactName: "Constraint Guardian",
         emergencyContactPhone: "+91-98000-00060",
       },
-      receptionActor.id
+      receptionActor
     );
 
-    const bill = await createBill({ patientId: pat.id, taxRateBps: 0, items: [] });
+    const bill = await createBill(
+      { patientId: pat.id, taxRateBps: 0, items: [] },
+      receptionActor
+    );
 
     await expect(
       prisma.$executeRaw`
@@ -627,9 +636,24 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
     });
 
     try {
+      const extraActorA: AuthenticatedUser = {
+        id: extraA.id,
+        name: extraA.name,
+        email: extraA.email,
+        role: "ADMIN",
+        active: true,
+      };
+      const extraActorB: AuthenticatedUser = {
+        id: extraB.id,
+        name: extraB.name,
+        email: extraB.email,
+        role: "ADMIN",
+        active: true,
+      };
+
       const [r1, r2] = await runWithBarrier([
-        () => updateUser(extraA.id, { role: "RECEPTION" }, extraB.id),
-        () => updateUser(extraB.id, { role: "RECEPTION" }, extraA.id),
+        () => updateUser(extraA.id, { role: "RECEPTION" }, extraActorB),
+        () => updateUser(extraB.id, { role: "RECEPTION" }, extraActorA),
       ]);
 
       expect([r1, r2].filter((r) => r.status === "fulfilled").length).toBeLessThanOrEqual(1);

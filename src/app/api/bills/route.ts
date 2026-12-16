@@ -8,7 +8,7 @@ import { parseListPagination } from "@/validators/common";
 
 export async function GET(request: NextRequest) {
   try {
-    await requirePermission("billing:read");
+    const actor = await requirePermission("billing:read");
     const sp = request.nextUrl.searchParams;
     const rawStatus = sp.get("paymentStatus");
     const paymentStatus =
@@ -19,12 +19,15 @@ export async function GET(request: NextRequest) {
         : undefined;
     const { page, limit } = parseListPagination(sp, 100);
 
-    const bills = await listBills({
-      paymentStatus,
-      q: sp.get("q") ?? undefined,
-      page,
-      limit,
-    });
+    const bills = await listBills(
+      {
+        paymentStatus,
+        q: sp.get("q") ?? undefined,
+        page,
+        limit,
+      },
+      actor
+    );
     return ok({ bills });
   } catch (error) {
     return handleApiError(error);
@@ -33,10 +36,10 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    await requirePermission("billing:write");
+    const actor = await requirePermission("billing:write");
     const body = await request.json();
     const parsed = createBillSchema.parse(body);
-    const bill = await createBill(parsed);
+    const bill = await createBill(parsed, actor);
     return created({ bill });
   } catch (error) {
     return handleApiError(error);

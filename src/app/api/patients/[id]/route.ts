@@ -27,7 +27,7 @@ export async function PATCH(
     const { id } = await params;
     const body = await request.json();
     const parsed = updatePatientSchema.parse(body);
-    const patient = await updatePatient(id, parsed, actor.id);
+    const patient = await updatePatient(id, parsed, actor);
     return ok({ patient });
   } catch (error) {
     return handleApiError(error);

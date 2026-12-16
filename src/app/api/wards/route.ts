@@ -18,10 +18,10 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    await requirePermission("wards:manage");
+    const actor = await requirePermission("wards:manage");
     const body = await request.json();
     const parsed = createWardSchema.parse(body);
-    const ward = await createWard(parsed);
+    const ward = await createWard(parsed, actor);
     return created({ ward });
   } catch (error) {
     return handleApiError(error);

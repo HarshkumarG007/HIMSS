@@ -6,7 +6,7 @@ import { createDoctorSchema } from "@/validators/doctor";
 
 export async function GET(request: NextRequest) {
   try {
-    await requirePermission("doctors:read");
+    const actor = await requirePermission("doctors:read");
     const sp = request.nextUrl.searchParams;
     const department = sp.get("department") ?? undefined;
     const activeParam = sp.get("active");
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
           ? false
           : undefined;
 
-    const doctors = await listDoctors({ department, active });
+    const doctors = await listDoctors({ department, active }, actor);
     return ok({ doctors });
   } catch (error) {
     return handleApiError(error);
@@ -26,10 +26,10 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    await requirePermission("doctors:manage");
+    const actor = await requirePermission("doctors:manage");
     const body = await request.json();
     const parsed = createDoctorSchema.parse(body);
-    const doctor = await createDoctor(parsed);
+    const doctor = await createDoctor(parsed, actor);
     return created({ doctor });
   } catch (error) {
     return handleApiError(error);

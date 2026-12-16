@@ -6,10 +6,10 @@ import { createBedSchema } from "@/validators/ward-bed";
 
 export async function POST(request: NextRequest) {
   try {
-    await requirePermission("wards:manage");
+    const actor = await requirePermission("wards:manage");
     const body = await request.json();
     const parsed = createBedSchema.parse(body);
-    const bed = await createBed(parsed);
+    const bed = await createBed(parsed, actor);
     return created({ bed });
   } catch (error) {
     return handleApiError(error);

@@ -12,13 +12,19 @@ import {
   unprocessable,
 } from "@/lib/errors";
 import { formatPaiseToInr } from "@/lib/money";
-import { hasPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { assertPermission, hasPermission, type AuthenticatedUser } from "@/lib/rbac";
 
-export async function listDischarges(params?: {
-  q?: string;
-  page?: number;
-  limit?: number;
-}) {
+export async function listDischarges(
+  params:
+    | {
+        q?: string;
+        page?: number;
+        limit?: number;
+      }
+    | undefined,
+  actor: AuthenticatedUser
+) {
+  assertPermission(actor, "discharge:process");
   const q = (params?.q ?? "").trim();
   const limit = Math.min(100, Math.max(1, params?.limit ?? 100));
   const page = Math.max(1, params?.page ?? 1);
@@ -82,6 +88,7 @@ export async function processDischarge(
   },
   actor: AuthenticatedUser
 ) {
+  const verifiedActor = assertPermission(actor, "discharge:process");
   const dischargeAt = input.dischargeAt ? new Date(input.dischargeAt) : new Date();
   if (Number.isNaN(dischargeAt.getTime())) {
     throw unprocessable("Invalid discharge date/time");
@@ -138,7 +145,7 @@ export async function processDischarge(
         throw conflict(message, "OUTSTANDING_DUES_BLOCKED");
       }
 
-      if (!hasPermission(actor.role, "discharge:override_dues")) {
+      if (!hasPermission(verifiedActor.role, "discharge:override_dues")) {
         throw forbidden(
           "Only an authorized Admin can override pending dues at discharge"
         );

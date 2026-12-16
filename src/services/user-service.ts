@@ -3,8 +3,10 @@ import { prisma, withTransaction } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
 import { lockActiveAdminsForUpdate } from "@/lib/db-locks";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
+import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 
-export async function listUsers() {
+export async function listUsers(actor: AuthenticatedUser) {
+  assertPermission(actor, "users:manage");
   return prisma.user.findMany({
     select: {
       id: true,
@@ -30,8 +32,11 @@ export async function createUser(
     role: UserRole;
     active?: boolean;
   },
-  actorUserId: string
+  actor: AuthenticatedUser
 ) {
+  const verifiedActor = assertPermission(actor, "users:manage");
+  const actorUserId = verifiedActor.id;
+
   const existing = await prisma.user.findUnique({
     where: { email: input.email },
     select: { id: true },
@@ -94,8 +99,11 @@ export async function updateUser(
     active?: boolean;
     password?: string;
   },
-  actorUserId: string
+  actor: AuthenticatedUser
 ) {
+  const verifiedActor = assertPermission(actor, "users:manage");
+  const actorUserId = verifiedActor.id;
+
   if (id === actorUserId && input.active === false) {
     throw unprocessable("You cannot deactivate your own active account");
   }

@@ -13,7 +13,7 @@ export async function PATCH(
     const { id, itemId } = await params;
     const body = await request.json();
     const parsed = updateBillItemSchema.parse(body);
-    const bill = await updateBillItem(id, itemId, parsed, actor.id);
+    const bill = await updateBillItem(id, itemId, parsed, actor);
     return ok({ bill });
   } catch (error) {
     return handleApiError(error);
@@ -27,7 +27,7 @@ export async function DELETE(
   try {
     const actor = await requirePermission("billing:write");
     const { id, itemId } = await params;
-    const bill = await deleteBillItem(id, itemId, actor.id);
+    const bill = await deleteBillItem(id, itemId, actor);
     return ok({ bill });
   } catch (error) {
     return handleApiError(error);

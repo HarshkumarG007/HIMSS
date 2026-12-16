@@ -109,6 +109,22 @@ import { processDischarge } from "@/services/discharge-service";
 import { createAdmission } from "@/services/ward-admission-service";
 import { createAppointment } from "@/services/appointment-service";
 import { normalizeCanonicalName, normalizeCanonicalPhone } from "@/services/patient-service";
+import type { AuthenticatedUser } from "@/lib/rbac";
+
+const recActor: AuthenticatedUser = {
+  id: "rec_1",
+  name: "Reception 1",
+  email: "rec1@hims.demo",
+  role: "RECEPTION",
+  active: true,
+};
+const recActor2: AuthenticatedUser = {
+  id: "rec_2",
+  name: "Reception 2",
+  email: "rec2@hims.demo",
+  role: "RECEPTION",
+  active: true,
+};
 
 describe("Batch B: Canonical row locking, concurrency safety, and rollback integrity", () => {
   beforeEach(() => {
@@ -183,8 +199,8 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
     }));
 
     const [p1, p2] = await Promise.allSettled([
-      recordPayment("bill_1", { amountPaise: 10000, mode: "CASH" }, "rec_1"),
-      recordPayment("bill_1", { amountPaise: 10000, mode: "UPI", reference: "UPI-RACE-1" }, "rec_1"),
+      recordPayment("bill_1", { amountPaise: 10000, mode: "CASH" }, recActor),
+      recordPayment("bill_1", { amountPaise: 10000, mode: "UPI", reference: "UPI-RACE-1" }, recActor),
     ]);
 
     const fulfilled = [p1, p2].filter((r) => r.status === "fulfilled");
@@ -207,12 +223,16 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
     txMock.billItem.create.mockResolvedValueOnce({ id: "item_1" });
     txMock.bill.update.mockResolvedValueOnce({ id: "bill_1", subtotalPaise: 100000 });
 
-    await addBillItem("bill_1", {
-      category: "LABORATORY",
-      description: "CBC",
-      quantity: 1,
-      unitPricePaise: 50000,
-    });
+    await addBillItem(
+      "bill_1",
+      {
+        category: "LABORATORY",
+        description: "CBC",
+        quantity: 1,
+        unitPricePaise: 50000,
+      },
+      recActor
+    );
 
     expect(lockCalls[0]).toContain('FROM "Bill" WHERE "id"');
   });
@@ -259,7 +279,7 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
           department: "General Medicine",
           reason: "Observation race 1",
         },
-        "rec_1"
+        recActor
       ),
       createAdmission(
         {
@@ -269,7 +289,7 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
           department: "General Medicine",
           reason: "Observation race 2",
         },
-        "rec_2"
+        recActor2
       ),
     ]);
 
@@ -302,7 +322,7 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
           scheduledAt: new Date(Date.now() + 3600_000).toISOString(),
           reason: "Concurrent slot race",
         },
-        "rec_1"
+        recActor
       )
     ).rejects.toMatchObject({
       statusCode: 409,
@@ -367,7 +387,7 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
           department: "General Medicine",
           reason: "NOWAIT contention test",
         },
-        "rec_1"
+        recActor
       )
     ).rejects.toMatchObject({
       statusCode: 409,
@@ -386,7 +406,7 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
     });
 
     await expect(
-      updateBillAdjustments("bill_adj", { discountPaise: 100000 }, "rec_1")
+      updateBillAdjustments("bill_adj", { discountPaise: 100000 }, recActor)
     ).rejects.toMatchObject({
       statusCode: 422,
       code: "DISCOUNT_EXCEEDS_SUBTOTAL",

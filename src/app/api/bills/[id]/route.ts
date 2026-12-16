@@ -9,9 +9,9 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await requirePermission("billing:read");
+    const actor = await requirePermission("billing:read");
     const { id } = await params;
-    const bill = await getBillById(id);
+    const bill = await getBillById(id, actor);
     return ok({ bill });
   } catch (error) {
     return handleApiError(error);
@@ -27,7 +27,7 @@ export async function PATCH(
     const { id } = await params;
     const body = await request.json();
     const parsed = updateBillAdjustmentsSchema.parse(body);
-    const bill = await updateBillAdjustments(id, parsed, actor.id);
+    const bill = await updateBillAdjustments(id, parsed, actor);
     return ok({ bill });
   } catch (error) {
     return handleApiError(error);

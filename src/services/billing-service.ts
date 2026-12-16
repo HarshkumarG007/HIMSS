@@ -4,6 +4,7 @@ import { calculateBillTotals, computeLineTotalPaise } from "@/lib/money";
 import { getIstYear } from "@/lib/ist";
 import { formatBillNumber } from "@/lib/uhid";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
+import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 import {
   Prisma,
   type BillItemCategory,
@@ -89,12 +90,16 @@ async function assertBillMutable(tx: Prisma.TransactionClient, billId: string) {
   return bill;
 }
 
-export async function listBills(params: {
-  paymentStatus?: PaymentStatus;
-  q?: string;
-  page?: number;
-  limit?: number;
-}) {
+export async function listBills(
+  params: {
+    paymentStatus?: PaymentStatus;
+    q?: string;
+    page?: number;
+    limit?: number;
+  },
+  actor: AuthenticatedUser
+) {
+  assertPermission(actor, "billing:read");
   const q = (params.q ?? "").trim();
   const limit = Math.min(100, Math.max(1, params.limit ?? 100));
   const page = Math.max(1, params.page ?? 1);
@@ -130,7 +135,8 @@ export async function listBills(params: {
   });
 }
 
-export async function getBillById(id: string) {
+export async function getBillById(id: string, actor: AuthenticatedUser) {
+  assertPermission(actor, "billing:read");
   const bill = await prisma.bill.findUnique({
     where: { id },
     include: {
@@ -255,7 +261,11 @@ export async function createBillInTx(
   }
 }
 
-export async function createBill(input: CreateBillInput) {
+export async function createBill(
+  input: CreateBillInput,
+  actor: AuthenticatedUser
+) {
+  assertPermission(actor, "billing:write");
   return withTransaction(async (tx) => {
     const patient = await tx.patient.findUnique({
       where: { id: input.patientId },
@@ -314,8 +324,10 @@ export async function addBillItem(
     description: string;
     quantity: number;
     unitPricePaise: number;
-  }
+  },
+  actor: AuthenticatedUser
 ) {
+  assertPermission(actor, "billing:write");
   return withTransaction(async (tx) => {
     await assertBillMutable(tx, billId);
 
@@ -344,8 +356,10 @@ export async function updateBillItem(
     quantity: number;
     unitPricePaise: number;
   }>,
-  actorUserId?: string
+  actor: AuthenticatedUser
 ) {
+  const verifiedActor = assertPermission(actor, "billing:write");
+  const actorUserId = verifiedActor.id;
   return withTransaction(async (tx) => {
     await assertBillMutable(tx, billId);
 
@@ -396,8 +410,10 @@ export async function updateBillItem(
 export async function deleteBillItem(
   billId: string,
   itemId: string,
-  actorUserId?: string
+  actor: AuthenticatedUser
 ) {
+  const verifiedActor = assertPermission(actor, "billing:write");
+  const actorUserId = verifiedActor.id;
   return withTransaction(async (tx) => {
     await assertBillMutable(tx, billId);
 
@@ -434,8 +450,10 @@ export async function deleteBillItem(
 export async function updateBillAdjustments(
   billId: string,
   patch: { discountPaise?: number; taxRateBps?: number },
-  actorUserId?: string
+  actor: AuthenticatedUser
 ) {
+  const verifiedActor = assertPermission(actor, "billing:write");
+  const actorUserId = verifiedActor.id;
   return withTransaction(async (tx) => {
     const previous = await assertBillMutable(tx, billId);
 
@@ -477,8 +495,10 @@ export async function recordPayment(
     reference?: string | null;
     paidAt?: string;
   },
-  actorUserId: string
+  actor: AuthenticatedUser
 ) {
+  const verifiedActor = assertPermission(actor, "payments:record");
+  const actorUserId = verifiedActor.id;
   const paidAt = input.paidAt ? new Date(input.paidAt) : new Date();
   if (Number.isNaN(paidAt.getTime())) {
     throw unprocessable("Invalid payment timestamp");
