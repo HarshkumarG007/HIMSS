@@ -95,6 +95,18 @@ export function handleApiError(error: unknown) {
         { status: 400, headers: API_SECURITY_HEADERS }
       );
     }
+
+    if (error.code === "P2004" || error.message.includes("violates check constraint")) {
+      return NextResponse.json(
+        {
+          error: {
+            code: "CONSTRAINT_VIOLATION",
+            message: "Requested values violate database integrity constraints",
+          },
+        },
+        { status: 422, headers: API_SECURITY_HEADERS }
+      );
+    }
   }
 
   if (error instanceof SyntaxError) {

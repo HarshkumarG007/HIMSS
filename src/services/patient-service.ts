@@ -5,8 +5,19 @@ import { formatUhid } from "@/lib/uhid";
 import type { AuthenticatedUser } from "@/lib/rbac";
 import type { Gender, UserRole } from "@prisma/client";
 
-function normalizePhoneDigits(phone: string): string {
-  return phone.replace(/\D/g, "");
+export function normalizeCanonicalPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) {
+    return digits.slice(2);
+  }
+  if (digits.length === 11 && digits.startsWith("0")) {
+    return digits.slice(1);
+  }
+  return digits;
+}
+
+export function normalizeCanonicalName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 export async function listPatients(
@@ -87,21 +98,22 @@ export async function createPatient(input: {
   emergencyContactName: string;
   emergencyContactPhone: string;
 }) {
-  const normalizedTargetPhone = normalizePhoneDigits(input.phone);
-  const normalizedTargetName = input.fullName.trim().toLowerCase();
+  const normalizedTargetPhone = normalizeCanonicalPhone(input.phone);
+  const normalizedTargetName = normalizeCanonicalName(input.fullName);
+  const cleanName = input.fullName.trim().replace(/\s+/g, " ");
 
   return withTransaction(async (tx) => {
     const candidates = await tx.patient.findMany({
       where: {
-        fullName: { equals: input.fullName.trim(), mode: "insensitive" },
+        fullName: { equals: cleanName, mode: "insensitive" },
       },
       select: { id: true, fullName: true, phone: true, uhid: true },
     });
 
     const duplicate = candidates.find(
       (c) =>
-        c.fullName.trim().toLowerCase() === normalizedTargetName &&
-        normalizePhoneDigits(c.phone) === normalizedTargetPhone
+        normalizeCanonicalName(c.fullName) === normalizedTargetName &&
+        normalizeCanonicalPhone(c.phone) === normalizedTargetPhone
     );
 
     if (duplicate) {
@@ -286,10 +298,10 @@ export async function updatePatient(
   }
 
   if (input.fullName !== undefined || input.phone !== undefined) {
-    const nextName = (input.fullName ?? existing.fullName).trim();
+    const nextName = (input.fullName ?? existing.fullName).trim().replace(/\s+/g, " ");
     const nextPhone = (input.phone ?? existing.phone).trim();
-    const normalizedName = nextName.toLowerCase();
-    const normalizedPhone = normalizePhoneDigits(nextPhone);
+    const normalizedName = normalizeCanonicalName(nextName);
+    const normalizedPhone = normalizeCanonicalPhone(nextPhone);
 
     const candidates = await prisma.patient.findMany({
       where: {
@@ -301,8 +313,8 @@ export async function updatePatient(
 
     const duplicate = candidates.find(
       (c) =>
-        c.fullName.trim().toLowerCase() === normalizedName &&
-        normalizePhoneDigits(c.phone) === normalizedPhone
+        normalizeCanonicalName(c.fullName) === normalizedName &&
+        normalizeCanonicalPhone(c.phone) === normalizedPhone
     );
     if (duplicate) {
       throw conflict(

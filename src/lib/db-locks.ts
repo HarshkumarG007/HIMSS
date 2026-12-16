@@ -52,3 +52,32 @@ export async function lockBedForUpdate(
   if (!client) return;
   await client.$queryRaw!`SELECT "id" FROM "Bed" WHERE "id" = ${bedId} FOR UPDATE`;
 }
+
+/**
+ * Attempts a non-blocking NOWAIT row lock on a Bed so concurrent admission bursts
+ * fail fast cleanly instead of queuing until interactive transaction timeout.
+ */
+export async function lockBedNowait(
+  tx: Prisma.TransactionClient,
+  bedId: string
+): Promise<boolean> {
+  const client = getRawClient(tx);
+  if (!client) return true;
+  try {
+    await client.$queryRaw!`SELECT "id" FROM "Bed" WHERE "id" = ${bedId} FOR UPDATE NOWAIT`;
+    return true;
+  } catch (err) {
+    const code =
+      (err as { code?: string; meta?: { code?: string } })?.meta?.code ??
+      (err as { code?: string })?.code;
+    const msg = err instanceof Error ? err.message : "";
+    if (
+      code === "55P03" ||
+      msg.includes("55P03") ||
+      msg.toLowerCase().includes("could not obtain lock")
+    ) {
+      return false;
+    }
+    throw err;
+  }
+}

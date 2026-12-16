@@ -100,10 +100,15 @@ vi.mock("@/lib/prisma", () => ({
   withTransaction: prismaMock.$transaction,
 }));
 
-import { addBillItem, recordPayment } from "@/services/billing-service";
+import {
+  addBillItem,
+  recordPayment,
+  updateBillAdjustments,
+} from "@/services/billing-service";
 import { processDischarge } from "@/services/discharge-service";
 import { createAdmission } from "@/services/ward-admission-service";
 import { createAppointment } from "@/services/appointment-service";
+import { normalizeCanonicalPhone } from "@/services/patient-service";
 
 describe("Batch B: Canonical row locking, concurrency safety, and rollback integrity", () => {
   beforeEach(() => {
@@ -337,5 +342,62 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
     ).rejects.toThrow("Simulated DB failure");
 
     expect(txMock.bed.update).not.toHaveBeenCalled();
+  });
+
+  it("fails fast with 409 BED_NOT_AVAILABLE when NOWAIT lock contention (55P03) occurs", async () => {
+    prismaMock.patient.findUnique.mockResolvedValueOnce({ id: "pat_1" });
+    prismaMock.doctor.findUnique.mockResolvedValueOnce({ id: "doc_1", active: true });
+    prismaMock.bed.findUnique.mockResolvedValueOnce({
+      id: "bed_busy",
+      bedNumber: "GW-101",
+      status: "AVAILABLE",
+    });
+    txMock.$queryRaw.mockRejectedValueOnce(
+      Object.assign(new Error("could not obtain lock on row in relation \"Bed\""), {
+        code: "55P03",
+      })
+    );
+
+    await expect(
+      createAdmission(
+        {
+          patientId: "pat_1",
+          attendingDoctorId: "doc_1",
+          bedId: "bed_busy",
+          department: "General Medicine",
+          reason: "NOWAIT contention test",
+        },
+        "rec_1"
+      )
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: "BED_NOT_AVAILABLE",
+    });
+  });
+
+  it("rejects discount exceeding subtotal (422) before writing intermediate invalid state to Bill", async () => {
+    txMock.bill.findUnique.mockResolvedValue({
+      id: "bill_adj",
+      discountPaise: 0,
+      taxRateBps: 500,
+      admission: { status: "ADMITTED" },
+      items: [{ totalPaise: 50000 }],
+      payments: [],
+    });
+
+    await expect(
+      updateBillAdjustments("bill_adj", { discountPaise: 100000 }, "rec_1")
+    ).rejects.toMatchObject({
+      statusCode: 422,
+      code: "DISCOUNT_EXCEEDS_SUBTOTAL",
+    });
+
+    expect(txMock.bill.update).not.toHaveBeenCalled();
+  });
+
+  it("canonicalizes +91 and leading-zero Indian mobile numbers for duplicate detection", () => {
+    expect(normalizeCanonicalPhone("+91-95123-45678")).toBe("9512345678");
+    expect(normalizeCanonicalPhone("09512345678")).toBe("9512345678");
+    expect(normalizeCanonicalPhone("9512345678")).toBe("9512345678");
   });
 });

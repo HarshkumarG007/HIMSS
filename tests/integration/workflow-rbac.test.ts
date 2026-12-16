@@ -284,15 +284,13 @@ describe("API RBAC and business rule enforcement", () => {
       active: true,
     };
 
-    txMock.patient.findUnique.mockResolvedValueOnce({ id: "p1" });
-    txMock.doctor.findUnique.mockResolvedValueOnce({ id: "doc_1", active: true });
-    txMock.admission.findFirst.mockResolvedValueOnce(null);
+    prismaMock.patient.findUnique.mockResolvedValueOnce({ id: "p1" });
+    prismaMock.doctor.findUnique.mockResolvedValueOnce({ id: "doc_1", active: true });
     txMock.bed.findUnique.mockResolvedValueOnce({
       id: "bed_1",
       status: "OCCUPIED",
       bedNumber: "GW-103",
     });
-    txMock.bed.updateMany.mockResolvedValueOnce({ count: 0 });
 
     const res = await createAdmission(
       jsonReq("/api/admissions", "POST", {
@@ -307,6 +305,28 @@ describe("API RBAC and business rule enforcement", () => {
     expect(res.status).toBe(409);
     const json = await res.json();
     expect(json.error.code).toBe("BED_NOT_AVAILABLE");
+
+    // Also test inside-transaction CAS failure if status changes mid-race
+    prismaMock.patient.findUnique.mockResolvedValueOnce({ id: "p1" });
+    prismaMock.doctor.findUnique.mockResolvedValueOnce({ id: "doc_1", active: true });
+    txMock.bed.findUnique.mockResolvedValueOnce({
+      id: "bed_1",
+      status: "AVAILABLE",
+      bedNumber: "GW-103",
+    });
+    txMock.admission.findFirst.mockResolvedValueOnce(null);
+    txMock.bed.updateMany.mockResolvedValueOnce({ count: 0 });
+
+    const raceRes = await createAdmission(
+      jsonReq("/api/admissions", "POST", {
+        patientId: "p1",
+        attendingDoctorId: "doc_1",
+        bedId: "bed_1",
+        department: "General Medicine",
+        reason: "Race observation",
+      })
+    );
+    expect(raceRes.status).toBe(409);
   });
 
   it("blocks discharge with unpaid balance (409) and forbids Reception from Admin override (403)", async () => {

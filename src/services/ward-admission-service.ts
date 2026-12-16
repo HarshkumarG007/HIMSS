@@ -1,6 +1,6 @@
 import { Prisma, type AdmissionStatus, type BedStatus, type BedType, type WardType } from "@prisma/client";
 import { prisma, withTransaction } from "@/lib/prisma";
-import { lockBedForUpdate } from "@/lib/db-locks";
+import { lockBedForUpdate, lockBedNowait } from "@/lib/db-locks";
 import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
 import { getDefaultTaxRateBps } from "@/lib/rates";
 import type { AuthenticatedUser } from "@/lib/rbac";
@@ -272,11 +272,15 @@ export async function createAdmission(
     );
   }
 
-  const [patient, doctor] = await Promise.all([
+  const [patient, doctor, precheckBed] = await Promise.all([
     prisma.patient.findUnique({ where: { id: input.patientId }, select: { id: true } }),
     prisma.doctor.findUnique({
       where: { id: input.attendingDoctorId },
       select: { id: true, active: true },
+    }),
+    prisma.bed.findUnique({
+      where: { id: input.bedId },
+      select: { id: true, status: true, bedNumber: true },
     }),
   ]);
 
@@ -289,43 +293,50 @@ export async function createAdmission(
   if (!doctor.active) {
     throw unprocessable("Attending doctor profile is inactive");
   }
+  if (!precheckBed) {
+    throw notFound("Selected bed not found");
+  }
+  if (precheckBed.status !== "AVAILABLE") {
+    throw conflict(
+      `Bed ${precheckBed.bedNumber} is currently ${precheckBed.status} and cannot be allocated`,
+      "BED_NOT_AVAILABLE"
+    );
+  }
 
-  return withTransaction(async (tx) => {
-    await lockBedForUpdate(tx, input.bedId);
+  try {
+    return await withTransaction(async (tx) => {
+      const acquired = await lockBedNowait(tx, input.bedId);
+      if (!acquired) {
+        throw conflict(
+          `Bed ${precheckBed.bedNumber} is currently being allocated by another request; please retry`,
+          "BED_NOT_AVAILABLE"
+        );
+      }
 
-    const [existingActiveAdmission, bed] = await Promise.all([
-      tx.admission.findFirst({
+      const existingActiveAdmission = await tx.admission.findFirst({
         where: { patientId: input.patientId, status: "ADMITTED" },
         select: { id: true },
-      }),
-      tx.bed.findUnique({
-        where: { id: input.bedId },
-        select: { id: true, status: true, bedNumber: true },
-      }),
-    ]);
+      });
 
-    if (existingActiveAdmission) {
-      throw conflict(
-        "This patient already has an active IPD admission",
-        "PATIENT_ALREADY_ADMITTED"
-      );
-    }
-    if (!bed) {
-      throw notFound("Selected bed not found");
-    }
+      if (existingActiveAdmission) {
+        throw conflict(
+          "This patient already has an active IPD admission",
+          "PATIENT_ALREADY_ADMITTED"
+        );
+      }
 
-    // Atomic compare-and-set to guarantee mutual exclusion even under concurrent requests
-    const locked = await tx.bed.updateMany({
-      where: { id: input.bedId, status: "AVAILABLE" },
-      data: { status: "OCCUPIED" },
-    });
+      // Atomic compare-and-set to guarantee mutual exclusion even under concurrent requests
+      const locked = await tx.bed.updateMany({
+        where: { id: input.bedId, status: "AVAILABLE" },
+        data: { status: "OCCUPIED" },
+      });
 
-    if (locked.count === 0) {
-      throw conflict(
-        `Bed ${bed.bedNumber} is currently ${bed.status} and cannot be allocated`,
-        "BED_NOT_AVAILABLE"
-      );
-    }
+      if (locked.count === 0) {
+        throw conflict(
+          `Bed ${precheckBed.bedNumber} is no longer AVAILABLE and cannot be allocated`,
+          "BED_NOT_AVAILABLE"
+        );
+      }
 
     let admission;
     try {
@@ -359,7 +370,7 @@ export async function createAdmission(
           );
         }
         throw conflict(
-          `Bed ${bed.bedNumber} is currently allocated and cannot be assigned`,
+          `Bed ${precheckBed.bedNumber} is currently allocated and cannot be assigned`,
           "BED_NOT_AVAILABLE"
         );
       }
@@ -385,5 +396,17 @@ export async function createAdmission(
         paymentStatus: bill.paymentStatus,
       },
     };
-  });
+    });
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2028"
+    ) {
+      throw conflict(
+        `Bed ${precheckBed.bedNumber} is experiencing concurrent allocation contention; please retry`,
+        "BED_NOT_AVAILABLE"
+      );
+    }
+    throw error;
+  }
 }

@@ -13,7 +13,8 @@ import type {
 
 async function recalculateBillInTx(
   tx: Prisma.TransactionClient,
-  billId: string
+  billId: string,
+  overrides?: { discountPaise?: number; taxRateBps?: number }
 ) {
   const bill = await tx.bill.findUnique({
     where: { id: billId },
@@ -29,8 +30,8 @@ async function recalculateBillInTx(
 
   const computed = calculateBillTotals({
     itemTotalsPaise: bill.items.map((i) => i.totalPaise),
-    discountPaise: bill.discountPaise,
-    taxRateBps: bill.taxRateBps,
+    discountPaise: overrides?.discountPaise ?? bill.discountPaise,
+    taxRateBps: overrides?.taxRateBps ?? bill.taxRateBps,
     paymentAmountsPaise: bill.payments.map((p) => p.amountPaise),
   });
 
@@ -408,16 +409,13 @@ export async function updateBillAdjustments(
   return withTransaction(async (tx) => {
     const previous = await assertBillMutable(tx, billId);
 
-    await tx.bill.update({
-      where: { id: billId },
-      data: {
-        ...(patch.discountPaise !== undefined
-          ? { discountPaise: patch.discountPaise }
-          : {}),
-        ...(patch.taxRateBps !== undefined
-          ? { taxRateBps: patch.taxRateBps }
-          : {}),
-      },
+    const updatedBill = await recalculateBillInTx(tx, billId, {
+      ...(patch.discountPaise !== undefined
+        ? { discountPaise: patch.discountPaise }
+        : {}),
+      ...(patch.taxRateBps !== undefined
+        ? { taxRateBps: patch.taxRateBps }
+        : {}),
     });
 
     if (actorUserId) {
@@ -429,15 +427,15 @@ export async function updateBillAdjustments(
           entityId: billId,
           details: {
             previousDiscountPaise: previous.discountPaise,
-            newDiscountPaise: patch.discountPaise ?? previous.discountPaise,
+            newDiscountPaise: updatedBill.discountPaise,
             previousTaxRateBps: previous.taxRateBps,
-            newTaxRateBps: patch.taxRateBps ?? previous.taxRateBps,
+            newTaxRateBps: updatedBill.taxRateBps,
           },
         },
       });
     }
 
-    return recalculateBillInTx(tx, billId);
+    return updatedBill;
   });
 }
 
