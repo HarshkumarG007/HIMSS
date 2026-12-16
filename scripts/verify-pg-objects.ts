@@ -30,6 +30,10 @@ const REQUIRED_GATE3_INDEXES = [
   "AuditLog_createdAt_idx",
 ] as const;
 
+const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [
+  "Payment_billId_idempotencyKey_key",
+] as const;
+
 const REQUIRED_CHECK_CONSTRAINTS = [
   "BillItem_quantity_positive",
   "BillItem_unit_price_nonneg",
@@ -42,6 +46,8 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "Bill_amount_paid_bounds",
   "Bill_balance_formula",
   "Payment_amount_positive",
+  "Payment_idempotency_key_len",
+  "Payment_request_hash_present",
   "Discharge_override_reason_required",
 ] as const;
 
@@ -79,6 +85,7 @@ async function main() {
     ...REQUIRED_PARTIAL_INDEXES,
     ...REQUIRED_E1_INDEXES,
     ...REQUIRED_GATE3_INDEXES,
+    ...REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES,
   ]) {
     if (!indexSet.has(idx)) {
       throw new Error(`MISSING POSTGRES INDEX: ${idx}`);
@@ -107,7 +114,7 @@ async function main() {
   }
 
   console.log(
-    `PG_OBJECTS OK: ${REQUIRED_PARTIAL_INDEXES.length} partial unique indexes, ${REQUIRED_E1_INDEXES.length} security/identity indexes, ${REQUIRED_GATE3_INDEXES.length} Gate 3 performance indexes, ${REQUIRED_CHECK_CONSTRAINTS.length} CHECK constraints, AuditLog immutability trigger, and nullable ON DELETE SET NULL FKs verified.`
+    `PG_OBJECTS OK: ${REQUIRED_PARTIAL_INDEXES.length} partial unique indexes, ${REQUIRED_E1_INDEXES.length} security/identity indexes, ${REQUIRED_GATE3_INDEXES.length} Gate 3 performance indexes, ${REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES.length} payment idempotency unique index, ${REQUIRED_CHECK_CONSTRAINTS.length} CHECK constraints, AuditLog immutability trigger, and nullable ON DELETE SET NULL FKs verified.`
   );
 }
 

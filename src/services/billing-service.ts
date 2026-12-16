@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { prisma, withTransaction } from "@/lib/prisma";
 import { lockBillForUpdate } from "@/lib/db-locks";
 import { calculateBillTotals, computeLineTotalPaise } from "@/lib/money";
@@ -6,12 +7,101 @@ import { formatBillNumber } from "@/lib/uhid";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 import { normalizePagination } from "@/validators/common";
+import { idempotencyKeySchema } from "@/validators/billing";
 import {
   Prisma,
   type BillItemCategory,
   type PaymentMode,
   type PaymentStatus,
 } from "@prisma/client";
+
+const FULL_BILL_INCLUDE = {
+  patient: { select: { id: true, uhid: true, fullName: true, phone: true } },
+  admission: {
+    select: {
+      id: true,
+      status: true,
+      admissionAt: true,
+      department: true,
+      bed: { select: { bedNumber: true, ward: { select: { name: true } } } },
+    },
+  },
+  items: { orderBy: { createdAt: "asc" } },
+  payments: {
+    orderBy: { paidAt: "desc" },
+    include: { recordedBy: { select: { id: true, name: true, role: true } } },
+  },
+} satisfies Prisma.BillInclude;
+
+export function computePaymentRequestHash(input: {
+  billId: string;
+  amountPaise: number;
+  mode: PaymentMode;
+  reference?: string | null;
+}): string {
+  const canonical = JSON.stringify([
+    input.billId,
+    input.amountPaise,
+    input.mode,
+    (input.reference ?? "").trim(),
+  ]);
+  return createHash("sha256").update(canonical).digest("hex");
+}
+
+async function fetchFullBill(
+  client: Prisma.TransactionClient | typeof prisma,
+  billId: string
+) {
+  const bill = await client.bill.findUnique({
+    where: { id: billId },
+    include: FULL_BILL_INCLUDE,
+  });
+  if (!bill) {
+    throw notFound("Bill not found");
+  }
+  return bill;
+}
+
+async function findIdempotentPayment(
+  client: Prisma.TransactionClient | typeof prisma,
+  billId: string,
+  idempotencyKey: string | null
+) {
+  if (
+    !idempotencyKey ||
+    typeof (client.payment as { findUnique?: unknown }).findUnique !== "function"
+  ) {
+    return null;
+  }
+  return client.payment.findUnique({
+    where: {
+      billId_idempotencyKey: {
+        billId,
+        idempotencyKey,
+      },
+    },
+    select: { id: true, requestHash: true },
+  });
+}
+
+function assertMatchingRequestHash(
+  existingRequestHash: string | null,
+  expectedRequestHash: string | null
+) {
+  if (existingRequestHash !== expectedRequestHash) {
+    throw conflict(
+      "This Idempotency-Key was already used for a different payment request on this bill",
+      "IDEMPOTENCY_CONFLICT"
+    );
+  }
+}
+
+function isTxTimeoutError(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2028"
+  );
+}
 
 async function recalculateBillInTx(
   tx: Prisma.TransactionClient,
@@ -49,23 +139,7 @@ async function recalculateBillInTx(
       balancePaise: computed.balancePaise,
       paymentStatus: computed.paymentStatus,
     },
-    include: {
-      patient: { select: { id: true, uhid: true, fullName: true, phone: true } },
-      admission: {
-        select: {
-          id: true,
-          status: true,
-          admissionAt: true,
-          department: true,
-          bed: { select: { bedNumber: true, ward: { select: { name: true } } } },
-        },
-      },
-      items: { orderBy: { createdAt: "asc" } },
-      payments: {
-        orderBy: { paidAt: "desc" },
-        include: { recordedBy: { select: { id: true, name: true, role: true } } },
-      },
-    },
+    include: FULL_BILL_INCLUDE,
   });
 }
 
@@ -491,18 +565,32 @@ export async function updateBillAdjustments(
   });
 }
 
-export async function recordPayment(
+export async function recordPaymentWithStatus(
   billId: string,
   input: {
     amountPaise: number;
     mode: PaymentMode;
     reference?: string | null;
+    idempotencyKey?: string | null;
     paidAt?: string;
   },
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "payments:record");
   const actorUserId = verifiedActor.id;
+  const cleanIdempotencyKey =
+    input.idempotencyKey !== undefined && input.idempotencyKey !== null
+      ? idempotencyKeySchema.parse(input.idempotencyKey)
+      : null;
+  const requestHash = cleanIdempotencyKey
+    ? computePaymentRequestHash({
+        billId,
+        amountPaise: input.amountPaise,
+        mode: input.mode,
+        reference: input.reference ?? null,
+      })
+    : null;
+
   const paidAt = input.paidAt ? new Date(input.paidAt) : new Date();
   if (Number.isNaN(paidAt.getTime())) {
     throw unprocessable("Invalid payment timestamp");
@@ -514,54 +602,176 @@ export async function recordPayment(
     );
   }
 
-  return withTransaction(async (tx) => {
-    await lockBillForUpdate(tx, billId);
+  // Fast-path lock-free read for already-committed idempotent retries
+  const preExisting = await findIdempotentPayment(
+    prisma,
+    billId,
+    cleanIdempotencyKey
+  );
+  if (preExisting) {
+    assertMatchingRequestHash(preExisting.requestHash, requestHash);
+    return {
+      bill: await fetchFullBill(prisma, billId),
+      replayed: true,
+    };
+  }
 
-    const bill = await tx.bill.findUnique({
-      where: { id: billId },
-      select: { id: true, balancePaise: true, grandTotalPaise: true },
-    });
+  try {
+    const txOutcome = await withTransaction(async (tx) => {
+      await lockBillForUpdate(tx, billId);
 
-    if (!bill) {
-      throw notFound("Bill not found");
-    }
-
-    if (bill.grandTotalPaise <= 0 || bill.balancePaise <= 0) {
-      throw conflict("This bill has no outstanding balance remaining");
-    }
-
-    if (input.amountPaise > bill.balancePaise) {
-      throw unprocessable(
-        "Payment amount cannot exceed the remaining outstanding balance",
-        "OVERPAYMENT_NOT_ALLOWED"
-      );
-    }
-
-    await tx.payment.create({
-      data: {
+      // Fast-path replay check inside lock before reading Bill items/payments relations
+      const existingIdempotent = await findIdempotentPayment(
+        tx,
         billId,
-        amountPaise: input.amountPaise,
-        mode: input.mode,
-        reference: input.reference ?? null,
-        paidAt,
-        recordedById: actorUserId,
-      },
-    });
+        cleanIdempotencyKey
+      );
+      if (existingIdempotent) {
+        assertMatchingRequestHash(existingIdempotent.requestHash, requestHash);
+        return { replayed: true as const };
+      }
 
-    await tx.auditLog.create({
-      data: {
-        actorUserId,
-        action: "PAYMENT_RECORDED",
-        entityType: "Bill",
-        entityId: billId,
-        details: {
-          amountPaise: input.amountPaise,
-          mode: input.mode,
-          reference: input.reference ?? null,
+      const bill = await tx.bill.findUnique({
+        where: { id: billId },
+        select: {
+          id: true,
+          balancePaise: true,
+          grandTotalPaise: true,
+          discountPaise: true,
+          taxRateBps: true,
+          items: { select: { totalPaise: true } },
+          payments: { select: { amountPaise: true } },
         },
-      },
+      });
+
+      if (!bill) {
+        throw notFound("Bill not found");
+      }
+
+      if (bill.grandTotalPaise <= 0 || bill.balancePaise <= 0) {
+        throw conflict("This bill has no outstanding balance remaining");
+      }
+
+      if (input.amountPaise > bill.balancePaise) {
+        throw unprocessable(
+          "Payment amount cannot exceed the remaining outstanding balance",
+          "OVERPAYMENT_NOT_ALLOWED"
+        );
+      }
+
+      const cleanReference = input.reference?.trim() || null;
+
+      try {
+        await tx.payment.create({
+          data: {
+            billId,
+            amountPaise: input.amountPaise,
+            mode: input.mode,
+            reference: cleanReference,
+            ...(cleanIdempotencyKey
+              ? { idempotencyKey: cleanIdempotencyKey, requestHash }
+              : {}),
+            paidAt,
+            recordedById: actorUserId,
+          },
+        });
+      } catch (error) {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === "P2002" &&
+          cleanIdempotencyKey
+        ) {
+          const racedExisting = await findIdempotentPayment(
+            tx,
+            billId,
+            cleanIdempotencyKey
+          );
+          if (racedExisting) {
+            assertMatchingRequestHash(racedExisting.requestHash, requestHash);
+            return { replayed: true as const };
+          }
+        }
+        throw error;
+      }
+
+      const computed = calculateBillTotals({
+        itemTotalsPaise: bill.items.map((i) => i.totalPaise),
+        discountPaise: bill.discountPaise,
+        taxRateBps: bill.taxRateBps,
+        paymentAmountsPaise: [
+          ...bill.payments.map((p) => p.amountPaise),
+          input.amountPaise,
+        ],
+      });
+
+      await Promise.all([
+        tx.auditLog.create({
+          data: {
+            actorUserId,
+            action: "PAYMENT_RECORDED",
+            entityType: "Bill",
+            entityId: billId,
+            details: {
+              amountPaise: input.amountPaise,
+              mode: input.mode,
+              reference: cleanReference,
+              ...(cleanIdempotencyKey ? { idempotencyKey: cleanIdempotencyKey } : {}),
+            },
+          },
+        }),
+        tx.bill.update({
+          where: { id: billId },
+          data: {
+            subtotalPaise: computed.subtotalPaise,
+            discountPaise: computed.discountPaise,
+            taxRateBps: computed.taxRateBps,
+            taxPaise: computed.taxPaise,
+            grandTotalPaise: computed.grandTotalPaise,
+            amountPaidPaise: computed.amountPaidPaise,
+            balancePaise: computed.balancePaise,
+            paymentStatus: computed.paymentStatus,
+          },
+          select: { id: true },
+        }),
+      ]);
+
+      return { replayed: false as const };
     });
 
-    return recalculateBillInTx(tx, billId);
-  });
+    return {
+      bill: await fetchFullBill(prisma, billId),
+      replayed: txOutcome.replayed,
+    };
+  } catch (error) {
+    if (cleanIdempotencyKey && isTxTimeoutError(error)) {
+      const committedDuringWait = await findIdempotentPayment(
+        prisma,
+        billId,
+        cleanIdempotencyKey
+      );
+      if (committedDuringWait) {
+        assertMatchingRequestHash(committedDuringWait.requestHash, requestHash);
+        return {
+          bill: await fetchFullBill(prisma, billId),
+          replayed: true,
+        };
+      }
+    }
+    throw error;
+  }
+}
+
+export async function recordPayment(
+  billId: string,
+  input: {
+    amountPaise: number;
+    mode: PaymentMode;
+    reference?: string | null;
+    idempotencyKey?: string | null;
+    paidAt?: string;
+  },
+  actor: AuthenticatedUser
+) {
+  const { bill } = await recordPaymentWithStatus(billId, input, actor);
+  return bill;
 }

@@ -321,18 +321,21 @@ model BillItem {
 }
 
 model Payment {
-  id           String      @id @default(cuid())
-  billId       String
-  amountPaise  Int
-  mode         PaymentMode
-  reference    String?
-  paidAt       DateTime    @default(now())
-  recordedById String
-  createdAt    DateTime    @default(now())
+  id             String      @id @default(cuid())
+  billId         String
+  amountPaise    Int
+  mode           PaymentMode
+  reference      String?
+  idempotencyKey String?     @db.VarChar(128)
+  requestHash    String?     @db.VarChar(64)
+  paidAt         DateTime    @default(now())
+  recordedById   String
+  createdAt      DateTime    @default(now())
 
   bill       Bill @relation(fields: [billId], references: [id], onDelete: Restrict)
   recordedBy User @relation("PaymentRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
 
+  @@unique([billId, idempotencyKey])
   @@index([billId])
 }
 

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Plus,
@@ -81,6 +81,7 @@ export default function BillDetailPage() {
   const [payMode, setPayMode] = useState("UPI");
   const [payRef, setPayRef] = useState("");
   const [recordingPay, setRecordingPay] = useState(false);
+  const payAttemptKeyRef = useRef<{ fingerprint: string; key: string } | null>(null);
 
   const [refreshTick, setRefreshTick] = useState(0);
 
@@ -178,17 +179,38 @@ export default function BillDetailPage() {
     setRecordingPay(true);
     setError(null);
     setSuccess(null);
+    const amountTrimmed = payAmountInr.trim() || "0";
+    const refTrimmed = payRef.trim();
+    const fingerprint = JSON.stringify([id, amountTrimmed, payMode, refTrimmed]);
+    if (payAttemptKeyRef.current?.fingerprint !== fingerprint) {
+      const nextKey =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? `pay_${crypto.randomUUID()}`
+          : `pay_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+      payAttemptKeyRef.current = { fingerprint, key: nextKey };
+    }
+    const idempotencyKey = payAttemptKeyRef.current.key;
+
     try {
-      await apiFetch(`/api/bills/${id}/payments`, {
-        method: "POST",
-        body: JSON.stringify({
-          amountPaise: rupeesToPaise(payAmountInr.trim() || "0"),
-          mode: payMode,
-          reference: payRef || null,
-        }),
-      });
+      const res = await apiFetch<{ bill: BillDetail; idempotentReplay?: boolean }>(
+        `/api/bills/${id}/payments`,
+        {
+          method: "POST",
+          headers: { "Idempotency-Key": idempotencyKey },
+          body: JSON.stringify({
+            amountPaise: rupeesToPaise(amountTrimmed),
+            mode: payMode,
+            reference: refTrimmed || null,
+          }),
+        }
+      );
+      payAttemptKeyRef.current = null;
       setPayRef("");
-      setSuccess("Payment recorded and balance updated.");
+      setSuccess(
+        res.idempotentReplay
+          ? "Payment retry confirmed cleanly (no duplicate charge)."
+          : "Payment recorded and balance updated."
+      );
       reloadBill();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Payment failed");
@@ -327,9 +349,9 @@ export default function BillDetailPage() {
           {!isLocked && (
             <form
               onSubmit={handleAddItem}
-              className="grid min-w-0 gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-6"
+              className="grid min-w-0 gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-12"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-12">
                 <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
                   <Plus className="h-4 w-4 text-teal-700" />
                   <span>Add Charge Line</span>
@@ -387,7 +409,7 @@ export default function BillDetailPage() {
                 aria-label="Charge category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs sm:col-span-2"
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs sm:col-span-3"
               >
                 <option value="ROOM_BED">ROOM / BED</option>
                 <option value="CONSULTATION">CONSULTATION</option>
@@ -403,7 +425,7 @@ export default function BillDetailPage() {
                 placeholder="Charge description"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-xs sm:col-span-2"
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs sm:col-span-4"
               />
 
               <input
@@ -414,10 +436,10 @@ export default function BillDetailPage() {
                 placeholder="Qty"
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
-                className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs sm:col-span-2"
               />
 
-              <div className="flex gap-1.5">
+              <div className="flex gap-1.5 sm:col-span-3">
                 <input
                   aria-label="Unit price in INR"
                   type="number"
@@ -427,7 +449,7 @@ export default function BillDetailPage() {
                   placeholder="₹ Unit"
                   value={unitPriceInr}
                   onChange={(e) => setUnitPriceInr(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                  className="min-w-0 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
                 />
                 <button
                   type="submit"

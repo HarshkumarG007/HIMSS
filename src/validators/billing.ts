@@ -91,6 +91,16 @@ export const updateBillAdjustmentsSchema = z
   })
   .strict();
 
+export const idempotencyKeySchema = z
+  .string()
+  .trim()
+  .min(8, "Idempotency-Key must be at least 8 characters")
+  .max(128, "Idempotency-Key cannot exceed 128 characters")
+  .regex(
+    /^[A-Za-z0-9._:-]+$/,
+    "Idempotency-Key may only contain letters, digits, '.', '_', ':', or '-'"
+  );
+
 export const recordPaymentSchema = z
   .object({
     amountPaise: z.coerce
@@ -100,6 +110,7 @@ export const recordPaymentSchema = z
       .max(2_147_483_647, "Payment amount exceeds supported maximum"),
     mode: z.enum(paymentModes),
     reference: z.string().trim().max(120).optional().nullable(),
+    idempotencyKey: idempotencyKeySchema.optional().nullable(),
     paidAt: z
       .string()
       .trim()

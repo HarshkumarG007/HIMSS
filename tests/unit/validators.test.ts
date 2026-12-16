@@ -6,6 +6,7 @@ import { createAdmissionSchema, updateBedStatusSchema } from "@/validators/ward-
 import {
   billItemInputSchema,
   createBillSchema,
+  idempotencyKeySchema,
   recordPaymentSchema,
 } from "@/validators/billing";
 import { createDischargeSchema } from "@/validators/discharge";
@@ -168,5 +169,10 @@ describe("Domain Zod validators", () => {
         mode: "CASH",
       }).success
     ).toBe(false);
+
+    expect(
+      idempotencyKeySchema.safeParse("pay_m1_valid_key_01").success
+    ).toBe(true);
+    expect(idempotencyKeySchema.safeParse("no spaces allowed").success).toBe(false);
   });
 });

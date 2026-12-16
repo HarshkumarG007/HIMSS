@@ -9,10 +9,17 @@ export const API_SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
 } as const;
 
-export function ok<T>(data: T, status = 200, meta?: Record<string, unknown>) {
+export function ok<T>(
+  data: T,
+  status = 200,
+  meta?: Record<string, unknown>,
+  extraHeaders?: Record<string, string>
+) {
   return NextResponse.json(meta ? { data, meta } : { data }, {
     status,
-    headers: API_SECURITY_HEADERS,
+    headers: extraHeaders
+      ? { ...API_SECURITY_HEADERS, ...extraHeaders }
+      : API_SECURITY_HEADERS,
   });
 }
 
