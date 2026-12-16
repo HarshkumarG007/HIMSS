@@ -40,7 +40,7 @@ All Stage D remediations were delivered cleanly across isolated commits (`ca2a42
 |---|---|---|---|
 | `npm run typecheck` | Local (`67ad5fd`) | **PASS** | `tsc --noEmit` (`0` errors) |
 | `npm run lint` | Local (`67ad5fd`) | **PASS** | `eslint` (`0` errors) |
-| `npx vitest run` | Local (`67ad5fd`) | **PASS** | `11` files, `68/68` tests passing (mocked DB) |
+| `npx vitest run` | Local (Stage D final) | **PASS** | `12` files, `71/71` tests passing (including `tests/unit/accessibility.test.ts` DOM/ARIA gate + mocked integration tests) |
 | `npm run build` | Local (`67ad5fd`) | **PASS** | `45` routes built cleanly (`Next.js 16.5.1 Turbopack`) |
 | `npm audit --omit=dev --audit-level=critical` | Local (`zod@4.6.7`) | **PASS** | `0` critical runtime advisories (`4 high` remain in `@prisma/config@6.19.3` transitive CLI deps; tracked in CI) |
 | Isolated `reset-demo.ts` Guard + Atomic Restore (`task-2219`) | `audit-staging` (`br-wild-block-av7xfwnw`) | **PASS** | Aborted without `ALLOW_DEMO_RESET="true"`; atomic restore seeded cleanly (`users=4, doctors=4, wards=3, beds=10, patients=4, appointments=2, admissions=1, bills=1`) |

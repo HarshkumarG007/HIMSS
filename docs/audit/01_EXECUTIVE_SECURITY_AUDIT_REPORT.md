@@ -11,7 +11,7 @@
 
 HIMSS Portal implements a clean modular-monolith design (`Next.js` App Router, `TypeScript`, `Prisma 6`, `PostgreSQL`) with solid baseline engineering controls: integer-paise monetary storage, integer half-up tax math, `bcryptjs` hashing, `HttpOnly`/`SameSite=Lax` JWT session cookies verified against live DB `active`, `role`, and `sessionVersion` flags, three partial unique database indexes, twelve additive SQL `CHECK` constraints, `Cache-Control: no-store` API responses, and production-locked `reset-demo.ts` safeguards.
 
-Empirical **Black-Box, White-Box, Grey-Box, and real-PostgreSQL Concurrency/Constraint Testing** across Stages A–C identified **seven `HIGH`-severity**, **four `MEDIUM`-severity**, and **one `LOW`-severity** findings (`R-01`–`R-12`). All findings were remediated incrementally in **Stage D (`ca2a423`, `fa63d00`, `67ad5fd`)**, covered by automated regression tests (`11` Vitest files, `68/68` passing), and verified end-to-end against isolated Neon `audit-staging` (`13/13` security/concurrency/invariant checks passing, `0` failures).
+Empirical **Black-Box, White-Box, Grey-Box, and real-PostgreSQL Concurrency/Constraint Testing** across Stages A–C identified **seven `HIGH`-severity**, **four `MEDIUM`-severity**, and **one `LOW`-severity** findings (`R-01`–`R-12`). All findings were remediated incrementally in **Stage D (`ca2a423`, `fa63d00`, `67ad5fd`)**, covered by automated regression tests (`12` Vitest files, `71/71` passing including `accessibility.test.ts`), and verified end-to-end against isolated Neon `audit-staging` (`13/13` security/concurrency/invariant checks passing, `0` failures).
 
 **Current Approval Verdict (Post-Stage D):**
 - **Internal QA / Synthetic Evaluation MVP:** **APPROVED** *(strictly synthetic data only)*.

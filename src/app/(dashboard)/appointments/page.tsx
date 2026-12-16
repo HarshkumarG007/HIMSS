@@ -437,9 +437,7 @@ function AppointmentsContent() {
       {/* Appointments Table */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         {loading ? (
-          <p className="p-8 text-center text-sm text-slate-500">
-            Loading appointments...
-          </p>
+          <SkeletonTable rows={5} label="Loading appointments..." />
         ) : appointments.length === 0 ? (
           <p className="p-8 text-center text-sm text-slate-500">
             No appointments found for this filter.

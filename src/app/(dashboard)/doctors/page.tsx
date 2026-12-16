@@ -6,6 +6,7 @@ import { apiFetch } from "@/lib/client-api";
 import { formatInr } from "@/lib/format";
 import { rupeesToPaise } from "@/lib/money";
 import { StatusBadge } from "@/components/StatusBadge";
+import { SkeletonTable } from "@/components/LoadingSkeleton";
 
 interface DoctorRecord {
   id: string;
@@ -286,7 +287,7 @@ export default function DoctorsPage() {
           </div>
 
           {loading ? (
-            <p className="p-6 text-sm text-slate-500">Loading doctors...</p>
+            <SkeletonTable rows={4} label="Loading doctors..." />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">

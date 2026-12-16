@@ -6,6 +6,7 @@ import { apiFetch } from "@/lib/client-api";
 import { formatInr } from "@/lib/format";
 import { rupeesToPaise } from "@/lib/money";
 import { StatusBadge } from "@/components/StatusBadge";
+import { SkeletonTable } from "@/components/LoadingSkeleton";
 
 interface BedItem {
   id: string;
@@ -299,7 +300,7 @@ export default function WardsPage() {
       )}
 
       {loading ? (
-        <p className="text-sm text-slate-500">Loading wards and beds...</p>
+        <SkeletonTable rows={5} label="Loading wards and beds..." />
       ) : (
         <div className="space-y-6">
           {wards.map((ward) => (

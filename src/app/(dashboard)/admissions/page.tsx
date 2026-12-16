@@ -320,10 +320,17 @@ function AdmissionsContent() {
             />
           </div>
 
-          <div className="sm:col-span-2 lg:col-span-5">
-            <label className="mb-1.5 block text-xs font-medium text-slate-700">
+          <div
+            role="group"
+            aria-labelledby="admit-bed-picker-label"
+            className="sm:col-span-2 lg:col-span-5"
+          >
+            <span
+              id="admit-bed-picker-label"
+              className="mb-1.5 block text-xs font-medium text-slate-700"
+            >
               Bed Selection (Visual Bed Board — Occupied &amp; Unavailable Beds Blocked) *
-            </label>
+            </span>
             <BedPickerBoard
               wards={wards}
               selectedBedId={bedId}

@@ -5,6 +5,7 @@ import { UserCog, Plus, AlertCircle, CheckCircle2 } from "lucide-react";
 import { apiFetch } from "@/lib/client-api";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ConfirmModal } from "@/components/ConfirmModal";
+import { SkeletonTable } from "@/components/LoadingSkeleton";
 import { formatDateTime } from "@/lib/format";
 
 interface UserRecord {
@@ -237,7 +238,7 @@ export default function UsersPage() {
           </div>
 
           {loading ? (
-            <p className="p-6 text-sm text-slate-500">Loading users...</p>
+            <SkeletonTable rows={4} label="Loading users..." />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
