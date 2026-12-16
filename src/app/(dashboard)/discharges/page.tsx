@@ -469,11 +469,11 @@ function DischargesContent() {
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Patient</th>
-                  <th className="px-4 py-3 font-medium">Released Bed</th>
-                  <th className="px-4 py-3 font-medium">Diagnosis &amp; Summary</th>
-                  <th className="px-4 py-3 font-medium">Discharged</th>
-                  <th className="px-4 py-3 font-medium">Billing</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Patient</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Released Bed</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Diagnosis &amp; Summary</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Discharged</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Billing</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">

@@ -385,9 +385,9 @@ function AppointmentsContent() {
                       onClick={() => setScheduledAt(`${slotDate}T${hhmm}`)}
                       className={`rounded-md px-2.5 py-1 font-mono text-xs font-medium transition ${
                         taken
-                          ? "cursor-not-allowed bg-red-100 text-red-700 line-through"
+                          ? "cursor-not-allowed bg-red-100 text-red-800 line-through"
                           : slotPast
-                            ? "cursor-not-allowed bg-slate-200 text-slate-400"
+                            ? "cursor-not-allowed bg-slate-200 text-slate-600 line-through"
                             : selected
                               ? "bg-teal-700 text-white"
                               : "border border-slate-300 bg-white text-slate-700 hover:bg-teal-50"
@@ -447,12 +447,12 @@ function AppointmentsContent() {
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Patient</th>
-                  <th className="px-4 py-3 font-medium">Doctor / Dept</th>
-                  <th className="px-4 py-3 font-medium">Date &amp; Time</th>
-                  <th className="px-4 py-3 font-medium">Reason</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                  <th className="px-4 py-3 font-medium">Actions</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Patient</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Doctor / Dept</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Date &amp; Time</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Reason</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Status</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">

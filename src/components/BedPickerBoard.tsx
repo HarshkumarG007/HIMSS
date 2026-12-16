@@ -95,7 +95,7 @@ export function BedPickerBoard({
                     onClick={() => isAvailable && onSelectBed(bed.id)}
                     className={`flex flex-col items-start rounded-lg border p-2.5 text-left transition ${
                       !isAvailable
-                        ? "cursor-not-allowed border-slate-200 bg-slate-100/90 text-slate-500 opacity-85"
+                        ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-700"
                         : isSelected
                           ? "border-teal-700 bg-teal-50 text-teal-950 ring-2 ring-teal-700"
                           : "border-slate-300 bg-white text-slate-800 hover:border-teal-500 hover:bg-teal-50/40"
@@ -111,12 +111,12 @@ export function BedPickerBoard({
                             ? "text-teal-700"
                             : isAvailable
                               ? "text-emerald-700"
-                              : "text-slate-400"
+                              : "text-slate-600"
                         }`}
                         aria-hidden="true"
                       />
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-500">
+                    <p className="mt-1 text-[11px] text-slate-600">
                       Room {bed.roomNumber} • {bed.type.replace(/_/g, " ")}
                     </p>
                     <p

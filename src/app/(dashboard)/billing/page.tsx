@@ -272,6 +272,11 @@ function BillingListContent() {
       </div>
 
       {/* Bills Table */}
+      <div role="status" aria-live="polite" className="sr-only">
+        {loading
+          ? "Loading bills..."
+          : `Showing ${bills.length} bill${bills.length === 1 ? "" : "s"}.`}
+      </div>
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         {loading ? (
           <SkeletonTable rows={5} label="Loading bills..." />
@@ -284,13 +289,13 @@ function BillingListContent() {
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Bill #</th>
-                  <th className="px-4 py-3 font-medium">Patient</th>
-                  <th className="px-4 py-3 font-medium">Grand Total</th>
-                  <th className="px-4 py-3 font-medium">Paid</th>
-                  <th className="px-4 py-3 font-medium">Outstanding</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                  <th className="px-4 py-3 font-medium">Actions</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Bill #</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Patient</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Grand Total</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Paid</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Outstanding</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Status</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">

@@ -341,6 +341,11 @@ export default function PatientsPage() {
       </div>
 
       {/* Patient Table */}
+      <div role="status" aria-live="polite" className="sr-only">
+        {loading
+          ? "Loading patients..."
+          : `Showing ${patients.length} patient record${patients.length === 1 ? "" : "s"}.`}
+      </div>
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         {loading ? (
           <SkeletonTable rows={5} label="Loading patient records..." />
@@ -364,12 +369,12 @@ export default function PatientsPage() {
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                 <tr>
-                  <th className="px-4 py-3 font-medium">UHID</th>
-                  <th className="px-4 py-3 font-medium">Patient Name</th>
-                  <th className="px-4 py-3 font-medium">Age / Gender</th>
-                  <th className="px-4 py-3 font-medium">Phone &amp; Emergency</th>
-                  <th className="px-4 py-3 font-medium">Registered</th>
-                  <th className="px-4 py-3 font-medium">Actions</th>
+                  <th scope="col" className="px-4 py-3 font-medium">UHID</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Patient Name</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Age / Gender</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Phone &amp; Emergency</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Registered</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">

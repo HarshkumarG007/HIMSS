@@ -293,11 +293,11 @@ export default function DoctorsPage() {
               <table className="w-full text-left text-sm">
                 <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                   <tr>
-                    <th className="px-4 py-3 font-medium">Doctor</th>
-                    <th className="px-4 py-3 font-medium">Dept / Availability</th>
-                    <th className="px-4 py-3 font-medium">Fee</th>
-                    <th className="px-4 py-3 font-medium">Status</th>
-                    <th className="px-4 py-3 font-medium">Action</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Doctor</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Dept / Availability</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Fee</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Status</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">

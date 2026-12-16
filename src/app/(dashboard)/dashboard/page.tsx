@@ -179,7 +179,7 @@ export default async function DashboardPage() {
       {/* Tables */}
       <div className="grid gap-6 xl:grid-cols-2">
         {/* Recent Appointments */}
-        <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
+        <section className="min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
             <h2 className="text-base font-semibold text-slate-900">
               Recent Appointments
@@ -201,10 +201,10 @@ export default async function DashboardPage() {
               <table className="w-full text-left text-sm">
                 <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                   <tr>
-                    <th className="px-4 py-3 font-medium">Patient</th>
-                    <th className="px-4 py-3 font-medium">Doctor</th>
-                    <th className="px-4 py-3 font-medium">Slot</th>
-                    <th className="px-4 py-3 font-medium">Status</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Patient</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Doctor</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Slot</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -242,7 +242,7 @@ export default async function DashboardPage() {
         </section>
 
         {/* Active Inpatients */}
-        <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
+        <section className="min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
             <h2 className="text-base font-semibold text-slate-900">
               Current IPD Inpatients
@@ -264,11 +264,11 @@ export default async function DashboardPage() {
               <table className="w-full text-left text-sm">
                 <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                   <tr>
-                    <th className="px-4 py-3 font-medium">Patient</th>
-                    <th className="px-4 py-3 font-medium">Bed / Ward</th>
-                    <th className="px-4 py-3 font-medium">Doctor</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Patient</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Bed / Ward</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Doctor</th>
                     {user.role !== "DOCTOR" && (
-                      <th className="px-4 py-3 font-medium">Billing</th>
+                      <th scope="col" className="px-4 py-3 font-medium">Billing</th>
                     )}
                   </tr>
                 </thead>

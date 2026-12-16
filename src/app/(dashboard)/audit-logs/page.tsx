@@ -65,11 +65,11 @@ export default function AuditLogsPage() {
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Timestamp</th>
-                  <th className="px-4 py-3 font-medium">Actor</th>
-                  <th className="px-4 py-3 font-medium">Action</th>
-                  <th className="px-4 py-3 font-medium">Target</th>
-                  <th className="px-4 py-3 font-medium">Details</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Timestamp</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Actor</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Action</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Target</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Details</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">

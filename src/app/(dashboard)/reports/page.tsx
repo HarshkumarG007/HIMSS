@@ -89,6 +89,11 @@ export default function ReportsPage() {
       </div>
 
       {/* Filters */}
+      <div role="status" aria-live="polite" className="sr-only">
+        {loading
+          ? "Loading operations report..."
+          : `Showing ${rows.length} report record${rows.length === 1 ? "" : "s"}.`}
+      </div>
       <div className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-4">
         <div className="relative sm:col-span-2">
           <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-slate-400" />
@@ -149,12 +154,12 @@ export default function ReportsPage() {
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Patient</th>
-                  <th className="px-4 py-3 font-medium">Bed / Ward</th>
-                  <th className="px-4 py-3 font-medium">Admission</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                  <th className="px-4 py-3 font-medium">Bill &amp; Balance</th>
-                  <th className="px-4 py-3 font-medium">Actions</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Patient</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Bed / Ward</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Admission</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Status</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Bill &amp; Balance</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">

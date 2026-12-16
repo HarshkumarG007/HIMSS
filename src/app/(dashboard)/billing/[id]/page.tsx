@@ -218,9 +218,10 @@ export default function BillDetailPage() {
         <div className="flex items-center gap-3">
           <Link
             href="/billing"
+            aria-label="Back to billing"
             className="rounded-lg border border-slate-300 bg-white p-2 text-slate-600 hover:bg-slate-50"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           </Link>
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -322,18 +323,18 @@ export default function BillDetailPage() {
 
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Left: Itemized Charges */}
-        <div className="space-y-6 lg:col-span-2">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
           {!isLocked && (
             <form
               onSubmit={handleAddItem}
-              className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-6"
+              className="grid min-w-0 gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-6"
             >
-              <div className="flex items-center justify-between sm:col-span-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-6">
                 <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
                   <Plus className="h-4 w-4 text-teal-700" />
                   <span>Add Charge Line</span>
                 </h2>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                   <select
                     aria-label="Quick-pick sample rate"
                     defaultValue=""
@@ -347,7 +348,7 @@ export default function BillDetailPage() {
                       setQuantity("1");
                       setUnitPriceInr((picked.unitPricePaise / 100).toFixed(2));
                     }}
-                    className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-700"
+                    className="w-full max-w-full rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-700 sm:w-auto"
                   >
                     <option value="">Quick-pick rate...</option>
                     {SAMPLE_RATE_CATALOG.map((rate) => (
@@ -455,12 +456,12 @@ export default function BillDetailPage() {
                 <table className="w-full text-left text-sm">
                   <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                     <tr>
-                      <th className="px-4 py-2.5 font-medium">Category</th>
-                      <th className="px-4 py-2.5 font-medium">Description</th>
-                      <th className="px-4 py-2.5 font-medium">Qty</th>
-                      <th className="px-4 py-2.5 font-medium">Unit Price</th>
-                      <th className="px-4 py-2.5 font-medium">Total</th>
-                      {!isLocked && <th className="px-4 py-2.5" />}
+                      <th scope="col" className="px-4 py-2.5 font-medium">Category</th>
+                      <th scope="col" className="px-4 py-2.5 font-medium">Description</th>
+                      <th scope="col" className="px-4 py-2.5 font-medium">Qty</th>
+                      <th scope="col" className="px-4 py-2.5 font-medium">Unit Price</th>
+                      <th scope="col" className="px-4 py-2.5 font-medium">Total</th>
+                      {!isLocked && <th scope="col" className="px-4 py-2.5 font-medium">Actions</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -553,7 +554,7 @@ export default function BillDetailPage() {
         </div>
 
         {/* Right: Record Payment & History */}
-        <div className="space-y-6 lg:col-span-1">
+        <div className="min-w-0 space-y-6 lg:col-span-1">
           {bill.balancePaise > 0 && (
             <form
               onSubmit={handleRecordPayment}

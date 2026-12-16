@@ -190,9 +190,10 @@ export default function PatientProfilePage() {
         <div className="flex items-center gap-3">
           <Link
             href="/patients"
+            aria-label="Back to patients"
             className="rounded-lg border border-slate-300 bg-white p-2 text-slate-600 hover:bg-slate-50"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           </Link>
           <div>
             <div className="flex flex-wrap items-center gap-2">
