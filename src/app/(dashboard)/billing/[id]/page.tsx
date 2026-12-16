@@ -17,6 +17,7 @@ import { computeStayDays } from "@/lib/ist";
 import { percentToBps, rupeesToPaise } from "@/lib/money";
 import { SAMPLE_RATE_CATALOG } from "@/lib/rates";
 import { StatusBadge } from "@/components/StatusBadge";
+import { SkeletonTable } from "@/components/LoadingSkeleton";
 
 interface BillDetail {
   id: string;
@@ -197,7 +198,7 @@ export default function BillDetailPage() {
   }
 
   if (loading) {
-    return <p className="p-8 text-sm text-slate-500">Loading bill details...</p>;
+    return <SkeletonTable rows={6} label="Loading bill details..." />;
   }
 
   if (!bill) {

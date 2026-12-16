@@ -13,6 +13,7 @@ import { apiFetch } from "@/lib/client-api";
 import { formatDateTime, formatInr } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ConfirmModal } from "@/components/ConfirmModal";
+import { SkeletonTable } from "@/components/LoadingSkeleton";
 
 interface ActiveAdmissionOption {
   id: string;
@@ -69,6 +70,7 @@ function DischargesContent() {
   const [followUp, setFollowUp] = useState("");
   const [allowOverride, setAllowOverride] = useState(false);
   const [overrideReason, setOverrideReason] = useState("");
+  const [overrideAcknowledged, setOverrideAcknowledged] = useState(false);
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -144,6 +146,7 @@ function DischargesContent() {
       setFollowUp("");
       setAllowOverride(false);
       setOverrideReason("");
+      setOverrideAcknowledged(false);
       setConfirmOpen(false);
       setSuccess(
         `Patient discharged successfully. Bed ${res.bed.bedNumber} is now ${res.bed.status}.`
@@ -196,7 +199,7 @@ function DischargesContent() {
 
       {/* Discharge Form */}
       {loading ? (
-        <p className="text-sm text-slate-500">Loading active admissions...</p>
+        <SkeletonTable rows={4} label="Loading active admissions..." />
       ) : activeAdmissions.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
           No active inpatients awaiting discharge.
@@ -221,6 +224,7 @@ function DischargesContent() {
                 onChange={(e) => {
                   setAdmissionId(e.target.value);
                   setAllowOverride(false);
+                  setOverrideAcknowledged(false);
                 }}
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
               >
@@ -342,7 +346,10 @@ function DischargesContent() {
                 <input
                   type="checkbox"
                   checked={allowOverride}
-                  onChange={(e) => setAllowOverride(e.target.checked)}
+                  onChange={(e) => {
+                    setAllowOverride(e.target.checked);
+                    if (!e.target.checked) setOverrideAcknowledged(false);
+                  }}
                   className="h-4 w-4 rounded border-amber-400 text-teal-700"
                 />
                 <ShieldAlert className="h-4 w-4 text-amber-700" />
@@ -352,18 +359,43 @@ function DischargesContent() {
               </label>
 
               {allowOverride && (
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-amber-900">
-                    Mandatory Audit Reason (min 10 chars) *
+                <div className="space-y-3">
+                  <div>
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <label className="block text-xs font-medium text-amber-900">
+                        Mandatory Audit Reason *
+                      </label>
+                      <span
+                        className={`text-xs font-medium ${
+                          overrideReason.trim().length >= 10
+                            ? "text-emerald-800"
+                            : "text-amber-800"
+                        }`}
+                      >
+                        {overrideReason.trim().length} / 10 chars minimum
+                      </span>
+                    </div>
+                    <input
+                      required
+                      minLength={10}
+                      value={overrideReason}
+                      onChange={(e) => setOverrideReason(e.target.value)}
+                      placeholder="e.g. Corporate billing approval reference #CORP-884"
+                      className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <label className="flex items-start gap-2 text-xs text-amber-950">
+                    <input
+                      type="checkbox"
+                      required
+                      checked={overrideAcknowledged}
+                      onChange={(e) => setOverrideAcknowledged(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-amber-400 text-teal-700"
+                    />
+                    <span>
+                      I confirm this pending-dues override is authorized and will be permanently recorded in the Audit Log.
+                    </span>
                   </label>
-                  <input
-                    required
-                    minLength={10}
-                    value={overrideReason}
-                    onChange={(e) => setOverrideReason(e.target.value)}
-                    placeholder="e.g. Corporate billing approval reference #CORP-884"
-                    className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm"
-                  />
                 </div>
               )}
             </div>

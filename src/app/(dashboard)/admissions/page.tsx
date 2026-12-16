@@ -7,6 +7,8 @@ import { Hospital, Plus, Search, AlertCircle, CheckCircle2 } from "lucide-react"
 import { apiFetch } from "@/lib/client-api";
 import { formatDateTime, formatInr } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
+import { BedPickerBoard } from "@/components/BedPickerBoard";
+import { SkeletonTable } from "@/components/LoadingSkeleton";
 
 interface AdmissionRow {
   id: string;
@@ -52,6 +54,10 @@ interface WardWithBeds {
     type: string;
     status: string;
     dailyRatePaise: number;
+    admissions?: Array<{
+      id: string;
+      patient: { id: string; uhid: string; fullName: string };
+    }>;
   }>;
 }
 
@@ -283,29 +289,6 @@ function AdmissionsContent() {
 
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">
-              Available Bed *
-            </label>
-            <select
-              required
-              value={bedId}
-              onChange={(e) => setBedId(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-600"
-            >
-              {availableBeds.length === 0 ? (
-                <option value="">No available beds</option>
-              ) : (
-                availableBeds.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.bedNumber} — {b.wardName} ({formatInr(b.dailyRatePaise)}
-                    /day)
-                  </option>
-                ))
-              )}
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
               Admission Reason *
             </label>
             <input
@@ -318,9 +301,20 @@ function AdmissionsContent() {
           </div>
 
           <div className="sm:col-span-2 lg:col-span-5">
+            <label className="mb-1.5 block text-xs font-medium text-slate-700">
+              Bed Selection (Visual Bed Board — Occupied &amp; Unavailable Beds Blocked) *
+            </label>
+            <BedPickerBoard
+              wards={wards}
+              selectedBedId={bedId}
+              onSelectBed={setBedId}
+            />
+          </div>
+
+          <div className="sm:col-span-2 lg:col-span-5">
             <button
               type="submit"
-              disabled={submitting || availableBeds.length === 0}
+              disabled={submitting || availableBeds.length === 0 || !bedId}
               className="rounded-lg bg-teal-700 px-5 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-60"
             >
               {submitting ? "Admitting..." : "Admit Patient & Allocate Bed"}
@@ -363,9 +357,9 @@ function AdmissionsContent() {
       {/* Admissions Table */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         {loading ? (
-          <p className="p-8 text-center text-sm text-slate-500">
-            Loading admissions...
-          </p>
+          <div className="p-4">
+            <SkeletonTable rows={4} label="Loading admissions..." />
+          </div>
         ) : admissions.length === 0 ? (
           <p className="p-8 text-center text-sm text-slate-500">
             No admissions found.

@@ -58,8 +58,8 @@ export function AppShell({
 
   const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(user.role));
 
-  const renderLinks = (onNavigate?: () => void) => (
-    <nav className="flex-1 space-y-1 px-3 py-4">
+  const renderLinks = (compact = false, onNavigate?: () => void) => (
+    <nav className="flex-1 space-y-1 px-2.5 py-4" aria-label="Primary navigation">
       {visibleNav.map((item) => {
         const Icon = item.icon;
         const active =
@@ -69,18 +69,24 @@ export function AppShell({
             key={item.href}
             href={item.href}
             onClick={onNavigate}
-            className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
+            title={compact ? item.label : undefined}
+            aria-label={compact ? item.label : undefined}
+            aria-current={active ? "page" : undefined}
+            className={`flex items-center rounded-lg px-3 py-2.5 text-sm font-medium transition ${
+              compact ? "justify-center" : "gap-3"
+            } ${
               active
                 ? "bg-teal-50 text-teal-800 ring-1 ring-teal-200"
                 : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
             }`}
           >
             <Icon
+              aria-hidden="true"
               className={`h-4 w-4 shrink-0 ${
                 active ? "text-teal-700" : "text-slate-400"
               }`}
             />
-            <span>{item.label}</span>
+            <span className={compact ? "sr-only" : undefined}>{item.label}</span>
           </Link>
         );
       })}
@@ -88,27 +94,47 @@ export function AppShell({
   );
 
   return (
-    <div className="flex min-h-screen bg-slate-50">
-      {/* Desktop Sidebar */}
+    <div className="flex min-h-screen bg-[#f4f7f7]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-teal-800 focus:px-3.5 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+      >
+        Skip to content
+      </a>
+
+      {/* Tablet Icon Rail (768px - 1023px) */}
+      <aside className="hidden w-16 shrink-0 flex-col border-r border-slate-200 bg-white md:flex lg:hidden">
+        <div className="flex h-16 items-center justify-center border-b border-slate-200">
+          <div
+            className="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-700 text-white"
+            title="HIMSS Portal"
+          >
+            <Activity className="h-5 w-5" aria-hidden="true" />
+          </div>
+        </div>
+        {renderLinks(true)}
+      </aside>
+
+      {/* Desktop Sidebar (1024px+) */}
       <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex">
         <div className="flex h-16 items-center gap-2.5 border-b border-slate-200 px-5">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-700 text-white">
-            <Activity className="h-5 w-5" />
+            <Activity className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
             <p className="text-sm font-bold text-slate-900">HIMSS Portal</p>
             <p className="text-[11px] text-slate-500">Clinical Operations</p>
           </div>
         </div>
-        {renderLinks()}
+        {renderLinks(false)}
         <div className="border-t border-slate-200 p-3 text-[11px] text-slate-500">
           HIMSS Portal — Synthetic Demo Workspace
         </div>
       </aside>
 
-      {/* Mobile Drawer */}
+      {/* Mobile Drawer (<768px) */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
+        <div className="fixed inset-0 z-50 flex md:hidden">
           <div
             className="fixed inset-0 bg-slate-900/40"
             onClick={() => setMobileOpen(false)}
@@ -117,7 +143,7 @@ export function AppShell({
             <div className="flex h-16 items-center justify-between border-b border-slate-200 px-4">
               <div className="flex items-center gap-2">
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-700 text-white">
-                  <Activity className="h-4 w-4" />
+                  <Activity className="h-4 w-4" aria-hidden="true" />
                 </div>
                 <span className="text-sm font-bold text-slate-900">
                   HIMSS Portal
@@ -132,7 +158,7 @@ export function AppShell({
                 <X className="h-5 w-5" />
               </button>
             </div>
-            {renderLinks(() => setMobileOpen(false))}
+            {renderLinks(false, () => setMobileOpen(false))}
           </aside>
         </div>
       )}
@@ -144,12 +170,12 @@ export function AppShell({
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 lg:hidden"
+              className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 md:hidden"
               aria-label="Open navigation menu"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <span className="hidden rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200 sm:inline-flex">
+            <span className="hidden rounded bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900 ring-1 ring-amber-200 sm:inline-flex">
               Clinical Operations Suite • Synthetic Demo Data
             </span>
           </div>
@@ -164,7 +190,13 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6">{children}</main>
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-7xl flex-1 p-4 focus:outline-none sm:p-6"
+        >
+          {children}
+        </main>
       </div>
     </div>
   );

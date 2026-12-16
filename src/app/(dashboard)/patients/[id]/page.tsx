@@ -7,6 +7,8 @@ import { ArrowLeft, AlertCircle, CheckCircle2, Edit3 } from "lucide-react";
 import { apiFetch } from "@/lib/client-api";
 import { formatDateOnly, formatDateTime, formatInr } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
+import { JourneyRail } from "@/components/JourneyRail";
+import { SkeletonTable } from "@/components/LoadingSkeleton";
 
 interface PatientProfileData {
   id: string;
@@ -174,7 +176,7 @@ export default function PatientProfilePage() {
   }
 
   if (loading) {
-    return <p className="p-8 text-sm text-slate-500">Loading patient profile...</p>;
+    return <SkeletonTable rows={5} label="Loading patient profile..." />;
   }
 
   if (!patient) {
@@ -251,6 +253,16 @@ export default function PatientProfilePage() {
           <span>{success}</span>
         </div>
       )}
+
+      <JourneyRail
+        uhid={patient.uhid}
+        appointments={patient.appointments}
+        consultationsCount={
+          patient.appointments.filter((a) => Boolean(a.consultation)).length
+        }
+        admissions={patient.admissions}
+        bills={patient.bills}
+      />
 
       {/* Demographics Card */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">

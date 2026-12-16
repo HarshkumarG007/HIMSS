@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { AlertTriangle, X } from "lucide-react";
 
 interface ConfirmModalProps {
@@ -23,6 +24,17 @@ export function ConfirmModal({
   onConfirm,
   onCancel,
 }: ConfirmModalProps) {
+  useEffect(() => {
+    if (!open || loading) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, loading, onCancel]);
+
   if (!open) return null;
 
   return (
@@ -30,6 +42,7 @@ export function ConfirmModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
       role="dialog"
       aria-modal="true"
+      aria-labelledby="confirm-modal-title"
     >
       <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
         <div className="flex items-start justify-between gap-3">
@@ -43,7 +56,12 @@ export function ConfirmModal({
             >
               <AlertTriangle className="h-5 w-5" />
             </div>
-            <h3 className="text-base font-semibold text-slate-900">{title}</h3>
+            <h3
+              id="confirm-modal-title"
+              className="text-base font-semibold text-slate-900"
+            >
+              {title}
+            </h3>
           </div>
           <button
             type="button"
