@@ -215,6 +215,56 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
       expect(r2.status).toBe("fulfilled");
     });
 
+    it("normalizes Unicode NFKC variants identically in TypeScript and PostgreSQL and blocks concurrent NFKC duplicates", async () => {
+      const ts = Date.now();
+      const phone = `+91-98233-${String(ts).slice(-5)}`;
+      const fullWidthVariant = `  \uFF21sha\u3000e\u0301 ${ts}  `;
+      const standardVariant = `Asha \u00e9 ${ts}`;
+
+      const [r1, r2] = await runWithBarrier([
+        () =>
+          createPatient({
+            fullName: fullWidthVariant,
+            ageYears: 31,
+            gender: "FEMALE",
+            phone,
+            address: "18 NFKC Lane",
+            emergencyContactName: "NFKC Guardian",
+            emergencyContactPhone: "+91-98000-00018",
+          }),
+        () =>
+          createPatient({
+            fullName: standardVariant,
+            ageYears: 31,
+            gender: "FEMALE",
+            phone: `0${phone.replace(/\D/g, "").slice(-10)}`,
+            address: "18 NFKC Lane",
+            emergencyContactName: "NFKC Guardian",
+            emergencyContactPhone: "+91-98000-00018",
+          }),
+      ]);
+
+      const fulfilled = [r1, r2].filter((r) => r.status === "fulfilled");
+      const rejected = [r1, r2].filter((r) => r.status === "rejected");
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect((rejected[0] as PromiseRejectedResult).reason).toMatchObject({
+        statusCode: 409,
+        code: "DUPLICATE_PATIENT",
+      });
+
+      const createdId = (fulfilled[0] as PromiseFulfilledResult<{ id: string }>).value.id;
+      const sqlRows = await prisma.$queryRaw<Array<{ cname: string; sqlnorm: string }>>`
+        SELECT
+          "canonicalName" AS cname,
+          lower(regexp_replace(btrim(normalize("fullName", NFKC)), '\s+', ' ', 'g')) AS sqlnorm
+        FROM "Patient"
+        WHERE "id" = ${createdId}
+      `;
+      expect(sqlRows[0]?.cname).toBe(`asha é ${ts}`);
+      expect(sqlRows[0]?.sqlnorm).toBe(sqlRows[0]?.cname);
+    });
+
     it("returns doctor patient search correctly", async () => {
       const res = await listPatients(
         { q: "Vikramaditya" },

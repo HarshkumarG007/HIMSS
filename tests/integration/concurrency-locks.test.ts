@@ -108,7 +108,7 @@ import {
 import { processDischarge } from "@/services/discharge-service";
 import { createAdmission } from "@/services/ward-admission-service";
 import { createAppointment } from "@/services/appointment-service";
-import { normalizeCanonicalPhone } from "@/services/patient-service";
+import { normalizeCanonicalName, normalizeCanonicalPhone } from "@/services/patient-service";
 
 describe("Batch B: Canonical row locking, concurrency safety, and rollback integrity", () => {
   beforeEach(() => {
@@ -395,9 +395,14 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
     expect(txMock.bill.update).not.toHaveBeenCalled();
   });
 
-  it("canonicalizes +91 and leading-zero Indian mobile numbers for duplicate detection", () => {
+  it("canonicalizes +91 and leading-zero Indian mobile numbers plus Unicode NFKC names consistently", () => {
     expect(normalizeCanonicalPhone("+91-95123-45678")).toBe("9512345678");
     expect(normalizeCanonicalPhone("09512345678")).toBe("9512345678");
     expect(normalizeCanonicalPhone("9512345678")).toBe("9512345678");
+    expect(normalizeCanonicalPhone("＋９１-９５１２３-４５６７８")).toBe("9512345678");
+
+    expect(normalizeCanonicalName("  \uFF21sha\u3000e\u0301  ")).toBe("asha é");
+    expect(normalizeCanonicalName("ASHA \u00e9")).toBe("asha é");
+    expect(normalizeCanonicalName("\uFB01ona  Rao")).toBe("fiona rao");
   });
 });

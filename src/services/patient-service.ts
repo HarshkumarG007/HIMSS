@@ -97,7 +97,7 @@ export async function createPatient(
 ) {
   const canonicalPhone = normalizeCanonicalPhone(input.phone);
   const canonicalName = normalizeCanonicalName(input.fullName);
-  const cleanName = input.fullName.trim().replace(/\s+/g, " ");
+  const cleanName = input.fullName.normalize("NFKC").trim().replace(/\s+/g, " ");
   const reviewReason = input.duplicateReviewReason?.trim() || null;
 
   if (input.confirmDuplicate && (!reviewReason || reviewReason.length < 10)) {
@@ -344,7 +344,10 @@ export async function updatePatient(
       throw notFound("Patient not found");
     }
 
-    const nextName = (input.fullName ?? existing.fullName).trim().replace(/\s+/g, " ");
+    const nextName = (input.fullName ?? existing.fullName)
+      .normalize("NFKC")
+      .trim()
+      .replace(/\s+/g, " ");
     const nextPhone = (input.phone ?? existing.phone).trim();
     const canonicalName = normalizeCanonicalName(nextName);
     const canonicalPhone = normalizeCanonicalPhone(nextPhone);
