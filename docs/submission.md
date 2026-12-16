@@ -37,6 +37,7 @@
 ---
 
 ## Automated Verification Commands
-- Unit & integration suite: `npm test` (`5` files, `38` tests)
+- Unit & integration suite: `npm test` (`12` files, `71` tests — unit, RBAC, concurrency, isolation, session/rate-limit & accessibility gates)
 - Database & financial invariant audit: `npm run verify:invariants`
 - Live E2E clinical workflow + security suite: `BASE_URL=https://himss-portal.vercel.app npm run verify:e2e`
+- GitHub Actions CI (`4e8ea15`, run `49802585597`): `typecheck`, `lint`, `vitest`, `next build`, and `critical` dependency gate passing (`conclusion: success`)

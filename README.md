@@ -376,7 +376,7 @@ Follow the 10-screen walkthrough in [docs/submission.md](docs/submission.md) to 
    ```bash
    npm run typecheck
    npm run lint
-   npm test                  # 8 test files, 55 unit, security & concurrency integration tests
+   npm test                  # 12 test files, 71 unit, security, isolation, concurrency & accessibility tests
    npm run verify:invariants # Verifies bed/admission parity & recomputes every DB bill
    npm run build             # (or npm run build:webpack on restricted Windows sandboxes)
    ```
