@@ -4,7 +4,7 @@
 
 [![Live App](https://img.shields.io/badge/Live_Demo-himss--portal.vercel.app-0F766E?style=flat-square)](https://himss-portal.vercel.app)
 [![CI](https://github.com/HarshkumarG007/HIMSS/actions/workflows/ci.yml/badge.svg)](https://github.com/HarshkumarG007/HIMSS/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/Tests-18_Suites_%C2%B7_118_Passed-15803D?style=flat-square)](#13-testing-evidence--qa-matrix)
+[![Tests](https://img.shields.io/badge/Tests-20_Suites_%C2%B7_128_Passed-15803D?style=flat-square)](#13-testing-evidence--qa-matrix)
 [![Next.js](https://img.shields.io/badge/Next.js-16.5.1-111827?style=flat-square)](next.config.ts)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18.7_Neon_%C2%B7_Prisma_6.19-2563EB?style=flat-square)](prisma/schema.prisma)
 [![License: MIT](https://img.shields.io/badge/License-MIT-475569?style=flat-square)](LICENSE)
@@ -44,7 +44,7 @@
 
 Hospital operations break down when handoffs rely on isolated screens or optimistic frontend checks: duplicate registrations across phone formats, double-booked physician slots, colliding inpatient bed assignments, floating-point rounding drift in GST billing, unauthorized visibility into clinical notes or peer doctor patients, and premature discharges before dues settle.
 
-**HIMSS Portal** connects the complete clinical and financial lifecycle around a single PostgreSQL spine inside a **Next.js 16 Modular Monolith** — pairing thin REST adapters (`28` route files, `40` HTTP handlers) with transactional services (`9` modules), PostgreSQL partial unique indexes, `12` SQL `CHECK` constraints, `FOR UPDATE NOWAIT` bed locks, and an append-only `AuditLog` trigger. Every capability status below is verified directly against source files, test runs, staging probes (`audit-staging`), and read-only production metadata.
+**HIMSS Portal** connects the complete clinical and financial lifecycle around a single PostgreSQL spine inside a **Next.js 16 Modular Monolith** — pairing thin REST adapters (`28` route files, `40` HTTP handlers) with transactional services (`9` modules), PostgreSQL partial unique indexes, `14` SQL `CHECK` constraints, `FOR UPDATE NOWAIT` bed locks, retry-safe `Idempotency-Key` payment deduplication, and an append-only `AuditLog` trigger. Every capability status below is verified directly against source files, test runs, staging probes (`audit-staging`), and read-only production metadata.
 
 | Dimension | Verified Repository Reality | Source Reference |
 | :--- | :--- | :--- |
@@ -53,8 +53,8 @@ Hospital operations break down when handoffs rely on isolated screens or optimis
 | **API Surface** | `28` route files / `40` HTTP handlers (`37` auth/role-guarded, `3` health/auth endpoints) | [src/app/api/](src/app/api) · [docs/openapi.yaml](docs/openapi.yaml) |
 | **Domain & Validation** | `9` transactional services (`assertPermission`) · `9` Zod `4.6.7` `.strict()` schemas · `18` helpers | [src/validators/](src/validators) · [src/lib/](src/lib) |
 | **Database Layer** | PostgreSQL (`18.7` on Neon / `postgres:16-alpine` local), Prisma `6.19.3`, `17` models, `10` enums | [prisma/schema.prisma](prisma/schema.prisma) |
-| **Schema Integrity** | `6` SQL migrations · `3` partial unique indexes · `11` E1/Gate-3 indexes · `12` `CHECK`s · `1` immutable trigger | [prisma/migrations/](prisma/migrations) |
-| **Verification & CI** | `15` Vitest unit/integration files (`91` tests) + `3` real-PostgreSQL suites (`27` tests) + headless Chrome WCAG audit | [tests/](tests) · [.github/workflows/ci.yml](.github/workflows/ci.yml) |
+| **Schema Integrity** | `7` SQL migrations · `3` partial unique indexes · `12` E1/Gate-3/idempotency indexes · `14` `CHECK`s · `1` trigger | [prisma/migrations/](prisma/migrations) |
+| **Verification & CI** | `16` Vitest unit/integration files (`96` tests) + `4` real-PostgreSQL suites (`32` tests) + headless Chrome WCAG audit | [tests/](tests) · [.github/workflows/ci.yml](.github/workflows/ci.yml) |
 | **Cloud Runtime** | Vercel (`himss-portal`, region `iad1`, Node `26.x`) + Neon PostgreSQL (`aws-us-east-1`) | [next.config.ts](next.config.ts) · [docs/deployment.md](docs/deployment.md) |
 
 ---
@@ -137,7 +137,7 @@ flowchart TB
 
 ## 6. Database Design & Structural Invariants
 
-The schema ([prisma/schema.prisma](prisma/schema.prisma)) defines **`17` models** and **`10` enums** evolved through **`6` additive SQL migrations**:
+The schema ([prisma/schema.prisma](prisma/schema.prisma)) defines **`17` models** and **`10` enums** evolved through **`7` additive SQL migrations**:
 
 ```mermaid
 erDiagram
@@ -181,6 +181,7 @@ erDiagram
 3. **Immutable `AuditLog` Trigger & Auth Schema ([`20261216100000_auth_audit_security_hardening`](prisma/migrations/20261216100000_auth_audit_security_hardening/migration.sql)):** Adds `User.sessionVersion`, `LoginAttempt`, and trigger `trg_audit_log_immutable` (`BEFORE UPDATE OR DELETE ON "AuditLog"`) blocking SQL edits/deletions unless `hims.allow_audit_purge = 'on'` is set transaction-locally inside guarded demo resets.
 4. **E1 Security, Canonical Identity & Authorship ([`20261217000000_phase_e1_security_identity_concurrency`](prisma/migrations/20261217000000_phase_e1_security_identity_concurrency/migration.sql) & [`20261217010000_patient_nfkc_normalization`](prisma/migrations/20261217010000_patient_nfkc_normalization/migration.sql)):** Changes `AuditLog.actorUserId` to nullable (`ON DELETE SET NULL`) for anonymous failed-login logs, adds `LoginAttempt_updatedAt_idx`, adds `Patient.canonicalName` / `canonicalPhone` (`Patient_canonicalName_canonicalPhone_idx`) aligned to Unicode NFKC + `+91`/`0` Indian phone normalization, and adds `Consultation.authoredByUserId` (`Consultation_authoredByUserId_idx`).
 5. **Gate 3 `EXPLAIN`-Verified Query Indexes ([`20261217020000_gate3_verified_query_indexes`](prisma/migrations/20261217020000_gate3_verified_query_indexes/migration.sql)):** Adds `7` targeted B-tree/partial indexes (`Patient_createdAt_idx`, `Appointment_scheduledAt_idx`, `Admission_attendingDoctorId_admissionAt_idx`, `Bill_createdAt_idx`, `idx_bill_open_balance`, `Discharge_dischargeAt_idx`, `AuditLog_createdAt_idx`) verified automatically via `npm run verify:pg-objects`.
+6. **Milestone 01 Payment Idempotency ([`20261217030000_payment_idempotency`](prisma/migrations/20261217030000_payment_idempotency/migration.sql)):** Adds `Payment.idempotencyKey` (`VARCHAR(128)`) and SHA-256 `Payment.requestHash` (`VARCHAR(64)`), unique index `Payment_billId_idempotencyKey_key`, and SQL `CHECK` constraints `Payment_idempotency_key_len` and `Payment_request_hash_present`.
 
 ---
 
@@ -256,7 +257,7 @@ flowchart LR
     Items["BillItem Writes (POST/PATCH/DELETE)<br/>quantity * unitPricePaise"] --> Lock["lockBillForUpdate (FOR UPDATE)<br/>+ Admission Status Check"]
     Adj["Adjustments / Payments<br/>discountPaise · taxRateBps · Payment"] --> Lock
     Lock --> Recalc["recalculateBillInTx()<br/>Integer Half-Up Tax + Balance"]
-    Recalc --> Checks["PostgreSQL 12 CHECKs<br/>Bill / BillItem / Payment"]
+    Recalc --> Checks["PostgreSQL 14 CHECKs + Unique Idempotency<br/>Bill / BillItem / Payment"]
     Checks --> Dis["processDischarge()<br/>Bill -> Admission -> Bed Locks"]
     Dis -->|"balancePaise == 0"| Release["Discharge + Admission DISCHARGED<br/>+ Bed AVAILABLE"]
     Dis -->|"balancePaise > 0 & Non-Admin"| Block["409 OUTSTANDING_DUES_BLOCKED"]
@@ -265,6 +266,7 @@ flowchart LR
 
 - **Pure Integer Arithmetic ([money.ts](src/lib/money.ts)):** All currency fields store **32-bit signed integer paise (`INT4`, `₹1.00 = 100 paise`)**; decimal strings parse via `rupeesToPaise`/`percentToBps` without float multiplication; GST computes via integer half-up division: `Math.floor((taxablePaise * taxRateBps + 5000) / 10000)`.
 - **`INT4` Overflow Guard (`GM-04a` Remediated):** [src/validators/billing.ts](src/validators/billing.ts) caps `quantity * unitPricePaise <= 1,000,000,000` paise (`₹1,00,00,000`) at the Zod boundary (`400`), and service calculations enforce PostgreSQL `INT4` bounds (`2,147,483,647` max) before write so oversized bills fail cleanly (`AppError`) instead of overflowing in SQL (`tests/pg/e1-remediation.pg.test.ts`).
+- **Retry-Safe Payment Idempotency ([PAYMENT_IDEMPOTENCY.md](docs/finance/PAYMENT_IDEMPOTENCY.md)):** `POST /api/bills/[id]/payments` accepts `Idempotency-Key` (`8–128` ASCII chars; automatically anchored in [billing/[id]/page.tsx](src/app/%28dashboard%29/billing/%5Bid%5D/page.tsx) across transient failures) backed by `(billId, idempotencyKey)` PostgreSQL uniqueness and canonical SHA-256 `requestHash` validation. Replays (including final `balancePaise == 0` settlement retries and `10`-way parallel bursts) return `200 OK` (`Idempotency-Replayed: true`) with zero duplicate charges; key reuse across different payloads rejects `409 IDEMPOTENCY_CONFLICT`; failed/rolled-back transactions never poison the key (`tests/pg/payment-idempotency.pg.test.ts`).
 
 ---
 
@@ -311,7 +313,7 @@ Measured across `10` sequential requests during the `G0` baseline prior to Gate 
 
 ## 12. Architectural Decision Records
 
-Chronological records `ADR-001`–`ADR-009` are documented in [docs/decisions.md](docs/decisions.md); `ADR-010`–`ADR-012` capture Stage D security decisions ([11_REMEDIATION_VERIFICATION_AND_RELEASE_EVIDENCE.md](docs/audit/11_REMEDIATION_VERIFICATION_AND_RELEASE_EVIDENCE.md)); `ADR-013`–`ADR-016` cover E1/Gates 2–4:
+Chronological records `ADR-001`–`ADR-009` are documented in [docs/decisions.md](docs/decisions.md); `ADR-010`–`ADR-012` capture Stage D security decisions ([11_REMEDIATION_VERIFICATION_AND_RELEASE_EVIDENCE.md](docs/audit/11_REMEDIATION_VERIFICATION_AND_RELEASE_EVIDENCE.md)); `ADR-013`–`ADR-017` cover E1/Gates 2–4 and Milestone 01:
 
 | ADR | Chosen Architecture | Alternatives Rejected | Accepted Trade-Off |
 | :--- | :--- | :--- | :--- |
@@ -331,6 +333,7 @@ Chronological records `ADR-001`–`ADR-009` are documented in [docs/decisions.md
 | **ADR-014** | Omit `pg_trgm` GIN Indexes at MVP Scale | Adding GIN indexes despite `Seq Scan` wins | Re-evaluate once `Patient` exceeds `~50k` rows (`5k` benchmark negative) |
 | **ADR-015** | DB-Backed SSR `/login` Redirect (`dce7f80`) | Stateless JWT redirect inside Edge `proxy.ts` | Eliminates revoked-session bounce loop at minor SSR DB read |
 | **ADR-016** | Retain Pinned `prisma@6.19.3` (`G4.4`) | Blind `npm audit --force` upgrade to `7.10.1` | Isolated `7.10.1` probe broke `schema.prisma` (`P1012`) & still had `effect@3.20.0` |
+| **ADR-017** | Scoped `(billId, idempotencyKey)` + `requestHash` Inside TX | Separate key-lock table or pre-TX insert | Zero stuck keys on TX rollback; `409` on tampered reuse ([PAYMENT_IDEMPOTENCY.md](docs/finance/PAYMENT_IDEMPOTENCY.md)) |
 
 ---
 
@@ -338,10 +341,10 @@ Chronological records `ADR-001`–`ADR-009` are documented in [docs/decisions.md
 
 | Tier | What Is Covered | Executed Command / Artifact | Verified Status & Exact Scope Boundary |
 | :--- | :--- | :--- | :--- |
-| **Typecheck & Lint** | Strict TS (`tsc --noEmit`) & ESLint | `npm run typecheck && npm run lint` | **PASS (`bdde797`)** — `0` errors observed |
-| **Unit & Mocked Integration (`15` files)** | `11` unit suites (Money/UHID, Auth validators, IST/RBAC, DB safety, Validators, A11y DOM, Service auth, DTO/Pagination, Frontend client, Rate limit, Session revocation) + `4` integration suites (`security-routes`, `workflow-rbac`, `concurrency-locks`, `doctor-isolation`) | `npm test` (`npx vitest run`) | **PASS (`15` files / `91` tests, `bdde797`)** — Mocked Prisma layer verified fast offline in `1.83s` |
-| **Real PostgreSQL CI Suite (`3` suites)** | Unmocked `CC-01`–`CC-04` races, `LoginAttempt` atomicity/NAT, advisory NFKC identity, `Consultation` lock, `INT4` overflow, `Admin` floor race, triggers/CHECKs, DTO redaction & pagination | `npm run test:pg` (`vitest.pg.config.ts`) | **PASS (`3` files / `27` tests, `9290396`)** — Executed against clean empty Neon DB `himss_gate4_ci` (`352.75s`) |
-| **Clean Empty-DB Migrations & Objects** | Fresh `migrate deploy` (`6` migrations), `migrate status`, `14` custom indexes, `12` CHECKs, immutable trigger & FK actions | `npx prisma migrate deploy && npm run verify:pg-objects` | **PASS (`himss_gate4_ci`)** — Exact parity with CI `pg-verify` job |
+| **Typecheck & Lint** | Strict TS (`tsc --noEmit`) & ESLint | `npm run typecheck && npm run lint` | **PASS** — `0` errors observed |
+| **Unit & Mocked Integration (`16` files)** | `12` unit suites (Money/UHID, Auth validators, IST/RBAC, DB safety, Validators, A11y DOM, Service auth, Payment idempotency, DTO/Pagination, Frontend client, Rate limit, Session revocation) + `4` integration suites (`security-routes`, `workflow-rbac`, `concurrency-locks`, `doctor-isolation`) | `npm test` (`npx vitest run`) | **PASS (`16` files / `96` tests)** — Mocked Prisma layer verified offline in `1.59s` |
+| **Real PostgreSQL CI Suite (`4` suites)** | Unmocked `CC-01`–`CC-04` races, Milestone 01 `10`-way payment idempotency/rollback/SQL checks, `LoginAttempt` atomicity/NAT, advisory NFKC identity, `Consultation` lock, `INT4` overflow, `Admin` floor race, triggers/CHECKs, DTO redaction & pagination | `npm run test:pg` (`vitest.pg.config.ts`) | **PASS (`4` files / `32` tests)** — Verified on Neon `audit-staging` (`himss_pg_test`, `454.56s`) and CI `postgres:18` |
+| **Migrations & PG Catalog Objects** | `migrate deploy` (`7` migrations), `migrate status`, `15` custom indexes, `14` CHECKs, immutable trigger & FK actions | `npx prisma migrate deploy && npm run verify:pg-objects` | **PASS (`PG_OBJECTS OK`)** — Enforced in CI `pg-verify` job |
 | **DB Invariants Audit** | `occupiedBeds == activeAdmissions`, zero orphan locks, bill sum recomputation | `npm run verify:invariants` ([check-invariants.ts](scripts/check-invariants.ts)) | **PASS** post-`test:pg` (`3` occupied beds = `3` active admissions; `10` bills clean) |
 | **Headless Chrome UI / WCAG 2.2 AA** | `51` role/viewport runs (`1280`, `768`, `375`), mobile drawer, computed `oklch` contrast (`15` pages), `ConfirmModal` focus trap, `<th scope="col">`, `>=24px` `/wards` targets (`27px`), debounce/`AbortController`, revoked `401`/SSR lifecycle | Headless `chrome.exe` + Playwright ([14_GATE4_...md](docs/audit/14_GATE4_BROWSER_WCAG_DEPENDENCY_AND_RELEASE_READINESS.md)) | **PASS (`9290396`)** — `0` overflows, `0` contrast fails, `0` `/api/auth/me` calls; manual NVDA/VoiceOver pass deferred |
 | **GitHub Actions CI** | Two-job pipeline (`verify` on Node `22` + `pg-verify` with `postgres:18` service container) | [.github/workflows/ci.yml](.github/workflows/ci.yml) | **Verified locally on `himss_gate4_ci`**; executes in GitHub Actions upon branch push/PR |
@@ -383,8 +386,8 @@ Chronological records `ADR-001`–`ADR-009` are documented in [docs/decisions.md
    npm run dev                   # http://localhost:3000
    npm run typecheck             # tsc --noEmit
    npm run lint                  # eslint
-   npm test                      # 15 files / 91 unit & integration tests
-   npm run test:pg               # 3 suites / 27 real PostgreSQL tests (needs PG_TEST_DATABASE_URL / test DB)
+   npm test                      # 16 files / 96 unit & integration tests
+   npm run test:pg               # 4 suites / 32 real PostgreSQL tests (needs PG_TEST_DATABASE_URL / test DB)
    npm run verify:invariants     # Verify live DB bed & bill consistency
    npm run build                 # prisma generate && next build
    ```
@@ -395,7 +398,7 @@ Chronological records `ADR-001`–`ADR-009` are documented in [docs/decisions.md
 | `npm run dev` / `start` | Start local development or compiled production server | Expects `.env` PostgreSQL running |
 | `npm run build` / `build:webpack` | Generate Prisma Client and compile Next.js (`--webpack` for Windows) | Use `build:webpack` if Windows NTFS symlink permissions block Turbopack |
 | `npm run typecheck` / `lint` / `test` | Run TypeScript check, ESLint, and `vitest run` (`test:watch` for dev) | Safe offline (`test` uses Prisma mocks) |
-| `npm run test:pg` | Run `3` real-PostgreSQL concurrency, security & DTO suites (`27` tests) | Mutates synthetic test records; target only isolated staging/test DB |
+| `npm run test:pg` | Run `4` real-PostgreSQL concurrency, security, idempotency & DTO suites (`32` tests) | Mutates synthetic test records; target only isolated staging/test DB |
 | `npm run verify:pg-objects` | Verify partial unique indexes, security/query indexes, CHECKs & triggers | Read-only check against `DATABASE_URL` |
 | `npm run verify:invariants` | Check all DB beds vs admissions & recompute every bill ([check-invariants.ts](scripts/check-invariants.ts)) | Read-only check against `DATABASE_URL` |
 | `npm run verify:e2e` | Run 8-step workflow & override test against `BASE_URL` ([verify-live-workflow.ts](scripts/verify-live-workflow.ts)) | Creates synthetic records in target DB |
@@ -412,7 +415,7 @@ Chronological records `ADR-001`–`ADR-009` are documented in [docs/decisions.md
 
 ```mermaid
 flowchart LR
-    Local["Local Branch / PR"] --> CI["GitHub Actions (.github/workflows/ci.yml)<br/>verify: typecheck · lint · vitest (91) · build · audit<br/>pg-verify: postgres:18 -> migrate -> verify:pg-objects -> test:pg (27)"]
+    Local["Local Branch / PR"] --> CI["GitHub Actions (.github/workflows/ci.yml)<br/>verify: typecheck · lint · vitest (96) · build · audit<br/>pg-verify: mirror.gcr.io postgres:18 -> migrate -> verify:pg-objects -> test:pg (32)"]
     CI -->|"Isolated QA"| Staging["Neon audit-staging (br-wild-block-av7xfwnw)<br/>EXPLAIN · Concurrency · Headless Chrome · CI Drills"]
     CI -->|"Snapshot -> Migrate DB -> Push main"| ProdDB["Neon production (br-snowy-mountain-avv99u0g)<br/>Additive prisma migrate deploy BEFORE push"]
     ProdDB -->|"Vercel Auto-Deploy"| Vercel["Vercel himss-portal (iad1 / Node 26.x)<br/>https://himss-portal.vercel.app"]
@@ -434,14 +437,15 @@ HIMSS/
 ├── package.json                  # Exact scripts & runtime/dev dependencies
 ├── prisma/
 │   ├── schema.prisma             # 17 models, 10 enums, relations, & indexes
-│   ├── migrations/               # 6 additive SQL migrations (indexes, CHECKs, triggers, NFKC, perf)
+│   ├── migrations/               # 7 additive SQL migrations (indexes, CHECKs, triggers, NFKC, perf, idempotency)
 │   ├── seed-data.ts / seed.ts    # Idempotent synthetic hospital seed baseline
 ├── scripts/                      # check-invariants.ts, check-patient-duplicates.ts, reset-demo.ts, verify-live-workflow.ts, verify-pg-objects.ts
 ├── tests/
-│   ├── unit/ & integration/      # 11 unit + 4 mocked integration suites (91 tests total)
-│   └── pg/                       # 3 unmocked PostgreSQL concurrency/security/DTO suites (27 tests) + helper
+│   ├── unit/ & integration/      # 12 unit + 4 mocked integration suites (96 tests total)
+│   └── pg/                       # 4 unmocked PostgreSQL concurrency/idempotency/security/DTO suites (32 tests) + helper
 ├── docs/
 │   ├── screenshots/01..07_*.png  # 7 live high-DPI showcase screenshots (docs/screenshots/)
+│   ├── finance/                  # PAYMENT_IDEMPOTENCY.md consistency specification (Milestone 01)
 │   ├── audit/01..14_*.md         # Complete audit trail: Stage A-D (01-11), G0 Baseline (12), E1 Recovery (13), Gate 4 (14)
 │   ├── api.md / openapi.yaml     # 40-operation REST contract & OpenAPI 3.0.3 spec
 │   ├── postman_collection.json   # 20-request Postman starter collection

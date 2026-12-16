@@ -48,5 +48,8 @@
 - **Production Cutover & Portfolio Polish (`main = a60847e`+):**
   - Pushed backup branch `release/gate4-candidate` (`49886997620` CI green), created Neon pre-migration snapshot `snap-little-lake-avsrlnur` on `br-snowy-mountain-avv99u0g`, deployed all `3` additive E1/Gate-3 migrations (`6` total), verified `PG_OBJECTS OK` & `INVARIANTS OK`, promoted `main` (`49892022493` CI green, `/icon.svg` `200`, live `/api/health` `200`), and passed live Chrome (`22` viewport checks, `0` errors) + live RBAC/DTO/revocation checks on `https://himss-portal.vercel.app`.
   - Captured `7` live showcase screenshots into `docs/screenshots/`, embedded them in `README.md`, and finalized the timed recording script & submission draft in `docs/submission.md`.
+- **Milestone 01 — Reliable Payment Idempotency (`main`):**
+  - Implemented nullable `Payment.idempotencyKey` (`VARCHAR(128)`) + `Payment.requestHash` (`VARCHAR(64)` SHA-256), composite unique index `Payment_billId_idempotencyKey_key`, SQL `CHECK`s (`Payment_idempotency_key_len`, `Payment_request_hash_present`) in `20261217030000_payment_idempotency`, lock-free pre-TX replay path + in-TX lock-first replay check (`billing-service.ts`), `200 OK` + `Idempotency-Replayed: true` HTTP semantics, `PayAttemptKeyRef` retry persistence + Add Charge grid polish in `billing/[id]/page.tsx`, and `docs/finance/PAYMENT_IDEMPOTENCY.md`.
+  - Verification expanded to `20` suites / `128` automated tests (`16` Vitest files / `96` tests + `4` real PostgreSQL suites / `32` tests including 10-way simultaneous burst & rollback retry recovery).
 - **Next Recommended Task:**
-  - Record your 3–5 minute walkthrough video on `https://himss-portal.vercel.app` using the script in `docs/submission.md`, then submit.
+  - Execute Milestone 02 (Neon backup/restore drill & `DISASTER_RECOVERY.md`) or continue Phase 1/2 reliability milestones.

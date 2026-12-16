@@ -349,14 +349,21 @@ paths:
   /api/bills/{id}/payments:
     post:
       tags: [Billing & Payments]
-      summary: Record payment against bill (ADMIN, RECEPTION)
+      summary: Record payment against bill with optional Idempotency-Key deduplication (ADMIN, RECEPTION)
       parameters:
         - in: path
           name: id
           required: true
           schema: { type: string }
+        - in: header
+          name: Idempotency-Key
+          required: false
+          description: Optional retry-safe idempotency key (8-128 chars matching ^[A-Za-z0-9._:-]+$)
+          schema: { type: string, minLength: 8, maxLength: 128 }
       responses:
+        "200": { description: Idempotent replay — returns existing settled state without duplicate charge }
         "201": { description: Payment recorded and balance updated }
+        "409": { description: Bill settled OR Idempotency-Key reused with mismatched payload }
         "422": { description: Overpayment rejected }
   /api/discharges:
     get:

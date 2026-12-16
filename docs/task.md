@@ -87,3 +87,7 @@
 - [x] Finalize API documentation (`docs/api.md`, `docs/openapi.yaml`, `docs/postman_collection.json`) — `Completed`
 - [x] Capture live showcase screenshots (`docs/screenshots/01..07_*.png`), embed in `README.md`, and author timed walkthrough script & submission draft (`docs/submission.md`) — `Completed`
 - [ ] Record 3–5 minute narrated walkthrough video & insert URL into submission cover note (`docs/submission.md`) — `Ready for user recording`
+
+## PHASE 11 — PORTFOLIO EXCELLENCE (MILESTONE 01+)
+- [x] Milestone 01: Payment `Idempotency-Key` + SHA-256 `requestHash`, `20261217030000_payment_idempotency` additive migration, SQL `CHECK`s, UI retry key anchoring (`billing/[id]/page.tsx`), `16` Vitest suites (`96` tests) + `4` PostgreSQL suites (`32` tests), and [PAYMENT_IDEMPOTENCY.md](finance/PAYMENT_IDEMPOTENCY.md) — `Completed`
+- [ ] Milestone 02+: Neon DR restore drill (`DISASTER_RECOVERY.md`), `100`-way stress concurrency suite, runtime DB privilege separation, and OpenTelemetry observability — `Queued`
