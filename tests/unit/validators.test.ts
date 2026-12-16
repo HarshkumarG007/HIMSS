@@ -3,7 +3,11 @@ import { createPatientSchema } from "@/validators/patient";
 import { createAppointmentSchema } from "@/validators/appointment";
 import { createConsultationSchema } from "@/validators/consultation";
 import { createAdmissionSchema, updateBedStatusSchema } from "@/validators/ward-bed";
-import { billItemInputSchema, recordPaymentSchema } from "@/validators/billing";
+import {
+  billItemInputSchema,
+  createBillSchema,
+  recordPaymentSchema,
+} from "@/validators/billing";
 import { createDischargeSchema } from "@/validators/discharge";
 
 describe("Domain Zod validators", () => {
@@ -135,5 +139,34 @@ describe("Domain Zod validators", () => {
         advice: "Continue oral fluids.",
       }).success
     ).toBe(true);
+  });
+
+  it("rejects INT4 / line-total overflows in billing validators", () => {
+    expect(
+      billItemInputSchema.safeParse({
+        category: "SURGERY",
+        description: "Overflow test",
+        quantity: 1000,
+        unitPricePaise: 100_000_000,
+      }).success
+    ).toBe(false);
+
+    expect(
+      createBillSchema.safeParse({
+        patientId: "pat_1",
+        items: [
+          { category: "PROCEDURE", description: "A", quantity: 10, unitPricePaise: 100_000_000 },
+          { category: "PROCEDURE", description: "B", quantity: 10, unitPricePaise: 100_000_000 },
+          { category: "PROCEDURE", description: "C", quantity: 10, unitPricePaise: 100_000_000 },
+        ],
+      }).success
+    ).toBe(false);
+
+    expect(
+      recordPaymentSchema.safeParse({
+        amountPaise: 3_000_000_000,
+        mode: "CASH",
+      }).success
+    ).toBe(false);
   });
 });

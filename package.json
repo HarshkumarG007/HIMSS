@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:pg": "vitest run --config vitest.pg.config.ts",
     "verify:e2e": "tsx scripts/verify-live-workflow.ts",
     "verify:invariants": "tsx scripts/check-invariants.ts",
     "db:generate": "prisma generate",

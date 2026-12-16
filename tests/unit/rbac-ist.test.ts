@@ -34,6 +34,8 @@ describe("Permission matrix & sample rate catalog", () => {
     expect(hasPermission("RECEPTION", "consultations:read")).toBe(false);
     expect(hasPermission("RECEPTION", "beds:status_manage")).toBe(false);
     expect(hasPermission("DOCTOR", "consultations:write")).toBe(true);
+    expect(hasPermission("ADMIN", "consultations:read")).toBe(true);
+    expect(hasPermission("ADMIN", "consultations:write")).toBe(false);
     expect(hasPermission("DOCTOR", "appointments:status_own")).toBe(true);
     expect(hasPermission("DOCTOR", "billing:write")).toBe(false);
 

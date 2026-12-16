@@ -3,6 +3,8 @@ import {
   calculateBillTotals,
   computeLineTotalPaise,
   formatPaiseToInr,
+  MAX_LINE_ITEM_PAISE,
+  MAX_PAISE_INT4,
   percentToBps,
   rupeesInputToPaise,
   rupeesToPaise,
@@ -110,6 +112,31 @@ describe("Monetary calculations in integer paise", () => {
     });
     expect(halfUp.taxPaise).toBe(1);
     expect(halfUp.grandTotalPaise).toBe(11);
+  });
+
+  it("enforces INT4 / line-item overflow bounds cleanly", () => {
+    expect(() => computeLineTotalPaise(1000, 100_000_000)).toThrow(
+      /supported maximum limit/i
+    );
+    expect(computeLineTotalPaise(10, MAX_LINE_ITEM_PAISE / 10)).toBe(
+      MAX_LINE_ITEM_PAISE
+    );
+    expect(() =>
+      calculateBillTotals({
+        itemTotalsPaise: [MAX_LINE_ITEM_PAISE, MAX_LINE_ITEM_PAISE, MAX_LINE_ITEM_PAISE],
+        discountPaise: 0,
+        taxRateBps: 0,
+        paymentAmountsPaise: [],
+      })
+    ).toThrow(/maximum supported integer/i);
+    expect(() =>
+      calculateBillTotals({
+        itemTotalsPaise: [MAX_PAISE_INT4],
+        discountPaise: 0,
+        taxRateBps: 500,
+        paymentAmountsPaise: [],
+      })
+    ).toThrow(/maximum supported integer/i);
   });
 });
 

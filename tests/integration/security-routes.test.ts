@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { Prisma } from "@prisma/client";
 
 const { mockState, prismaMock } = vi.hoisted(() => {
   const mockState = {
@@ -25,17 +26,19 @@ const { mockState, prismaMock } = vi.hoisted(() => {
       findMany: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      count: vi.fn(),
     },
     auditLog: { create: vi.fn(), findMany: vi.fn() },
     doctor: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
     ward: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn() },
     bed: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn() },
-    bill: { findMany: vi.fn(), findUnique: vi.fn(), count: vi.fn() },
+    bill: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), count: vi.fn() },
+    billCounter: { upsert: vi.fn() },
     billItem: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
     payment: { create: vi.fn() },
-    admission: { findMany: vi.fn(), count: vi.fn() },
+    admission: { findMany: vi.fn(), findUnique: vi.fn(), count: vi.fn() },
     appointment: { count: vi.fn(), findMany: vi.fn() },
-    patient: { count: vi.fn(), findMany: vi.fn() },
+    patient: { count: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() },
     discharge: { findMany: vi.fn() },
   };
 
@@ -44,7 +47,7 @@ const { mockState, prismaMock } = vi.hoisted(() => {
 
 vi.mock("@/lib/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/auth")>();
-  const { assertAuthenticated, assertRole } = await import("@/lib/rbac");
+  const { assertAuthenticated, assertPermission, assertRole } = await import("@/lib/rbac");
   return {
     ...actual,
     setSessionCookie: vi.fn(async () => {}),
@@ -53,6 +56,9 @@ vi.mock("@/lib/auth", async (importOriginal) => {
     requireAuth: vi.fn(async () => assertAuthenticated(mockState.currentUser)),
     requireRole: vi.fn(async (roles) =>
       assertRole(mockState.currentUser, roles)
+    ),
+    requirePermission: vi.fn(async (permission) =>
+      assertPermission(mockState.currentUser, permission)
     ),
   };
 });
@@ -79,7 +85,8 @@ import { POST as createBed } from "@/app/api/beds/route";
 import { PATCH as patchBed } from "@/app/api/beds/[id]/route";
 import { POST as createPatient } from "@/app/api/patients/route";
 import { PATCH as patchPatient } from "@/app/api/patients/[id]/route";
-import { GET as getBills } from "@/app/api/bills/route";
+import { GET as getBills, POST as createBill } from "@/app/api/bills/route";
+import { POST as saveConsultation } from "@/app/api/consultations/route";
 import { PATCH as patchBill } from "@/app/api/bills/[id]/route";
 import { POST as addBillItem } from "@/app/api/bills/[id]/items/route";
 import {
@@ -141,7 +148,9 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
 
       if (!publicRoutes.has(rel)) {
         const hasAuthCheck =
-          src.includes("requireRole(") || src.includes("requireAuth(");
+          src.includes("requirePermission(") ||
+          src.includes("requireRole(") ||
+          src.includes("requireAuth(");
         expect(hasAuthCheck, `Missing auth guard in ${rel}`).toBe(true);
       }
 
@@ -464,5 +473,97 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
     const listRes = await getUsers();
     expect(listRes.status).toBe(200);
     expect(JSON.stringify(await listRes.json())).not.toContain("passwordHash");
+  });
+
+  it("enforces ADMIN consultation restriction, EMAIL_EXISTS, last-admin floor, and duplicate admission bill mapping", async () => {
+    mockState.currentUser = {
+      id: "u_admin",
+      name: "System Administrator",
+      email: "admin@hims.demo",
+      role: "ADMIN",
+      active: true,
+    };
+
+    const consultRes = await saveConsultation(
+      makeReq("/api/consultations", "POST", {
+        appointmentId: "appt_1",
+        symptoms: "Fever",
+        diagnosis: "Viral",
+        notes: "Notes",
+        advice: "Rest",
+        prescriptions: [],
+      })
+    );
+    expect(consultRes.status).toBe(403);
+
+    prismaMock.user.findUnique.mockResolvedValueOnce(null);
+    prismaMock.user.create.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError("Unique failed", {
+        code: "P2002",
+        clientVersion: "6.19.3",
+        meta: { target: ["email"] },
+      })
+    );
+    const dupUserRes = await createUser(
+      makeReq("/api/users", "POST", {
+        name: "Dup Admin",
+        email: "dup@hims.demo",
+        password: "Password@123",
+        role: "RECEPTION",
+      })
+    );
+    expect(dupUserRes.status).toBe(409);
+    expect((await dupUserRes.json()).error.code).toBe("EMAIL_EXISTS");
+
+    prismaMock.user.findUnique
+      .mockResolvedValueOnce({
+        id: "u_admin_2",
+        role: "ADMIN",
+        active: true,
+        email: "admin2@hims.demo",
+      })
+      .mockResolvedValueOnce({
+        id: "u_admin_2",
+        role: "ADMIN",
+        active: true,
+        email: "admin2@hims.demo",
+      });
+    prismaMock.user.count.mockResolvedValueOnce(1);
+    const lastAdminRes = await patchUser(
+      makeReq("/api/users/u_admin_2", "PATCH", { active: false }),
+      { params: Promise.resolve({ id: "u_admin_2" }) }
+    );
+    expect(lastAdminRes.status).toBe(422);
+    expect((await lastAdminRes.json()).error.code).toBe(
+      "CANNOT_REMOVE_LAST_ADMIN"
+    );
+
+    prismaMock.billCounter.upsert.mockResolvedValueOnce({
+      year: 2026,
+      lastNumber: 99,
+    });
+    prismaMock.bill.create.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError("Unique failed", {
+        code: "P2002",
+        clientVersion: "6.19.3",
+        meta: { target: ["admissionId"] },
+      })
+    );
+    prismaMock.patient.findUnique.mockResolvedValueOnce({ id: "pat_1" });
+    prismaMock.admission.findUnique.mockResolvedValueOnce({
+      id: "adm_1",
+      patientId: "pat_1",
+      bill: null,
+    });
+
+    const dupBillRes = await createBill(
+      makeReq("/api/bills", "POST", {
+        patientId: "pat_1",
+        admissionId: "adm_1",
+        items: [],
+      })
+    );
+    expect(dupBillRes.status).toBe(409);
+    expect((await dupBillRes.json()).error.code).toBe("DUPLICATE_ADMISSION_BILL");
   });
 });

@@ -44,11 +44,14 @@ const { mockState, prismaMock } = vi.hoisted(() => {
 
 vi.mock("@/lib/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/auth")>();
-  const { assertRole } = await import("@/lib/rbac");
+  const { assertPermission, assertRole } = await import("@/lib/rbac");
   return {
     ...actual,
     requireRole: vi.fn(async (roles) =>
       assertRole(mockState.currentUser, roles)
+    ),
+    requirePermission: vi.fn(async (permission) =>
+      assertPermission(mockState.currentUser, permission)
     ),
   };
 });

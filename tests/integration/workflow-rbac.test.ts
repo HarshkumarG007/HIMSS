@@ -37,6 +37,7 @@ const { mockState, txMock, prismaMock } = vi.hoisted(() => {
     appointment: {
       findUnique: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
     },
     consultation: {
       create: vi.fn(),
@@ -85,13 +86,16 @@ const { mockState, txMock, prismaMock } = vi.hoisted(() => {
 
 vi.mock("@/lib/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/auth")>();
-  const { assertAuthenticated, assertRole } = await import("@/lib/rbac");
+  const { assertAuthenticated, assertPermission, assertRole } = await import("@/lib/rbac");
   return {
     ...actual,
     getCurrentUser: vi.fn(async () => mockState.currentUser),
     requireAuth: vi.fn(async () => assertAuthenticated(mockState.currentUser)),
     requireRole: vi.fn(async (roles) =>
       assertRole(mockState.currentUser, roles)
+    ),
+    requirePermission: vi.fn(async (permission) =>
+      assertPermission(mockState.currentUser, permission)
     ),
   };
 });
