@@ -85,4 +85,5 @@
 - [x] Push clean GitHub repository (`https://github.com/HarshkumarG007/HIMSS`) — `Completed`
 - [x] Finalize `README.md` with architecture diagrams, ADR journal, setup & demo credentials — `Completed`
 - [x] Finalize API documentation (`docs/api.md`, `docs/openapi.yaml`, `docs/postman_collection.json`) — `Completed`
-- [ ] Capture walkthrough recording / screenshots — `Not started`
+- [x] Capture live showcase screenshots (`docs/screenshots/01..07_*.png`), embed in `README.md`, and author timed walkthrough script & submission draft (`docs/submission.md`) — `Completed`
+- [ ] Record 3–5 minute narrated walkthrough video & insert URL into submission cover note (`docs/submission.md`) — `Ready for user recording`

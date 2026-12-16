@@ -79,15 +79,17 @@ HIMSS models a single Indian hospital operating in **IST (`Asia/Kolkata`)** and 
 
 ## 3. Screenshots & Product Preview
 
-> **Verification & Asset Status (`0` static PNG assets in repo):** Live **headless Google Chrome (`chrome.exe` via Playwright)** checks have completed across all `51` role/viewport combinations (`1280×800`, `768×1024`, `375×812`) with `0` horizontal overflows, `0` computed WCAG contrast failures (`oklch` -> sRGB), verified `ConfirmModal` focus trapping, `<th scope="col">` semantics, `>=24px` button touch targets, `0` `/api/auth/me` polling calls, debounced `AbortController` search cancellation, and revoked-session redirect safety ([14_GATE4_BROWSER_WCAG_DEPENDENCY_AND_RELEASE_READINESS.md](docs/audit/14_GATE4_BROWSER_WCAG_DEPENDENCY_AND_RELEASE_READINESS.md)). Exported `.png` screenshots and video walkthrough capture remain pending; the table below reserves slots for the 10-screen evaluation flow ([docs/submission.md](docs/submission.md)).
+Captured directly from live production ([himss-portal.vercel.app](https://himss-portal.vercel.app)) across the seeded synthetic showcase baseline (`Admin` / `Reception` / `Doctor` RBAC workflows, real-time `BedPickerBoard`, integer-INR ledger, and `Discharge Gate`):
 
-| Reserved Capture Slot | Target Route | Workflow / Control Highlighted | Verification Status |
-| :--- | :--- | :--- | :--- |
-| `01-login-rbac.png` | `/login` | Sign-in form, synthetic demo quick-fill accounts, sanitized `?next=` guard | Chrome DOM/lifecycle PASS · PNG pending |
-| `02-dashboard-patient-journey.png` | `/dashboard` & `/patients/[id]` | IST operational KPIs & 6-stage `JourneyRail` patient timeline | Chrome DOM/layout PASS · PNG pending |
-| `03-opd-appointments.png` | `/appointments` & `/consultations` | 30-min IST slot picker & locked clinical prescription workflow | Chrome contrast/layout PASS · PNG pending |
-| `04-ipd-bed-board.png` | `/admissions` & `/wards` | Interactive `BedPickerBoard` (`AVAILABLE` / `OCCUPIED` / `CLEANING` / `MAINTENANCE`) | Chrome contrast/target PASS · PNG pending |
-| `05-billing-discharge-audit.png` | `/billing/[id]`, `/discharges`, `/audit-logs` | Integer-INR ledger, `Discharge Gate`, audited Admin override & immutable logs | Chrome modal/layout PASS · PNG pending |
+| Showcase Screen | Route & Clinical Focus | Preview |
+| :--- | :--- | :--- |
+| **1. Authentication & Role Demo Cards** | `/login` — Role-scoped sign-in card, synthetic `@hims.demo` quick-fill buttons, `?next=` open-redirect protection & SSR session gate | ![Login & RBAC](docs/screenshots/01-login-rbac.png) |
+| **2. Hospital Operations Dashboard** | `/dashboard` — Live IST day metrics (`Total Patients`, `Occupied Beds`, `Pending Dues`), OPD queue badges & active IPD table | ![Hospital Operations Dashboard](docs/screenshots/02-dashboard-overview.png) |
+| **3. Patient Clinical Journey Timeline** | `/patients/[id]` — 6-stage `JourneyRail` connecting registration (`UHID`), OPD, consultation, IPD bed, billing & discharge | ![Patient Journey Timeline](docs/screenshots/03-patient-journey-timeline.png) |
+| **4. OPD Appointments & IST Slot Picker** | `/appointments` — 30-minute `Asia/Kolkata` slots, status filters (`BOOKED`/`CONFIRMED`/`CHECKED IN`), & DB partial unique slot lock | ![OPD Appointments](docs/screenshots/04-opd-appointments.png) |
+| **5. IPD Admissions & Bed Allocation** | `/admissions` — Ward-grouped `BedPickerBoard` (`AVAILABLE` / `OCCUPIED` / `CLEANING` / `MAINTENANCE`) backed by `FOR UPDATE NOWAIT` + CAS | ![IPD Admissions & Bed Board](docs/screenshots/05-ipd-bed-board.png) |
+| **6. Itemized Billing & Payments Ledger** | `/billing/[id]` — Integer-paise INR lines, `Pre-fill Bed Stay`, `Quick-pick rate`, half-up GST discount/tax & UPI payment history | ![Billing Ledger](docs/screenshots/06-billing-ledger.png) |
+| **7. Discharge Gate & Audited Override** | `/discharges` — Automatic `409` dues enforcement (`Discharge Gate: BLOCKED`) & `ADMIN`-only audited dues override with immutable log | ![Discharge Gate](docs/screenshots/07-discharge-gate.png) |
 
 ---
 
@@ -439,6 +441,7 @@ HIMSS/
 │   ├── unit/ & integration/      # 11 unit + 4 mocked integration suites (91 tests total)
 │   └── pg/                       # 3 unmocked PostgreSQL concurrency/security/DTO suites (27 tests) + helper
 ├── docs/
+│   ├── screenshots/01..07_*.png  # 7 live high-DPI showcase screenshots (docs/screenshots/)
 │   ├── audit/01..14_*.md         # Complete audit trail: Stage A-D (01-11), G0 Baseline (12), E1 Recovery (13), Gate 4 (14)
 │   ├── api.md / openapi.yaml     # 40-operation REST contract & OpenAPI 3.0.3 spec
 │   ├── postman_collection.json   # 20-request Postman starter collection
@@ -471,7 +474,7 @@ HIMSS/
 Follow the 10-screen step-by-step demonstration script in [docs/submission.md](docs/submission.md).
 
 ### Remaining Portfolio & Enterprise Readiness Roadmap
-1. **Portfolio Capture:** Export the 5 curated `.png` screenshots (`01`–`05`) into `docs/` and record the 3–5 minute demonstration walkthrough.
+1. **Walkthrough Recording:** Capture the 3–5 minute narrated demo video using the timed script and final submission template in [docs/submission.md](docs/submission.md).
 2. **Enterprise Assistive & Governance Sign-Off (Before Non-Synthetic Clinical Use):** Manual screen-reader assistive verification (NVDA/JAWS/VoiceOver), upstream Prisma 7 migration once `@prisma/config` resolves `effect <= 3.22.0` (`GHSA-7589-6fvf-x4pw`), OpenTelemetry + external `180`-day CERT-In SIEM log export, scheduled Neon PITR restore drills, private Vercel/Neon IAM boundaries, and formal `DPDP Act 2023` legal/DPO sign-off.
 
 ---

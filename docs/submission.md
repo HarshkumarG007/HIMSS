@@ -41,5 +41,58 @@
 - Real PostgreSQL concurrency & security suite: `npm run test:pg` (`3` suites, `27` tests against live Postgres — `CC-01`..`CC-04`, NFKC advisory locks, atomic login throttling, DTO projections & triggers)
 - PostgreSQL DDL object verifier: `npm run verify:pg-objects` (`3` partial unique indexes, `11` security/identity/query indexes, `12` `CHECK` constraints, `AuditLog` trigger)
 - Database & financial invariant audit: `npm run verify:invariants`
-- Live E2E clinical workflow + security suite: `BASE_URL=https://himss-portal.vercel.app npm run verify:e2e`
-- Headless Chrome Gate 4 audit: `51` viewport/role runs (`1280`/`768`/`375`), `0` overflows, `0` WCAG contrast fails across `15` routes, `ConfirmModal` focus trap, `250ms` debounce/`AbortController`, revoked-session redirects (`docs/audit/14_GATE4_BROWSER_WCAG_DEPENDENCY_AND_RELEASE_READINESS.md`)
+- Live E2E clinical workflow + security suite: `BASE_URL=https://himss-portal.vercel.app npm run verify:e2e` *(runs against synthetic target DB)*
+- GitHub Actions CI (`main` run `49892022493`): `verify` (Node `22`, typecheck, lint, `91` Vitest tests, `next build`, critical dependency gate) + `pg-verify` (`postgres:18` service, `6` migrations, `verify:pg-objects`, seed, `27` PG tests, `verify:invariants`) all green
+- Live Production Chrome & Screenshot Gallery (`docs/screenshots/01..07_*.png`): `22` Chrome checks across `11` routes (`1280px` & `375px`) with `0` console errors, `0` page errors, `0` overflows, and `0` `/api/auth/me` polling calls (`docs/audit/14_GATE4_BROWSER_WCAG_DEPENDENCY_AND_RELEASE_READINESS.md`)
+
+---
+
+## Timed 4-Minute Video Recording Script (`0:00` – `4:00`)
+
+Record at `1920×1080` or `1280×800` in an incognito Chrome window pointed at **`https://himss-portal.vercel.app`**:
+
+| Timestamp | Screen / Action | Concise Talking Point (Why It Matters Architecturally) |
+| :--- | :--- | :--- |
+| **`0:00–0:25`** | `/login` -> click **Fill Reception** -> Sign In | Introduce HIMSS Portal as a Next.js 16 + Prisma + Neon PostgreSQL modular monolith enforcing clinical/financial invariants in PostgreSQL, not just UI state. |
+| **`0:25–0:55`** | `/patients` -> Register new synthetic patient | Show auto-generated `HIMS-YYYY-NNNNN` UHID (`UhidCounter`), plus NFKC + `+91`/`0` `pg_advisory_xact_lock` preventing concurrent duplicates while permitting shared family numbers. |
+| **`0:55–1:25`** | `/appointments` -> Pick 30-min IST slot -> book | Highlight explicit `Asia/Kolkata` slotting and PostgreSQL partial unique index (`uniq_doctor_active_appointment_slot`) rejecting double-bookings (`409`). |
+| **`1:25–2:00`** | Sign Out -> **Fill Doctor** (`dr.sharma@hims.demo`) -> `/consultations` | Show strict RBAC (`DOCTOR` cannot open `/billing` or `/users`), save & lock consultation/prescription (`CONSULTATION_LOCKED` on edits), and note `Reception` sees only redacted consultation metadata. |
+| **`2:00–2:35`** | Switch to **Reception** -> `/admissions` -> pick `AVAILABLE` bed on `BedPickerBoard` | Show transaction-safe `SELECT ... FOR UPDATE NOWAIT` + compare-and-set bed allocation (`AVAILABLE -> OCCUPIED`), single-TX auto-bill creation, and 1-active-admission enforcement. |
+| **`2:35–3:15`** | `/billing/[id]` -> Pre-fill Bed Stay + Quick-pick item -> test `/discharges` blocked -> pay via UPI | Emphasize integer-paise math (zero float drift), half-up GST, `12` SQL `CHECK` constraints, `Discharge Gate: BLOCKED` (`409`), and settlement to `PAID` (`₹0.00`). |
+| **`3:15–3:45`** | `/discharges` -> Finalize discharge -> `/patients/[id]` timeline | Complete discharge cleanly -> watch `Admission` flip to `DISCHARGED`, `Bed` release back to `AVAILABLE`, and the 6-stage `JourneyRail` complete end-to-end. |
+| **`3:45–4:00`** | Sign in as **Admin** -> `/audit-logs` & closing | Show immutable `AuditLog` (`trg_audit_log_immutable` trigger) + summary of `118` automated tests (`91` Vitest + `27` real PostgreSQL concurrency/security tests) and GitHub CI. |
+
+---
+
+## Final Submission Cover Summary / Email Draft
+
+```text
+Subject: HIMSS Portal — Full-Stack Hospital Information Management System Submission (Harsh Kumar Gupta)
+
+Hello [Reviewer / Hiring Team],
+
+Please find my completed Hospital Information Management System (HIMSS Portal) submission below:
+
+• Live Application: https://himss-portal.vercel.app
+• GitHub Repository: https://github.com/HarshkumarG007/HIMSS
+• Walkthrough Video (3–5 min): [INSERT_WALKTHROUGH_VIDEO_URL]
+• Walkthrough & API Docs: docs/submission.md · docs/api.md · docs/openapi.yaml
+
+Synthetic Demo Accounts (Synthetic Data Only — No Real PHI):
+• Admin: admin@hims.demo / Admin@1234
+• Reception: reception@hims.demo / Reception@1234
+• Doctor 1: dr.sharma@hims.demo / Doctor@1234
+• Doctor 2: dr.iyer@hims.demo / Doctor@1234
+
+Key Engineering Highlights:
+1. Database-Enforced Clinical Integrity: PostgreSQL partial unique indexes preventing appointment slot and active bed/patient double-allocation, FOR UPDATE NOWAIT compare-and-set locking, NFKC transaction advisory locks for canonical patient identity, and an immutable AuditLog trigger.
+2. Exact INR Financial Accuracy: Integer-paise storage across 12 SQL CHECK constraints, half-up integer tax division, single-TX recalculation, and backend Discharge Gate enforcement (with explicit >=10-char audited Admin override).
+3. Security, Privacy & Verification: Role-scoped APIs + centralized service-layer assertPermission(), minimal per-role SQL DTO projections, atomic Postgres LoginAttempt throttling, sessionVersion token revocation, 118 automated tests (91 Vitest unit/integration + 27 unmocked PostgreSQL tests), headless Chrome WCAG 2.2 AA & responsive verification (1280px/768px/375px), and green GitHub Actions CI on PostgreSQL 18.
+
+Thank you for reviewing the project!
+
+Best regards,
+Harsh Kumar Gupta
+LinkedIn: https://www.linkedin.com/in/harshkumarg/
+GitHub: https://github.com/HarshkumarG007
+```
