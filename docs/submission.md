@@ -37,7 +37,9 @@
 ---
 
 ## Automated Verification Commands
-- Unit & integration suite: `npm test` (`12` files, `71` tests — unit, RBAC, concurrency, isolation, session/rate-limit & accessibility gates)
+- Unit & mocked integration suite: `npm test` (`15` files, `91` tests — unit, RBAC, concurrency mocks, isolation, session/rate-limit, frontend client, DTO/pagination & accessibility gates)
+- Real PostgreSQL concurrency & security suite: `npm run test:pg` (`3` suites, `27` tests against live Postgres — `CC-01`..`CC-04`, NFKC advisory locks, atomic login throttling, DTO projections & triggers)
+- PostgreSQL DDL object verifier: `npm run verify:pg-objects` (`3` partial unique indexes, `11` security/identity/query indexes, `12` `CHECK` constraints, `AuditLog` trigger)
 - Database & financial invariant audit: `npm run verify:invariants`
 - Live E2E clinical workflow + security suite: `BASE_URL=https://himss-portal.vercel.app npm run verify:e2e`
-- GitHub Actions CI (`4e8ea15`, run `49802585597`): `typecheck`, `lint`, `vitest`, `next build`, and `critical` dependency gate passing (`conclusion: success`)
+- Headless Chrome Gate 4 audit: `51` viewport/role runs (`1280`/`768`/`375`), `0` overflows, `0` WCAG contrast fails across `15` routes, `ConfirmModal` focus trap, `250ms` debounce/`AbortController`, revoked-session redirects (`docs/audit/14_GATE4_BROWSER_WCAG_DEPENDENCY_AND_RELEASE_READINESS.md`)

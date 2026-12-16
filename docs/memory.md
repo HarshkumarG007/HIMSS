@@ -45,15 +45,6 @@
   - Full suite passing: `npm run typecheck`, `npm run lint`, `npx vitest run` (`12` files, `71/71` tests), `npm run build` (`45` routes), `audit-staging` security/concurrency suite (`13/13` checks passing), and additive `production` Neon migration (`20261216100000_auth_audit_security_hardening` + `npm run verify:invariants`).
 - **Live Production E2E (`BASE_URL=https://himss-portal.vercel.app npm run verify:e2e`):** Passed all 8 clinical workflow steps + RBAC (`401`/`403`) + conflict (`409`) + audited Admin discharge override (`DISCHARGE_DUES_OVERRIDE` in `/api/audit-logs`) against live Vercel production + **Neon PostgreSQL (`raspy-fire-63347580`)**.
 - **SSR & Protected Route Rendering:** Verified unauthenticated redirects (`307`) on all protected routes and authenticated `200 OK` rendering across all frontend routes.
-- **Browser DevTools Walkthrough:** Blocked because Chrome remote debugging (`chrome://inspect/#remote-debugging`) is not enabled (`DevToolsActivePort` missing).
-- **GitHub & Deployment:**
-  - GitHub repository pushed at `https://github.com/HarshkumarG007/HIMSS` (`main`).
-  - Neon project `raspy-fire-63347580` (`org-cool-math-22842833`) linked via `neon init` (`neon.ts`, `.env` populated, MCP configured), migrated (`20261215000000_init`), and seeded (`prisma/seed.ts`).
-  - Installed all 8 Neon agent skills into `.agents/skills/` (`neon`, `neon-postgres`, `postgres-best-practices`, `neon-auth`, `neon-object-storage`, `neon-functions`, `neon-ai-gateway`, `neon-realtime`) from `https://neon.com/.well-known/agent-skills/` with SHA-256 verification and preserved `C:\Users\Lenovo\.gemini\config\mcp_config.json`.
-  - Vercel project `himss-portal` (`prj_yOsMlAObua1gq1rZUIQXHo8qU3sP`) linked via `vercel link`, `DATABASE_URL` synced as a Secret (`Production` & `Preview`), and live deployment `READY` at `https://himss-portal.vercel.app`.
-  - Prepared live walkthrough guide in `docs/submission.md`.
-  - Added MIT `LICENSE` (`Copyright (c) 2026 Harsh Kumar Gupta`) and License reference in `README.md`.
-
-## 6. Next Recommended Task
-
-- Enable Chrome remote debugging (`chrome://inspect/#remote-debugging`) in Google Chrome and ask to run the live Browser UI & screenshot pass on `https://himss-portal.vercel.app`.
+- **Full-Stack Verification Status (E1 + Gates 2–4):** `npm run typecheck`, `npm run lint`, `npm test` (`15` Vitest files / `91` tests), `npm run build:webpack`, clean-DB Neon CI verification (`himss_gate4_ci`: `6` migrations, `npm run verify:pg-objects`, `npm run test:pg` [`3` real-PostgreSQL suites / `27` tests], `npm run verify:invariants`), and headless Chrome responsive + WCAG 2.2 AA audit (`51` viewport/role checks, `0` overflows, `0` contrast fails) are all complete (`docs/audit/14_GATE4_BROWSER_WCAG_DEPENDENCY_AND_RELEASE_READINESS.md`).
+- **Next Recommended Task:**
+  - Verify GitHub CI on `release/gate4-candidate`, snapshot/migrate production Neon (`br-snowy-mountain-avv99u0g`), push `main` to deploy to Vercel, verify `https://himss-portal.vercel.app`, and capture static PNG screenshots + walkthrough recording.

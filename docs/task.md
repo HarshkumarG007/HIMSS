@@ -68,11 +68,11 @@
 - [x] Service/API integration, security & concurrency tests (route-scan auth audit, `no-store` headers, `.strict()` unknown-key blocking, zero `passwordHash` leaks, `Bill -> Admission -> Bed` row locks, race-condition bed/payment/slot tests, rollback integrity) — `Completed`
 - [x] Database & billing invariant script (`npm run verify:invariants`) — `Completed`
 - [x] Guarded seed/demo reset helper (`prisma/seed-data.ts`, `src/lib/db-safety.ts`, `scripts/reset-demo.ts`) — `Completed`
-- [ ] Browser UI & responsive E2E smoke test — `Not started` (live HTTP E2E against PostgreSQL passed; Chrome remote debugging needed for automated browser check)
+- [x] Browser UI & responsive E2E smoke test — `Completed` (headless `chrome.exe` + Playwright across `51` viewport/role runs, computed WCAG `oklch` contrast, `ConfirmModal` focus trap, `>=24px` target sizes, debounce/`AbortController`, and revoked-session redirects in `dce7f80`, `897e7b7`, `9290396`)
 - [x] Author portfolio-grade `README.md`, ASCII architecture, Mermaid workflows, and ADR journal — `Completed`
 - [x] Live walkthrough guide & verification checklist ([submission.md](submission.md)) — `Completed`
 - [x] Additive SQL `CHECK` constraints migration (`20261216000000_financial_check_constraints`), security HTTP headers (`next.config.ts`), and Batch C clinical UX upgrades (`BedPickerBoard`, `JourneyRail`, accessible `StatusBadge` icons, `LoadingSkeleton`, Escape/confirmation & override counter) — `Completed`
-- [x] Stage D security, privacy, concurrency, & governance remediation (`ca2a423` doctor isolation `R-01`; `fa63d00` `NOWAIT` bed concurrency & `422` discount & phone norm `R-10..R-12`; `67ad5fd` `sessionVersion` revocation, login rate-limit `429`, `AuditLog` immutability trigger, `Sec-Fetch-Site`/CSP, `zod@4.6.7`, a11y labels/skeletons, `.github/workflows/ci.yml`) verified against isolated Neon `audit-staging` (`13/13` checks passing) and `12` Vitest files (`71/71` tests) — `Completed`
+- [x] Stage D + Phase E1 + Gates 2–4 remediation (`98aaf3a`–`bdde797`): `6` additive SQL migrations, centralized `assertPermission` across `9` services, atomic PostgreSQL `LoginAttempt`, NFKC `pg_advisory_xact_lock` patient dedup, `Consultation` locking & `authoredByUserId`, `INT4` overflow guards, Gate 3 `EXPLAIN`-verified indexes & bounded pagination, `DashboardAuthProvider` + debounced `AbortController` search, headless Chrome WCAG/responsive fixes, `15` Vitest files (`91` tests) + `3` real-PostgreSQL suites (`27` tests) + `postgres:18` CI — `Completed`
 
 ## PHASE 9 — DEPLOYMENT
 - [x] Create & rename Vercel project (`himss-portal`) linked to `HarshkumarG007/HIMSS` & configure `AUTH_SECRET` — `Completed`
