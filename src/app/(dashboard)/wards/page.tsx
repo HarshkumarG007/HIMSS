@@ -355,7 +355,7 @@ export default function WardsPage() {
                                   onClick={() =>
                                     void handleChangeBedStatus(bed.id, st)
                                   }
-                                  className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
+                                  className={`min-h-[26px] rounded px-2 py-1 text-[11px] font-medium transition ${
                                     bed.status === st
                                       ? "bg-slate-200 text-slate-700"
                                       : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
