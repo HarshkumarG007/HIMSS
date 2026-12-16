@@ -14,7 +14,7 @@ interface AuditRecord {
   entityId: string;
   details: Record<string, unknown>;
   createdAt: string;
-  actor: { id: string; name: string; email: string; role: string };
+  actor: { id: string; name: string; email: string; role: string } | null;
 }
 
 export default function AuditLogsPage() {
@@ -79,13 +79,29 @@ export default function AuditLogsPage() {
                       {formatDateTime(log.createdAt)}
                     </td>
                     <td className="px-4 py-3">
-                      <p className="font-medium text-slate-900">{log.actor.name}</p>
-                      <div className="mt-0.5 flex items-center gap-1.5">
-                        <span className="text-xs text-slate-500">
-                          {log.actor.email}
-                        </span>
-                        <StatusBadge status={log.actor.role} />
-                      </div>
+                      {log.actor ? (
+                        <>
+                          <p className="font-medium text-slate-900">{log.actor.name}</p>
+                          <div className="mt-0.5 flex items-center gap-1.5">
+                            <span className="text-xs text-slate-500">
+                              {log.actor.email}
+                            </span>
+                            <StatusBadge status={log.actor.role} />
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <p className="font-medium text-slate-700">
+                            Unauthenticated Client
+                          </p>
+                          <div className="mt-0.5 flex items-center gap-1.5">
+                            <span className="text-xs text-slate-500">
+                              {String(log.details?.attemptedEmail ?? "anonymous")}
+                            </span>
+                            <StatusBadge status="ANONYMOUS" />
+                          </div>
+                        </>
+                      )}
                     </td>
                     <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-800">
                       {log.action}

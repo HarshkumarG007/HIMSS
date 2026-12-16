@@ -93,7 +93,8 @@ model User {
   createdAdmissions   Admission[]   @relation("AdmissionCreatedBy")
   recordedPayments    Payment[]     @relation("PaymentRecordedBy")
   dischargesPerformed Discharge[]   @relation("DischargePerformedBy")
-  dischargeOverrides  Discharge[]   @relation("DischargeOverrideBy")
+  dischargeOverrides  Discharge[]    @relation("DischargeOverrideBy")
+  authoredConsultations Consultation[] @relation("ConsultationAuthoredBy")
   auditLogs           AuditLog[]
 
   @@index([role, active])
@@ -125,10 +126,12 @@ model Patient {
   id                    String    @id @default(cuid())
   uhid                  String    @unique
   fullName              String
+  canonicalName         String    @default("")
   dateOfBirth           DateTime?
   ageYears              Int
   gender                Gender
   phone                 String
+  canonicalPhone        String    @default("")
   address               String
   emergencyContactName  String
   emergencyContactPhone String
@@ -142,6 +145,7 @@ model Patient {
 
   @@index([fullName])
   @@index([phone])
+  @@index([canonicalName, canonicalPhone])
 }
 
 model UhidCounter {
@@ -178,24 +182,27 @@ model Appointment {
 }
 
 model Consultation {
-  id            String   @id @default(cuid())
-  appointmentId String   @unique
-  patientId     String
-  doctorId      String
-  symptoms      String
-  diagnosis     String
-  notes         String
-  advice        String
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id               String   @id @default(cuid())
+  appointmentId    String   @unique
+  patientId        String
+  doctorId         String
+  authoredByUserId String?
+  symptoms         String
+  diagnosis        String
+  notes            String
+  advice           String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   appointment   Appointment        @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
   patient       Patient            @relation(fields: [patientId], references: [id], onDelete: Restrict)
   doctor        Doctor             @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  authoredBy    User?              @relation("ConsultationAuthoredBy", fields: [authoredByUserId], references: [id], onDelete: SetNull)
   prescriptions PrescriptionItem[]
 
   @@index([patientId])
   @@index([doctorId])
+  @@index([authoredByUserId])
 }
 
 model PrescriptionItem {
@@ -347,14 +354,14 @@ model Discharge {
 
 model AuditLog {
   id          String   @id @default(cuid())
-  actorUserId String
+  actorUserId String?
   action      String
   entityType  String
   entityId    String
   details     Json
   createdAt   DateTime @default(now())
 
-  actor User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
 
   @@index([action, createdAt])
   @@index([entityType, entityId])
@@ -368,4 +375,5 @@ model LoginAttempt {
   updatedAt   DateTime  @updatedAt
 
   @@index([lockedUntil])
+  @@index([updatedAt])
 }
