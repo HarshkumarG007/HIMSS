@@ -14,6 +14,7 @@ import {
 import { apiFetch } from "@/lib/client-api";
 import { formatDateTime, formatInr } from "@/lib/format";
 import { computeStayDays } from "@/lib/ist";
+import { percentToBps, rupeesToPaise } from "@/lib/money";
 import { SAMPLE_RATE_CATALOG } from "@/lib/rates";
 import { StatusBadge } from "@/components/StatusBadge";
 
@@ -124,7 +125,7 @@ export default function BillDetailPage() {
           category,
           description,
           quantity: Number(quantity),
-          unitPricePaise: Math.round(Number(unitPriceInr || 0) * 100),
+          unitPricePaise: rupeesToPaise(unitPriceInr.trim() || "0"),
         }),
       });
       setDescription("");
@@ -158,8 +159,8 @@ export default function BillDetailPage() {
       await apiFetch(`/api/bills/${id}`, {
         method: "PATCH",
         body: JSON.stringify({
-          discountPaise: Math.round(Number(discountInr || 0) * 100),
-          taxRateBps: Math.round(Number(taxPercent || 0) * 100),
+          discountPaise: rupeesToPaise(discountInr.trim() || "0"),
+          taxRateBps: percentToBps(taxPercent.trim() || "0"),
         }),
       });
       setSuccess("Discount & tax updated.");
@@ -180,7 +181,7 @@ export default function BillDetailPage() {
       await apiFetch(`/api/bills/${id}/payments`, {
         method: "POST",
         body: JSON.stringify({
-          amountPaise: Math.round(Number(payAmountInr || 0) * 100),
+          amountPaise: rupeesToPaise(payAmountInr.trim() || "0"),
           mode: payMode,
           reference: payRef || null,
         }),

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Stethoscope, Plus, AlertCircle, CheckCircle2 } from "lucide-react";
 import { apiFetch } from "@/lib/client-api";
 import { formatInr } from "@/lib/format";
+import { rupeesToPaise } from "@/lib/money";
 import { StatusBadge } from "@/components/StatusBadge";
 
 interface DoctorRecord {
@@ -73,7 +74,7 @@ export default function DoctorsPage() {
           phone,
           email,
           availability,
-          consultationFeePaise: Math.round(Number(feeRupees || 0) * 100),
+          consultationFeePaise: rupeesToPaise(feeRupees.trim() || "0"),
           active: true,
         }),
       });

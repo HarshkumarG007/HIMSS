@@ -61,7 +61,8 @@ export function calculateBillTotals(
   }
 
   const taxablePaise = subtotalPaise - discountPaise;
-  const taxPaise = Math.round((taxablePaise * taxRateBps) / 10000);
+  // Integer half-up division avoids intermediate floating-point rounding drift
+  const taxPaise = Math.floor((taxablePaise * taxRateBps + 5000) / 10000);
   const grandTotalPaise = taxablePaise + taxPaise;
 
   const amountPaidPaise = paymentAmountsPaise.reduce((sum, val) => {
@@ -105,9 +106,56 @@ export function formatPaiseToInr(paise: number): string {
   return `₹${formattedInt}.${decPart}`;
 }
 
+/**
+ * Parses a decimal rupee string (up to 2 fractional digits) into integer paise
+ * without using floating-point multiplication.
+ */
+export function rupeesToPaise(raw: string | number): number {
+  const normalized = (typeof raw === "number"
+    ? Number.isFinite(raw)
+      ? raw.toString()
+      : ""
+    : raw
+  )
+    .trim()
+    .replace(/,/g, "");
+
+  if (normalized === "") {
+    throw unprocessable("Amount in rupees cannot be empty");
+  }
+
+  const normalizedLeadingZero = normalized.startsWith(".")
+    ? `0${normalized}`
+    : normalized;
+
+  if (!/^\d+(?:\.\d{1,2})?$/.test(normalizedLeadingZero)) {
+    throw unprocessable(
+      "Amount in rupees must be a non-negative number with at most 2 decimal places"
+    );
+  }
+
+  const [whole, frac = ""] = normalizedLeadingZero.split(".");
+  const paise = Number(whole) * 100 + Number(frac.padEnd(2, "0"));
+  if (!Number.isSafeInteger(paise)) {
+    throw unprocessable("Amount in rupees exceeds supported integer bounds");
+  }
+  return paise;
+}
+
+/**
+ * Parses a percentage string (up to 2 fractional digits, 0–100) into basis points.
+ */
+export function percentToBps(raw: string | number): number {
+  const bps = rupeesToPaise(raw);
+  if (bps < 0 || bps > 10000) {
+    throw unprocessable("Tax percentage must be between 0 and 100");
+  }
+  return bps;
+}
+
 export function rupeesInputToPaise(value: number): number {
   if (!Number.isFinite(value) || value < 0) {
     throw unprocessable("Amount in rupees must be a non-negative finite number");
   }
-  return Math.round(value * 100);
+  return rupeesToPaise(value.toFixed(2));
 }

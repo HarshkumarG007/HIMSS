@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { BedDouble, Plus, AlertCircle, CheckCircle2 } from "lucide-react";
 import { apiFetch } from "@/lib/client-api";
 import { formatInr } from "@/lib/format";
+import { rupeesToPaise } from "@/lib/money";
 import { StatusBadge } from "@/components/StatusBadge";
 
 interface BedItem {
@@ -90,7 +91,7 @@ export default function WardsPage() {
         body: JSON.stringify({
           name: wardName,
           type: wardType,
-          dailyRatePaise: Math.round(Number(wardRate || 0) * 100),
+          dailyRatePaise: rupeesToPaise(wardRate.trim() || "0"),
         }),
       });
       setWardName("");
@@ -113,7 +114,7 @@ export default function WardsPage() {
           roomNumber,
           bedNumber,
           type: bedType,
-          dailyRatePaise: Math.round(Number(bedRate || 0) * 100),
+          dailyRatePaise: rupeesToPaise(bedRate.trim() || "0"),
         }),
       });
       setRoomNumber("");

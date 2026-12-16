@@ -1,8 +1,8 @@
+import { Prisma, type AppointmentStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getIstDayRange } from "@/lib/ist";
 import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
 import type { AuthenticatedUser } from "@/lib/rbac";
-import type { AppointmentStatus } from "@prisma/client";
 
 const ALLOWED_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
   BOOKED: ["CONFIRMED", "CHECKED_IN", "CANCELLED"],
@@ -120,21 +120,34 @@ export async function createAppointment(
     );
   }
 
-  return prisma.appointment.create({
-    data: {
-      patientId: input.patientId,
-      doctorId: input.doctorId,
-      department: input.department || doctor.department,
-      scheduledAt: slot,
-      reason: input.reason,
-      status: "BOOKED",
-      createdById: actorUserId,
-    },
-    include: {
-      patient: { select: { id: true, uhid: true, fullName: true, phone: true } },
-      doctor: { select: { id: true, name: true, department: true } },
-    },
-  });
+  try {
+    return await prisma.appointment.create({
+      data: {
+        patientId: input.patientId,
+        doctorId: input.doctorId,
+        department: input.department || doctor.department,
+        scheduledAt: slot,
+        reason: input.reason,
+        status: "BOOKED",
+        createdById: actorUserId,
+      },
+      include: {
+        patient: { select: { id: true, uhid: true, fullName: true, phone: true } },
+        doctor: { select: { id: true, name: true, department: true } },
+      },
+    });
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      throw conflict(
+        "This doctor already has an active appointment booked for the selected date and time slot",
+        "SLOT_ALREADY_BOOKED"
+      );
+    }
+    throw error;
+  }
 }
 
 export async function getAppointmentById(id: string, actor: AuthenticatedUser) {

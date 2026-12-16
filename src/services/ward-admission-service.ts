@@ -1,8 +1,9 @@
+import { Prisma, type AdmissionStatus, type BedStatus, type BedType, type WardType } from "@prisma/client";
 import { prisma, withTransaction } from "@/lib/prisma";
+import { lockBedForUpdate } from "@/lib/db-locks";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
 import { getDefaultTaxRateBps } from "@/lib/rates";
 import { createBillInTx } from "./billing-service";
-import type { AdmissionStatus, BedStatus, BedType, WardType } from "@prisma/client";
 
 export async function listWardsWithBeds() {
   return prisma.ward.findMany({
@@ -73,6 +74,8 @@ export async function updateBedStatus(
   actorUserId?: string
 ) {
   return withTransaction(async (tx) => {
+    await lockBedForUpdate(tx, bedId);
+
     const bed = await tx.bed.findUnique({
       where: { id: bedId },
       include: {
@@ -234,6 +237,8 @@ export async function createAdmission(
   }
 
   return withTransaction(async (tx) => {
+    await lockBedForUpdate(tx, input.bedId);
+
     const [existingActiveAdmission, bed] = await Promise.all([
       tx.admission.findFirst({
         where: { patientId: input.patientId, status: "ADMITTED" },
@@ -268,23 +273,44 @@ export async function createAdmission(
       );
     }
 
-    const admission = await tx.admission.create({
-      data: {
-        patientId: input.patientId,
-        attendingDoctorId: input.attendingDoctorId,
-        bedId: input.bedId,
-        department: input.department,
-        admissionAt,
-        reason: input.reason,
-        status: "ADMITTED",
-        createdById: actorUserId,
-      },
-      include: {
-        patient: { select: { id: true, uhid: true, fullName: true } },
-        attendingDoctor: { select: { id: true, name: true, department: true } },
-        bed: { include: { ward: true } },
-      },
-    });
+    let admission;
+    try {
+      admission = await tx.admission.create({
+        data: {
+          patientId: input.patientId,
+          attendingDoctorId: input.attendingDoctorId,
+          bedId: input.bedId,
+          department: input.department,
+          admissionAt,
+          reason: input.reason,
+          status: "ADMITTED",
+          createdById: actorUserId,
+        },
+        include: {
+          patient: { select: { id: true, uhid: true, fullName: true } },
+          attendingDoctor: { select: { id: true, name: true, department: true } },
+          bed: { include: { ward: true } },
+        },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        const target = String(error.meta?.target ?? "");
+        if (target.includes("patientId")) {
+          throw conflict(
+            "This patient already has an active IPD admission",
+            "PATIENT_ALREADY_ADMITTED"
+          );
+        }
+        throw conflict(
+          `Bed ${bed.bedNumber} is currently allocated and cannot be assigned`,
+          "BED_NOT_AVAILABLE"
+        );
+      }
+      throw error;
+    }
 
     const bill = await createBillInTx(tx, {
       patientId: input.patientId,

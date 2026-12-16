@@ -1,4 +1,5 @@
 import { prisma, withTransaction } from "@/lib/prisma";
+import { lockBillForUpdate } from "@/lib/db-locks";
 import { calculateBillTotals, computeLineTotalPaise } from "@/lib/money";
 import { getIstYear } from "@/lib/ist";
 import { formatBillNumber } from "@/lib/uhid";
@@ -66,6 +67,8 @@ async function recalculateBillInTx(
 }
 
 async function assertBillMutable(tx: Prisma.TransactionClient, billId: string) {
+  await lockBillForUpdate(tx, billId);
+
   const bill = await tx.bill.findUnique({
     where: { id: billId },
     include: { admission: { select: { status: true } } },
@@ -451,6 +454,8 @@ export async function recordPayment(
   }
 
   return withTransaction(async (tx) => {
+    await lockBillForUpdate(tx, billId);
+
     const bill = await tx.bill.findUnique({
       where: { id: billId },
       select: { id: true, balancePaise: true, grandTotalPaise: true },

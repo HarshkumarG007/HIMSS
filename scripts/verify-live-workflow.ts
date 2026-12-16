@@ -255,7 +255,7 @@ async function main() {
   assert(item2Res.status === 201 && item2Res.json.data?.bill.id, "Adding LAB item failed");
   const bill = item2Res.json.data.bill;
   const expectedSub = availBed.dailyRatePaise + 50000;
-  const expectedTax = Math.round((expectedSub * bill.taxRateBps) / 10000);
+  const expectedTax = Math.floor((expectedSub * bill.taxRateBps + 5000) / 10000);
   assert(
     bill.subtotalPaise === expectedSub &&
       bill.taxPaise === expectedTax &&

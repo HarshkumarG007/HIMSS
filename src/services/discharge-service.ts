@@ -1,5 +1,10 @@
 import { prisma, withTransaction } from "@/lib/prisma";
 import {
+  lockAdmissionForUpdate,
+  lockBedForUpdate,
+  lockBillByAdmissionForUpdate,
+} from "@/lib/db-locks";
+import {
   badRequest,
   conflict,
   forbidden,
@@ -80,6 +85,10 @@ export async function processDischarge(
   }
 
   return withTransaction(async (tx) => {
+    // Enforce canonical row lock order: Bill -> Admission -> Bed
+    await lockBillByAdmissionForUpdate(tx, input.admissionId);
+    await lockAdmissionForUpdate(tx, input.admissionId);
+
     const admission = await tx.admission.findUnique({
       where: { id: input.admissionId },
       include: {
@@ -136,6 +145,8 @@ export async function processDischarge(
 
       adminOverrideUsed = true;
     }
+
+    await lockBedForUpdate(tx, admission.bedId);
 
     const discharge = await tx.discharge.create({
       data: {

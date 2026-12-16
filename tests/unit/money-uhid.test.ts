@@ -3,7 +3,9 @@ import {
   calculateBillTotals,
   computeLineTotalPaise,
   formatPaiseToInr,
+  percentToBps,
   rupeesInputToPaise,
+  rupeesToPaise,
 } from "@/lib/money";
 import { formatBillNumber, formatUhid } from "@/lib/uhid";
 import { assertRole } from "@/lib/rbac";
@@ -85,9 +87,29 @@ describe("Monetary calculations in integer paise", () => {
     ).toThrow(/cannot exceed grand total/);
   });
 
-  it("formats INR and converts rupees safely", () => {
+  it("formats INR and parses decimal rupees & tax strings without float drift", () => {
     expect(formatPaiseToInr(630000)).toBe("₹6,300.00");
     expect(rupeesInputToPaise(19.99)).toBe(1999);
+    expect(rupeesToPaise("19.99")).toBe(1999);
+    expect(rupeesToPaise("1,250.5")).toBe(125050);
+    expect(rupeesToPaise("0")).toBe(0);
+    expect(rupeesToPaise(".50")).toBe(50);
+    expect(() => rupeesToPaise("12.345")).toThrow(/at most 2 decimal/);
+    expect(() => rupeesToPaise("-10")).toThrow(/non-negative/);
+    expect(() => rupeesToPaise("abc")).toThrow(/non-negative/);
+    expect(percentToBps("5")).toBe(500);
+    expect(percentToBps("2.5")).toBe(250);
+    expect(() => percentToBps("120")).toThrow(/between 0 and 100/);
+
+    // Half-up tax rounding check: 10 paise * 500 bps = 5000 / 10000 = 0.5 -> rounds half-up to 1 paisa
+    const halfUp = calculateBillTotals({
+      itemTotalsPaise: [10],
+      discountPaise: 0,
+      taxRateBps: 500,
+      paymentAmountsPaise: [],
+    });
+    expect(halfUp.taxPaise).toBe(1);
+    expect(halfUp.grandTotalPaise).toBe(11);
   });
 });
 
