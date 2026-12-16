@@ -55,14 +55,19 @@ describe("Gate 3: Frontend Client API, Auth Context & Search Cancellation", () =
       },
     });
 
-    globalThis.fetch = vi.fn(async () =>
-      new Response(JSON.stringify({ error: { message: "Session expired" } }), {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "/api/auth/logout") {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ error: { message: "Session expired" } }), {
         status: 401,
         headers: { "Content-Type": "application/json" },
-      })
-    ) as unknown as typeof fetch;
+      });
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     await expect(apiFetch("/api/patients")).rejects.toBeInstanceOf(ClientApiError);
+    expect(fetchMock).toHaveBeenCalledWith("/api/auth/logout", { method: "POST" });
     expect(assignMock).toHaveBeenCalledWith(
       "http://localhost:3000/login?next=%2Fpatients%3Flimit%3D50"
     );

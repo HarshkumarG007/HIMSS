@@ -39,6 +39,7 @@ export async function apiFetch<T>(
     typeof window !== "undefined" &&
     !window.location.pathname.startsWith("/login")
   ) {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
     const nextPath = `${window.location.pathname}${window.location.search}`;
     const loginUrl = new URL(
       `/login?next=${encodeURIComponent(nextPath)}`,

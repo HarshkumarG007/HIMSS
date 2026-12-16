@@ -409,6 +409,15 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
     );
     const crossRefererRes = await proxy(crossReferer);
     expect(crossRefererRes.status).toBe(403);
+
+    // /login must NOT redirect away solely on JWT signature in Edge proxy (revoked sessionVersion safeguard)
+    const loginReqWithCookie = new NextRequest(new URL("/login?next=%2Fpatients", "https://himss-portal.vercel.app"), {
+      method: "GET",
+      headers: { cookie: "hims_session=dummy.jwt.token" },
+    });
+    const loginProxyRes = await proxy(loginReqWithCookie);
+    expect(loginProxyRes.status).toBe(200);
+    expect(loginProxyRes.headers.get("location")).toBeNull();
   });
 
   it("never exposes passwordHash in login or user management responses", async () => {
