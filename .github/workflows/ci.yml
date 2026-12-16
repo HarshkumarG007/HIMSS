@@ -35,7 +35,7 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Unit and integration tests
+      - name: Unit and mocked integration tests
         run: npx vitest run
 
       - name: Production build
@@ -47,3 +47,58 @@ jobs:
       - name: Dependency vulnerability report (high)
         continue-on-error: true
         run: npm audit --omit=dev --audit-level=high
+
+  pg-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: himss_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d himss_ci"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      AUTH_SECRET: ci-only-placeholder-secret-at-least-32-chars-long
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/himss_ci
+      PG_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/himss_ci
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Deploy migrations to clean PostgreSQL 18 database
+        run: npx prisma migrate deploy
+
+      - name: Check migration status (no drift / pending)
+        run: npx prisma migrate status
+
+      - name: Verify custom PostgreSQL indexes, CHECK constraints, and triggers
+        run: npm run verify:pg-objects
+
+      - name: Seed synthetic baseline data
+        run: npx prisma db seed
+
+      - name: Run unmocked PostgreSQL concurrency and security suite
+        run: npm run test:pg
+
+      - name: Verify database and billing invariants post-test
+        run: npm run verify:invariants

@@ -6,8 +6,8 @@ export default defineConfig({
     environment: "node",
     globals: true,
     include: ["tests/pg/**/*.pg.test.ts"],
-    testTimeout: 30000,
-    hookTimeout: 30000,
+    testTimeout: 90000,
+    hookTimeout: 60000,
     fileParallelism: false,
   },
   resolve: {

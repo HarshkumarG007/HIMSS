@@ -40,6 +40,12 @@ const { mockState, prismaMock } = vi.hoisted(() => {
     appointment: { count: vi.fn(), findMany: vi.fn() },
     patient: { count: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() },
     discharge: { findMany: vi.fn() },
+    loginAttempt: {
+      findMany: vi.fn(async () => []),
+      findUnique: vi.fn(async () => null),
+      upsert: vi.fn(async () => ({})),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+    },
   };
 
   return { mockState, prismaMock };
@@ -565,5 +571,22 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
     );
     expect(dupBillRes.status).toBe(409);
     expect((await dupBillRes.json()).error.code).toBe("DUPLICATE_ADMISSION_BILL");
+  });
+
+  it("fails closed (500, no session cookie, user lookup aborted) when the rate-limiter DB operation fails", async () => {
+    prismaMock.loginAttempt.findMany.mockRejectedValueOnce(
+      new Error("P1001: Database connection failed")
+    );
+
+    const res = await loginPost(
+      makeReq("/api/auth/login", "POST", {
+        email: "admin@hims.demo",
+        password: "Admin@1234",
+      })
+    );
+
+    expect(res.status).toBe(500);
+    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
   });
 });

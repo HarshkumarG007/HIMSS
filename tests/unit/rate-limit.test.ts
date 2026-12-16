@@ -182,4 +182,21 @@ describe("Login rate limiting", () => {
     const deletedCount = await pruneExpiredLoginAttempts(t0);
     expect(deletedCount).toBe(1);
   });
+
+  it("fails closed when the rate-limiter database operation fails", async () => {
+    const { prisma } = await import("@/lib/prisma");
+    vi.mocked(prisma.loginAttempt.findMany).mockRejectedValueOnce(
+      new Error("P1001: Database unreachable")
+    );
+    await expect(
+      checkLoginRateLimit("203.0.113.10", "admin@hims.demo")
+    ).rejects.toThrow(/Database unreachable/);
+
+    vi.mocked(prisma.loginAttempt.upsert).mockRejectedValueOnce(
+      new Error("Write failed")
+    );
+    await expect(
+      recordLoginFailure("203.0.113.10", "admin@hims.demo")
+    ).rejects.toThrow(/Write failed/);
+  });
 });

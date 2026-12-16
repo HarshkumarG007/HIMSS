@@ -1,0 +1,107 @@
+/**
+ * Explicit PostgreSQL catalog verifier for custom indexes, CHECK constraints, triggers, and foreign keys
+ * that Prisma schema drift (`migrate diff`) does not natively verify.
+ * Usage: npm run verify:pg-objects
+ */
+import { PrismaClient } from "@prisma/client";
+
+const prisma = new PrismaClient();
+
+const REQUIRED_PARTIAL_INDEXES = [
+  "uniq_doctor_active_appointment_slot",
+  "uniq_active_admission_patient",
+  "uniq_active_admission_bed",
+] as const;
+
+const REQUIRED_E1_INDEXES = [
+  "LoginAttempt_lockedUntil_idx",
+  "LoginAttempt_updatedAt_idx",
+  "Patient_canonicalName_canonicalPhone_idx",
+  "Consultation_authoredByUserId_idx",
+] as const;
+
+const REQUIRED_CHECK_CONSTRAINTS = [
+  "BillItem_quantity_positive",
+  "BillItem_unit_price_nonneg",
+  "BillItem_total_matches",
+  "Bill_subtotal_nonneg",
+  "Bill_discount_bounds",
+  "Bill_tax_rate_bounds",
+  "Bill_tax_nonneg",
+  "Bill_grand_total_formula",
+  "Bill_amount_paid_bounds",
+  "Bill_balance_formula",
+  "Payment_amount_positive",
+  "Discharge_override_reason_required",
+] as const;
+
+async function main() {
+  const [indexes, checks, triggers, fks] = await Promise.all([
+    prisma.$queryRaw<Array<{ indexname: string }>>`
+      SELECT "indexname"
+      FROM pg_indexes
+      WHERE schemaname = 'public'
+    `,
+    prisma.$queryRaw<Array<{ conname: string }>>`
+      SELECT "conname"
+      FROM pg_constraint
+      WHERE contype = 'c'
+    `,
+    prisma.$queryRaw<Array<{ tgname: string; relname: string }>>`
+      SELECT t.tgname, c.relname
+      FROM pg_trigger t
+      JOIN pg_class c ON c.oid = t.tgrelid
+      WHERE NOT t.tgisinternal
+    `,
+    prisma.$queryRaw<Array<{ conname: string; confdeltype: string }>>`
+      SELECT conname, confdeltype::text AS confdeltype
+      FROM pg_constraint
+      WHERE conname IN ('AuditLog_actorUserId_fkey', 'Consultation_authoredByUserId_fkey')
+    `,
+  ]);
+
+  const indexSet = new Set(indexes.map((r) => r.indexname));
+  const checkSet = new Set(checks.map((r) => r.conname));
+  const triggerSet = new Set(triggers.map((r) => `${r.relname}:${r.tgname}`));
+  const fkMap = new Map(fks.map((r) => [r.conname, r.confdeltype]));
+
+  for (const idx of [...REQUIRED_PARTIAL_INDEXES, ...REQUIRED_E1_INDEXES]) {
+    if (!indexSet.has(idx)) {
+      throw new Error(`MISSING POSTGRES INDEX: ${idx}`);
+    }
+  }
+
+  for (const con of REQUIRED_CHECK_CONSTRAINTS) {
+    if (!checkSet.has(con)) {
+      throw new Error(`MISSING POSTGRES CHECK CONSTRAINT: ${con}`);
+    }
+  }
+
+  if (!triggerSet.has("AuditLog:trg_audit_log_immutable")) {
+    throw new Error("MISSING POSTGRES TRIGGER: AuditLog:trg_audit_log_immutable");
+  }
+
+  if (fkMap.get("AuditLog_actorUserId_fkey") !== "n") {
+    throw new Error(
+      `AuditLog_actorUserId_fkey expected ON DELETE SET NULL ('n'), got '${fkMap.get("AuditLog_actorUserId_fkey") ?? "missing"}'`
+    );
+  }
+  if (fkMap.get("Consultation_authoredByUserId_fkey") !== "n") {
+    throw new Error(
+      `Consultation_authoredByUserId_fkey expected ON DELETE SET NULL ('n'), got '${fkMap.get("Consultation_authoredByUserId_fkey") ?? "missing"}'`
+    );
+  }
+
+  console.log(
+    `PG_OBJECTS OK: ${REQUIRED_PARTIAL_INDEXES.length} partial unique indexes, ${REQUIRED_E1_INDEXES.length} security/identity indexes, ${REQUIRED_CHECK_CONSTRAINTS.length} CHECK constraints, AuditLog immutability trigger, and nullable ON DELETE SET NULL FKs verified.`
+  );
+}
+
+main()
+  .catch((err) => {
+    console.error(err);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });
