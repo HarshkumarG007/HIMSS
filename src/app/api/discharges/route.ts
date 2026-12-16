@@ -2,13 +2,16 @@ import type { NextRequest } from "next/server";
 import { requireRole } from "@/lib/auth";
 import { created, handleApiError, ok } from "@/lib/api-response";
 import { listDischarges, processDischarge } from "@/services/discharge-service";
+import { parseListPagination } from "@/validators/common";
 import { createDischargeSchema } from "@/validators/discharge";
 
 export async function GET(request: NextRequest) {
   try {
     await requireRole(["ADMIN", "RECEPTION"]);
-    const q = request.nextUrl.searchParams.get("q") ?? undefined;
-    const discharges = await listDischarges({ q });
+    const sp = request.nextUrl.searchParams;
+    const q = sp.get("q") ?? undefined;
+    const { page, limit } = parseListPagination(sp, 100);
+    const discharges = await listDischarges({ q, page, limit });
     return ok({ discharges });
   } catch (error) {
     return handleApiError(error);

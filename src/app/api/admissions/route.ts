@@ -3,6 +3,7 @@ import type { AdmissionStatus } from "@prisma/client";
 import { requireRole } from "@/lib/auth";
 import { created, handleApiError, ok } from "@/lib/api-response";
 import { createAdmission, listAdmissions } from "@/services/ward-admission-service";
+import { parseListPagination } from "@/validators/common";
 import { createAdmissionSchema } from "@/validators/ward-bed";
 
 export async function GET(request: NextRequest) {
@@ -14,11 +15,14 @@ export async function GET(request: NextRequest) {
       rawStatus === "ADMITTED" || rawStatus === "DISCHARGED"
         ? (rawStatus as AdmissionStatus)
         : undefined;
+    const { page, limit } = parseListPagination(sp, 100);
 
     const admissions = await listAdmissions(
       {
         status,
         q: sp.get("q") ?? undefined,
+        page,
+        limit,
       },
       actor
     );

@@ -33,7 +33,10 @@ export function handleApiError(error: unknown) {
           ...(error.details ? { details: error.details } : {}),
         },
       },
-      { status: error.statusCode, headers: API_SECURITY_HEADERS }
+      {
+        status: error.statusCode,
+        headers: { ...API_SECURITY_HEADERS, ...(error.headers ?? {}) },
+      }
     );
   }
 

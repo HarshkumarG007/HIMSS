@@ -120,8 +120,13 @@ export async function getOperationsReport(params: {
   q?: string;
   admissionStatus?: AdmissionStatus;
   paymentStatus?: PaymentStatus;
+  page?: number;
+  limit?: number;
 }) {
   const q = (params.q ?? "").trim();
+  const limit = Math.min(100, Math.max(1, params.limit ?? 100));
+  const page = Math.max(1, params.page ?? 1);
+  const skip = (page - 1) * limit;
 
   return prisma.admission.findMany({
     where: {
@@ -163,6 +168,8 @@ export async function getOperationsReport(params: {
         },
       },
     },
+    take: limit,
+    skip,
     orderBy: { admissionAt: "desc" },
   });
 }

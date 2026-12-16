@@ -7,6 +7,7 @@ import { ReceiptIndianRupee, Plus, Search, AlertCircle } from "lucide-react";
 import { apiFetch } from "@/lib/client-api";
 import { formatDateTime, formatInr } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
+import { SkeletonTable } from "@/components/LoadingSkeleton";
 
 interface BillRow {
   id: string;
@@ -169,10 +170,14 @@ function BillingListContent() {
         </h2>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-700">
+          <label
+            htmlFor="bill-patient"
+            className="mb-1 block text-xs font-medium text-slate-700"
+          >
             Patient *
           </label>
           <select
+            id="bill-patient"
             required
             value={patientId}
             onChange={(e) => {
@@ -191,10 +196,14 @@ function BillingListContent() {
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-700">
+          <label
+            htmlFor="bill-admission"
+            className="mb-1 block text-xs font-medium text-slate-700"
+          >
             Link IPD Admission (Optional — Auto-adds Bed Charge)
           </label>
           <select
+            id="bill-admission"
             value={admissionId}
             onChange={(e) => {
               const id = e.target.value;
@@ -247,6 +256,7 @@ function BillingListContent() {
           <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
           <input
             type="text"
+            aria-label="Search bills by bill number, UHID, or patient"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search bill #, UHID, or patient..."
@@ -258,9 +268,7 @@ function BillingListContent() {
       {/* Bills Table */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         {loading ? (
-          <p className="p-8 text-center text-sm text-slate-500">
-            Loading bills...
-          </p>
+          <SkeletonTable rows={5} label="Loading bills..." />
         ) : bills.length === 0 ? (
           <p className="p-8 text-center text-sm text-slate-500">
             No bills match the selected filters.
@@ -338,7 +346,7 @@ function BillingListContent() {
 
 export default function BillingPage() {
   return (
-    <Suspense fallback={<p className="p-6 text-sm text-slate-500">Loading...</p>}>
+    <Suspense fallback={<SkeletonTable rows={5} label="Loading bills..." />}>
       <BillingListContent />
     </Suspense>
   );

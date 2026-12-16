@@ -264,7 +264,11 @@ export default function BillDetailPage() {
         </div>
       )}
       {success && (
-        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"
+        >
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{success}</span>
         </div>
@@ -379,6 +383,7 @@ export default function BillDetailPage() {
               </div>
 
               <select
+                aria-label="Charge category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs sm:col-span-2"
@@ -392,6 +397,7 @@ export default function BillDetailPage() {
               </select>
 
               <input
+                aria-label="Charge description"
                 required
                 placeholder="Charge description"
                 value={description}
@@ -400,6 +406,7 @@ export default function BillDetailPage() {
               />
 
               <input
+                aria-label="Quantity"
                 type="number"
                 min={1}
                 required
@@ -411,6 +418,7 @@ export default function BillDetailPage() {
 
               <div className="flex gap-1.5">
                 <input
+                  aria-label="Unit price in INR"
                   type="number"
                   step="0.01"
                   min={0}
@@ -499,10 +507,14 @@ export default function BillDetailPage() {
               className="flex flex-wrap items-end gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
             >
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
+                <label
+                  htmlFor="bill-discount-inr"
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
                   Discount (INR)
                 </label>
                 <input
+                  id="bill-discount-inr"
                   type="number"
                   step="0.01"
                   min={0}
@@ -512,10 +524,14 @@ export default function BillDetailPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
+                <label
+                  htmlFor="bill-tax-percent"
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
                   Tax Rate (%)
                 </label>
                 <input
+                  id="bill-tax-percent"
                   type="number"
                   step="0.01"
                   min={0}
@@ -549,10 +565,14 @@ export default function BillDetailPage() {
               </h2>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
+                <label
+                  htmlFor="payment-amount-inr"
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
                   Amount (INR) — Max {formatInr(bill.balancePaise)}
                 </label>
                 <input
+                  id="payment-amount-inr"
                   type="number"
                   step="0.01"
                   min="0.01"
@@ -564,10 +584,14 @@ export default function BillDetailPage() {
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
+                <label
+                  htmlFor="payment-mode"
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
                   Payment Mode
                 </label>
                 <select
+                  id="payment-mode"
                   value={payMode}
                   onChange={(e) => setPayMode(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
@@ -581,12 +605,16 @@ export default function BillDetailPage() {
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
+                <label
+                  htmlFor="payment-reference"
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
                   {payMode === "CASH"
                     ? "Receipt / Reference # (Optional)"
                     : "Transaction Reference # *"}
                 </label>
                 <input
+                  id="payment-reference"
                   required={payMode !== "CASH"}
                   minLength={payMode === "CASH" ? undefined : 2}
                   value={payRef}

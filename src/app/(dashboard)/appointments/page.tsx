@@ -9,6 +9,7 @@ import { formatDateTime } from "@/lib/format";
 import { getIstDateKey, getIstTimeHHMM, istDateTimeToIso } from "@/lib/ist";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ConfirmModal } from "@/components/ConfirmModal";
+import { SkeletonTable } from "@/components/LoadingSkeleton";
 
 interface AppointmentRow {
   id: string;
@@ -224,7 +225,11 @@ function AppointmentsContent() {
         </div>
       )}
       {success && (
-        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"
+        >
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{success}</span>
         </div>
@@ -243,10 +248,14 @@ function AppointmentsContent() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="appt-patient"
+              className="mb-1 block text-xs font-medium text-slate-700"
+            >
               Patient *
             </label>
             <select
+              id="appt-patient"
               required
               value={patientId}
               onChange={(e) => setPatientId(e.target.value)}
@@ -262,10 +271,14 @@ function AppointmentsContent() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="appt-doctor"
+              className="mb-1 block text-xs font-medium text-slate-700"
+            >
               Doctor *
             </label>
             <select
+              id="appt-doctor"
               required
               value={doctorId}
               onChange={(e) => {
@@ -286,10 +299,14 @@ function AppointmentsContent() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="appt-department"
+              className="mb-1 block text-xs font-medium text-slate-700"
+            >
               Department *
             </label>
             <input
+              id="appt-department"
               required
               value={department}
               onChange={(e) => setDepartment(e.target.value)}
@@ -298,10 +315,14 @@ function AppointmentsContent() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="appt-scheduled-at"
+              className="mb-1 block text-xs font-medium text-slate-700"
+            >
               Date &amp; Time Slot (IST) *
             </label>
             <input
+              id="appt-scheduled-at"
               type="datetime-local"
               required
               value={scheduledAt}
@@ -316,10 +337,14 @@ function AppointmentsContent() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="appt-reason"
+              className="mb-1 block text-xs font-medium text-slate-700"
+            >
               Reason *
             </label>
             <input
+              id="appt-reason"
               required
               value={reason}
               onChange={(e) => setReason(e.target.value)}
@@ -331,10 +356,14 @@ function AppointmentsContent() {
           {doctorId && (
             <div className="sm:col-span-2 lg:col-span-5 rounded-lg border border-slate-200 bg-slate-50 p-3">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-medium text-slate-700">
+                <label
+                  htmlFor="appt-slot-date"
+                  className="text-xs font-medium text-slate-700"
+                >
                   Quick 30-Min Slots for Selected Doctor ({slotDate} IST)
-                </span>
+                </label>
                 <input
+                  id="appt-slot-date"
                   type="date"
                   value={slotDate}
                   onChange={(e) => setSlotDate(e.target.value)}
@@ -520,7 +549,7 @@ function AppointmentsContent() {
 
 export default function AppointmentsPage() {
   return (
-    <Suspense fallback={<p className="p-6 text-sm text-slate-500">Loading...</p>}>
+    <Suspense fallback={<SkeletonTable rows={5} label="Loading appointments..." />}>
       <AppointmentsContent />
     </Suspense>
   );

@@ -103,6 +103,11 @@ export async function updateUser(
     ? await hashPassword(input.password)
     : undefined;
 
+  const shouldRevokeSessions =
+    input.password !== undefined ||
+    input.active === false ||
+    (input.role !== undefined && input.role !== existing.role);
+
   return withTransaction(async (tx) => {
     const updated = await tx.user.update({
       where: { id },
@@ -111,6 +116,7 @@ export async function updateUser(
         ...(input.role !== undefined ? { role: input.role } : {}),
         ...(input.active !== undefined ? { active: input.active } : {}),
         ...(passwordHash !== undefined ? { passwordHash } : {}),
+        ...(shouldRevokeSessions ? { sessionVersion: { increment: 1 } } : {}),
       },
       select: {
         id: true,

@@ -370,6 +370,30 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
     );
     const sameRes = await proxy(sameOriginMultiHop);
     expect(sameRes.status).toBe(200);
+
+    const crossSiteFetchMetadata = makeReq(
+      "/api/patients",
+      "POST",
+      { fullName: "Test" },
+      {
+        host: "himss-portal.vercel.app",
+        "sec-fetch-site": "cross-site",
+      }
+    );
+    const crossSiteRes = await proxy(crossSiteFetchMetadata);
+    expect(crossSiteRes.status).toBe(403);
+
+    const crossReferer = makeReq(
+      "/api/patients",
+      "POST",
+      { fullName: "Test" },
+      {
+        host: "himss-portal.vercel.app",
+        referer: "https://evil.example.com/attack.html",
+      }
+    );
+    const crossRefererRes = await proxy(crossReferer);
+    expect(crossRefererRes.status).toBe(403);
   });
 
   it("never exposes passwordHash in login or user management responses", async () => {
@@ -381,6 +405,7 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
       passwordHash,
       role: "ADMIN",
       active: true,
+      sessionVersion: 1,
       doctorProfile: null,
     });
 

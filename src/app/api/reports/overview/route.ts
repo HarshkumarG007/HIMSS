@@ -3,6 +3,7 @@ import type { AdmissionStatus, PaymentStatus } from "@prisma/client";
 import { requireRole } from "@/lib/auth";
 import { handleApiError, ok } from "@/lib/api-response";
 import { getOperationsReport } from "@/services/dashboard-service";
+import { parseListPagination } from "@/validators/common";
 
 export async function GET(request: NextRequest) {
   try {
@@ -20,11 +21,14 @@ export async function GET(request: NextRequest) {
       rawPay === "UNPAID" || rawPay === "PARTIALLY_PAID" || rawPay === "PAID"
         ? (rawPay as PaymentStatus)
         : undefined;
+    const { page, limit } = parseListPagination(sp, 100);
 
     const rows = await getOperationsReport({
       q: sp.get("q") ?? undefined,
       admissionStatus,
       paymentStatus,
+      page,
+      limit,
     });
 
     return ok({ rows });

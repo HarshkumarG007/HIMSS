@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Users, Plus, Search, AlertCircle, CheckCircle2 } from "lucide-react";
 import { apiFetch } from "@/lib/client-api";
 import { formatDateOnly } from "@/lib/format";
+import { SkeletonTable } from "@/components/LoadingSkeleton";
 
 interface PatientRow {
   id: string;
@@ -148,7 +149,11 @@ export default function PatientsPage() {
         </div>
       )}
       {success && (
-        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"
+        >
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{success}</span>
         </div>
@@ -166,10 +171,14 @@ export default function PatientsPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="patient-full-name"
+              className="mb-1 block text-xs font-medium text-slate-700"
+            >
               Full Name *
             </label>
             <input
+              id="patient-full-name"
               required
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
@@ -180,10 +189,14 @@ export default function PatientsPage() {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="patient-age"
+                className="mb-1 block text-xs font-medium text-slate-700"
+              >
                 Age (Years) *
               </label>
               <input
+                id="patient-age"
                 type="number"
                 min={0}
                 max={130}
@@ -194,10 +207,14 @@ export default function PatientsPage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="patient-gender"
+                className="mb-1 block text-xs font-medium text-slate-700"
+              >
                 Gender *
               </label>
               <select
+                id="patient-gender"
                 value={gender}
                 onChange={(e) =>
                   setGender(e.target.value as "MALE" | "FEMALE" | "OTHER")
@@ -212,10 +229,14 @@ export default function PatientsPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="patient-dob"
+              className="mb-1 block text-xs font-medium text-slate-700"
+            >
               Date of Birth (Optional)
             </label>
             <input
+              id="patient-dob"
               type="date"
               value={dateOfBirth}
               onChange={(e) => setDateOfBirth(e.target.value)}
@@ -224,10 +245,14 @@ export default function PatientsPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="patient-phone"
+              className="mb-1 block text-xs font-medium text-slate-700"
+            >
               Phone Number *
             </label>
             <input
+              id="patient-phone"
               required
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
@@ -237,10 +262,14 @@ export default function PatientsPage() {
           </div>
 
           <div className="sm:col-span-2">
-            <label className="mb-1 block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="patient-address"
+              className="mb-1 block text-xs font-medium text-slate-700"
+            >
               Address *
             </label>
             <input
+              id="patient-address"
               required
               value={address}
               onChange={(e) => setAddress(e.target.value)}
@@ -250,10 +279,14 @@ export default function PatientsPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="patient-emergency-name"
+              className="mb-1 block text-xs font-medium text-slate-700"
+            >
               Emergency Contact Name *
             </label>
             <input
+              id="patient-emergency-name"
               required
               value={emergencyContactName}
               onChange={(e) => setEmergencyContactName(e.target.value)}
@@ -263,10 +296,14 @@ export default function PatientsPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="patient-emergency-phone"
+              className="mb-1 block text-xs font-medium text-slate-700"
+            >
               Emergency Contact Phone *
             </label>
             <input
+              id="patient-emergency-phone"
               required
               value={emergencyContactPhone}
               onChange={(e) => setEmergencyContactPhone(e.target.value)}
@@ -293,6 +330,7 @@ export default function PatientsPage() {
           <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-slate-400" />
           <input
             type="text"
+            aria-label="Search patients by UHID, full name, or phone"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search by UHID (HIMS-...), full name, or phone..."
@@ -304,9 +342,7 @@ export default function PatientsPage() {
       {/* Patient Table */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         {loading ? (
-          <p className="p-8 text-center text-sm text-slate-500">
-            Loading patient records...
-          </p>
+          <SkeletonTable rows={5} label="Loading patient records..." />
         ) : patients.length === 0 ? (
           <div className="p-8 text-center">
             <p className="text-sm text-slate-600">

@@ -16,6 +16,7 @@ export async function listConsultations(actor: AuthenticatedUser) {
       appointment: { select: { id: true, scheduledAt: true, status: true, reason: true } },
       prescriptions: true,
     },
+    take: 100,
     orderBy: { createdAt: "desc" },
   });
 }
@@ -108,6 +109,20 @@ export async function saveConsultation(
     await tx.appointment.update({
       where: { id: appointment.id },
       data: { status: "COMPLETED" },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: actor.id,
+        action: "CONSULTATION_COMPLETED",
+        entityType: "Consultation",
+        entityId: consultation.id,
+        details: {
+          appointmentId: appointment.id,
+          patientId: appointment.patientId,
+          doctorId: appointment.doctorId,
+        },
+      },
     });
 
     return consultation;

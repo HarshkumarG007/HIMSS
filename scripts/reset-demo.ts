@@ -30,7 +30,9 @@ async function main() {
 
   await prisma.$transaction(
     async (tx) => {
+      await tx.$executeRaw`SET LOCAL hims.allow_audit_purge = 'on'`;
       await tx.auditLog.deleteMany();
+      await tx.loginAttempt.deleteMany();
       await tx.discharge.deleteMany();
       await tx.payment.deleteMany();
       await tx.billItem.deleteMany();
@@ -46,11 +48,11 @@ async function main() {
       await tx.user.deleteMany();
       await tx.uhidCounter.deleteMany();
       await tx.billCounter.deleteMany();
-    },
-    { maxWait: 10000, timeout: 30000 }
-  );
 
-  await seedDemoDatabase(prisma);
+      await seedDemoDatabase(tx);
+    },
+    { maxWait: 10000, timeout: 45000 }
+  );
 
   const [users, doctors, wards, beds, patients, appointments, admissions, bills] =
     await Promise.all([

@@ -242,13 +242,20 @@ export default function PatientProfilePage() {
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+        >
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
       {success && (
-        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"
+        >
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{success}</span>
         </div>
@@ -269,10 +276,14 @@ export default function PatientProfilePage() {
         {editing ? (
           <form onSubmit={handleSaveEdit} className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="edit-patient-phone"
+                className="mb-1 block text-xs font-medium text-slate-700"
+              >
                 Phone
               </label>
               <input
+                id="edit-patient-phone"
                 required
                 value={editPhone}
                 onChange={(e) => setEditPhone(e.target.value)}
@@ -280,10 +291,14 @@ export default function PatientProfilePage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="edit-patient-address"
+                className="mb-1 block text-xs font-medium text-slate-700"
+              >
                 Address
               </label>
               <input
+                id="edit-patient-address"
                 required
                 value={editAddress}
                 onChange={(e) => setEditAddress(e.target.value)}
@@ -291,10 +306,14 @@ export default function PatientProfilePage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="edit-patient-emergency-name"
+                className="mb-1 block text-xs font-medium text-slate-700"
+              >
                 Emergency Contact Name
               </label>
               <input
+                id="edit-patient-emergency-name"
                 required
                 value={editEmergencyName}
                 onChange={(e) => setEditEmergencyName(e.target.value)}
@@ -302,10 +321,14 @@ export default function PatientProfilePage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="edit-patient-emergency-phone"
+                className="mb-1 block text-xs font-medium text-slate-700"
+              >
                 Emergency Contact Phone
               </label>
               <input
+                id="edit-patient-emergency-phone"
                 required
                 value={editEmergencyPhone}
                 onChange={(e) => setEditEmergencyPhone(e.target.value)}

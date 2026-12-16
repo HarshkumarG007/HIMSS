@@ -115,13 +115,20 @@ export default function UsersPage() {
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+        >
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
       {success && (
-        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"
+        >
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{success}</span>
         </div>
@@ -138,10 +145,14 @@ export default function UsersPage() {
           </h2>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="user-name"
+              className="mb-1 block text-xs font-medium text-slate-700"
+            >
               Full Name
             </label>
             <input
+              id="user-name"
               type="text"
               required
               value={name}
@@ -152,10 +163,14 @@ export default function UsersPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="user-email"
+              className="mb-1 block text-xs font-medium text-slate-700"
+            >
               Email
             </label>
             <input
+              id="user-email"
               type="email"
               required
               value={email}
@@ -166,10 +181,14 @@ export default function UsersPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="user-password"
+              className="mb-1 block text-xs font-medium text-slate-700"
+            >
               Password (min 8 chars)
             </label>
             <input
+              id="user-password"
               type="password"
               required
               minLength={8}
@@ -181,10 +200,14 @@ export default function UsersPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="user-role"
+              className="mb-1 block text-xs font-medium text-slate-700"
+            >
               Role
             </label>
             <select
+              id="user-role"
               value={role}
               onChange={(e) =>
                 setRole(e.target.value as "ADMIN" | "RECEPTION" | "DOCTOR")

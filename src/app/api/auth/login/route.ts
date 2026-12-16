@@ -2,6 +2,12 @@ import type { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/password";
 import { setSessionCookie, signSessionToken } from "@/lib/auth";
+import {
+  checkLoginRateLimit,
+  clearLoginFailures,
+  extractClientIp,
+  recordLoginFailure,
+} from "@/lib/rate-limit";
 import { handleApiError, ok } from "@/lib/api-response";
 import { unauthorized } from "@/lib/errors";
 import { loginSchema } from "@/validators/auth";
@@ -10,6 +16,9 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { email, password } = loginSchema.parse(body);
+    const clientIp = extractClientIp(request);
+
+    await checkLoginRateLimit(clientIp, email);
 
     const user = await prisma.user.findUnique({
       where: { email },
@@ -20,6 +29,7 @@ export async function POST(request: NextRequest) {
         passwordHash: true,
         role: true,
         active: true,
+        sessionVersion: true,
         doctorProfile: {
           select: { id: true },
         },
@@ -27,18 +37,52 @@ export async function POST(request: NextRequest) {
     });
 
     if (!user || !user.active) {
+      await recordLoginFailure(clientIp, email);
+      if (user) {
+        await prisma.auditLog.create({
+          data: {
+            actorUserId: user.id,
+            action: "LOGIN_FAILED_DISABLED",
+            entityType: "User",
+            entityId: user.id,
+            details: { email, ip: clientIp },
+          },
+        });
+      }
       throw unauthorized("Invalid email or password");
     }
 
     const passwordMatches = await verifyPassword(password, user.passwordHash);
     if (!passwordMatches) {
+      await recordLoginFailure(clientIp, email);
+      await prisma.auditLog.create({
+        data: {
+          actorUserId: user.id,
+          action: "LOGIN_FAILED",
+          entityType: "User",
+          entityId: user.id,
+          details: { email, ip: clientIp },
+        },
+      });
       throw unauthorized("Invalid email or password");
     }
+
+    await clearLoginFailures(clientIp, email);
+    await prisma.auditLog.create({
+      data: {
+        actorUserId: user.id,
+        action: "LOGIN_SUCCEEDED",
+        entityType: "User",
+        entityId: user.id,
+        details: { email, role: user.role, ip: clientIp },
+      },
+    });
 
     const token = await signSessionToken({
       sub: user.id,
       role: user.role,
       name: user.name,
+      ver: user.sessionVersion ?? 1,
     });
 
     await setSessionCookie(token);

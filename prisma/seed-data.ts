@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { getIstDateKey, getIstYear, istDateTimeToIso } from "../src/lib/ist";
 
@@ -6,7 +6,9 @@ import { getIstDateKey, getIstYear, istDateTimeToIso } from "../src/lib/ist";
  * Populates the database with an idempotent baseline of synthetic demo records.
  * Used both by `prisma/seed.ts` and `scripts/reset-demo.ts`.
  */
-export async function seedDemoDatabase(prisma: PrismaClient): Promise<void> {
+export async function seedDemoDatabase(
+  prisma: PrismaClient | Prisma.TransactionClient
+): Promise<void> {
   console.log("Seeding HIMSS Portal synthetic demo data...");
 
   const [adminPasswordHash, receptionPasswordHash, doctorPasswordHash] =

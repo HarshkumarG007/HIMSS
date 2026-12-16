@@ -5,6 +5,7 @@ import { ShieldAlert, AlertCircle } from "lucide-react";
 import { apiFetch } from "@/lib/client-api";
 import { formatDateTime } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
+import { SkeletonTable } from "@/components/LoadingSkeleton";
 
 interface AuditRecord {
   id: string;
@@ -43,7 +44,10 @@ export default function AuditLogsPage() {
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+        >
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{error}</span>
         </div>
@@ -51,9 +55,7 @@ export default function AuditLogsPage() {
 
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         {loading ? (
-          <p className="p-8 text-center text-sm text-slate-500">
-            Loading audit entries...
-          </p>
+          <SkeletonTable rows={5} label="Loading audit entries..." />
         ) : logs.length === 0 ? (
           <p className="p-8 text-center text-sm text-slate-500">
             No audit events recorded yet.

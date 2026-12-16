@@ -159,13 +159,20 @@ export default function WardsPage() {
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+        >
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
       {success && (
-        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"
+        >
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{success}</span>
         </div>
@@ -182,6 +189,7 @@ export default function WardsPage() {
               <span>Add Ward (Admin)</span>
             </h2>
             <input
+              aria-label="Ward name"
               required
               placeholder="Ward name"
               value={wardName}
@@ -189,6 +197,7 @@ export default function WardsPage() {
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
             <select
+              aria-label="Ward type"
               value={wardType}
               onChange={(e) => setWardType(e.target.value as WardRecord["type"])}
               className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
@@ -201,6 +210,7 @@ export default function WardsPage() {
             </select>
             <div className="flex gap-2">
               <input
+                aria-label="Ward daily rate in INR"
                 type="number"
                 min={0}
                 required
@@ -227,6 +237,7 @@ export default function WardsPage() {
               <span>Add Bed (Admin)</span>
             </h2>
             <select
+              aria-label="Select ward for bed"
               required
               value={bedWardId}
               onChange={(e) => setBedWardId(e.target.value)}
@@ -239,6 +250,7 @@ export default function WardsPage() {
               ))}
             </select>
             <input
+              aria-label="Room number"
               required
               placeholder="Room #"
               value={roomNumber}
@@ -246,6 +258,7 @@ export default function WardsPage() {
               className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
             />
             <input
+              aria-label="Bed number"
               required
               placeholder="Bed #"
               value={bedNumber}
@@ -254,6 +267,7 @@ export default function WardsPage() {
             />
             <div className="flex gap-1.5">
               <select
+                aria-label="Bed type"
                 value={bedType}
                 onChange={(e) => setBedType(e.target.value as BedItem["type"])}
                 className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs"
@@ -264,6 +278,7 @@ export default function WardsPage() {
                 <option value="ICU">ICU</option>
               </select>
               <input
+                aria-label="Bed daily rate in INR"
                 type="number"
                 min={0}
                 required

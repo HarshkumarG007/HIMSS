@@ -214,7 +214,11 @@ function AdmissionsContent() {
         </div>
       )}
       {success && (
-        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"
+        >
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{success}</span>
         </div>
@@ -233,10 +237,14 @@ function AdmissionsContent() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="admit-patient"
+              className="mb-1 block text-xs font-medium text-slate-700"
+            >
               Patient *
             </label>
             <select
+              id="admit-patient"
               required
               value={patientId}
               onChange={(e) => setPatientId(e.target.value)}
@@ -252,10 +260,14 @@ function AdmissionsContent() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="admit-doctor"
+              className="mb-1 block text-xs font-medium text-slate-700"
+            >
               Attending Doctor *
             </label>
             <select
+              id="admit-doctor"
               required
               value={attendingDoctorId}
               onChange={(e) => {
@@ -276,10 +288,14 @@ function AdmissionsContent() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="admit-department"
+              className="mb-1 block text-xs font-medium text-slate-700"
+            >
               Department *
             </label>
             <input
+              id="admit-department"
               required
               value={department}
               onChange={(e) => setDepartment(e.target.value)}
@@ -288,10 +304,14 @@ function AdmissionsContent() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="admit-reason"
+              className="mb-1 block text-xs font-medium text-slate-700"
+            >
               Admission Reason *
             </label>
             <input
+              id="admit-reason"
               required
               value={reason}
               onChange={(e) => setReason(e.target.value)}
@@ -346,6 +366,7 @@ function AdmissionsContent() {
           <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
           <input
             type="text"
+            aria-label="Search admissions by UHID, patient, or bed number"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search UHID, patient, or bed #..."
@@ -466,7 +487,7 @@ function AdmissionsContent() {
 
 export default function AdmissionsPage() {
   return (
-    <Suspense fallback={<p className="p-6 text-sm text-slate-500">Loading...</p>}>
+    <Suspense fallback={<SkeletonTable rows={5} label="Loading admissions..." />}>
       <AdmissionsContent />
     </Suspense>
   );

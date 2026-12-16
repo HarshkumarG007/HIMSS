@@ -6,12 +6,17 @@ import { unauthorized } from "./errors";
 import { assertAuthenticated, assertRole, type AuthenticatedUser } from "./rbac";
 
 export const SESSION_COOKIE_NAME = "hims_session";
-const SESSION_TTL_SECONDS = 60 * 60 * 12; // 12 hours
+const SESSION_TTL_SECONDS = 60 * 60 * 8; // 8 hours
+export const JWT_ISSUER = "himss-portal";
+export const JWT_AUDIENCE = "himss-web";
+
+let warnedShortSecret = false;
 
 interface SessionPayload {
   sub: string;
   role: UserRole;
   name: string;
+  ver?: number;
 }
 
 export function getJwtSecretKey(): Uint8Array {
@@ -25,6 +30,16 @@ export function getJwtSecretKey(): Uint8Array {
   if (secret.length < 16) {
     throw new Error("AUTH_SECRET must be at least 16 characters long");
   }
+  if (
+    process.env.NODE_ENV === "production" &&
+    secret.length < 32 &&
+    !warnedShortSecret
+  ) {
+    warnedShortSecret = true;
+    console.warn(
+      "[AUTH_CONFIG] AUTH_SECRET is shorter than recommended 32 characters; rotate to 32+ chars."
+    );
+  }
   return new TextEncoder().encode(secret);
 }
 
@@ -32,8 +47,11 @@ export async function signSessionToken(payload: SessionPayload): Promise<string>
   return new SignJWT({
     role: payload.role,
     name: payload.name,
+    ver: payload.ver ?? 1,
   })
     .setProtectedHeader({ alg: "HS256" })
+    .setIssuer(JWT_ISSUER)
+    .setAudience(JWT_AUDIENCE)
     .setSubject(payload.sub)
     .setIssuedAt()
     .setExpirationTime(`${SESSION_TTL_SECONDS}s`)
@@ -44,7 +62,10 @@ export async function verifySessionToken(
   token: string
 ): Promise<SessionPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, getJwtSecretKey());
+    const { payload } = await jwtVerify(token, getJwtSecretKey(), {
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE,
+    });
     if (
       typeof payload.sub !== "string" ||
       typeof payload.role !== "string" ||
@@ -56,6 +77,7 @@ export async function verifySessionToken(
       sub: payload.sub,
       role: payload.role as UserRole,
       name: payload.name,
+      ver: typeof payload.ver === "number" ? payload.ver : 1,
     };
   } catch {
     return null;
@@ -104,6 +126,7 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
       email: true,
       role: true,
       active: true,
+      sessionVersion: true,
       doctorProfile: {
         select: { id: true },
       },
@@ -111,6 +134,11 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
   });
 
   if (!user || !user.active) {
+    return null;
+  }
+
+  const dbSessionVer = user.sessionVersion ?? 1;
+  if ((payload.ver ?? 1) !== dbSessionVer) {
     return null;
   }
 

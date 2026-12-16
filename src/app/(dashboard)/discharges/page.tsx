@@ -191,7 +191,11 @@ function DischargesContent() {
         </div>
       )}
       {success && (
-        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-800">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-800"
+        >
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{success}</span>
         </div>
@@ -215,10 +219,14 @@ function DischargesContent() {
 
           <div className="grid gap-4 lg:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="discharge-admission"
+                className="mb-1 block text-xs font-medium text-slate-700"
+              >
                 Active Admission *
               </label>
               <select
+                id="discharge-admission"
                 required
                 value={admissionId}
                 onChange={(e) => {
@@ -287,10 +295,14 @@ function DischargesContent() {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="discharge-diagnosis"
+                className="mb-1 block text-xs font-medium text-slate-700"
+              >
                 Final Diagnosis *
               </label>
               <input
+                id="discharge-diagnosis"
                 required
                 value={diagnosis}
                 onChange={(e) => setDiagnosis(e.target.value)}
@@ -299,10 +311,14 @@ function DischargesContent() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="discharge-followup"
+                className="mb-1 block text-xs font-medium text-slate-700"
+              >
                 Follow-up Instructions (Optional)
               </label>
               <input
+                id="discharge-followup"
                 value={followUp}
                 onChange={(e) => setFollowUp(e.target.value)}
                 placeholder="e.g. OPD review after 7 days"
@@ -313,10 +329,14 @@ function DischargesContent() {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="discharge-summary"
+                className="mb-1 block text-xs font-medium text-slate-700"
+              >
                 Discharge Summary *
               </label>
               <textarea
+                id="discharge-summary"
                 required
                 rows={3}
                 value={summary}
@@ -326,10 +346,14 @@ function DischargesContent() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="discharge-advice"
+                className="mb-1 block text-xs font-medium text-slate-700"
+              >
                 Discharge Advice *
               </label>
               <textarea
+                id="discharge-advice"
                 required
                 rows={3}
                 value={advice}
@@ -342,8 +366,12 @@ function DischargesContent() {
 
           {hasOutstandingDues && role === "ADMIN" && (
             <div className="space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-4">
-              <label className="flex items-center gap-2 text-sm font-medium text-amber-900">
+              <label
+                htmlFor="discharge-allow-override"
+                className="flex items-center gap-2 text-sm font-medium text-amber-900"
+              >
                 <input
+                  id="discharge-allow-override"
                   type="checkbox"
                   checked={allowOverride}
                   onChange={(e) => {
@@ -362,7 +390,10 @@ function DischargesContent() {
                 <div className="space-y-3">
                   <div>
                     <div className="mb-1 flex items-center justify-between gap-2">
-                      <label className="block text-xs font-medium text-amber-900">
+                      <label
+                        htmlFor="discharge-override-reason"
+                        className="block text-xs font-medium text-amber-900"
+                      >
                         Mandatory Audit Reason *
                       </label>
                       <span
@@ -376,6 +407,7 @@ function DischargesContent() {
                       </span>
                     </div>
                     <input
+                      id="discharge-override-reason"
                       required
                       minLength={10}
                       value={overrideReason}
@@ -384,8 +416,12 @@ function DischargesContent() {
                       className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm"
                     />
                   </div>
-                  <label className="flex items-start gap-2 text-xs text-amber-950">
+                  <label
+                    htmlFor="discharge-override-ack"
+                    className="flex items-start gap-2 text-xs text-amber-950"
+                  >
                     <input
+                      id="discharge-override-ack"
                       type="checkbox"
                       required
                       checked={overrideAcknowledged}
@@ -504,7 +540,7 @@ function DischargesContent() {
 
 export default function DischargesPage() {
   return (
-    <Suspense fallback={<p className="p-6 text-sm text-slate-500">Loading...</p>}>
+    <Suspense fallback={<SkeletonTable rows={4} label="Loading discharges..." />}>
       <DischargesContent />
     </Suspense>
   );

@@ -92,8 +92,13 @@ async function assertBillMutable(tx: Prisma.TransactionClient, billId: string) {
 export async function listBills(params: {
   paymentStatus?: PaymentStatus;
   q?: string;
+  page?: number;
+  limit?: number;
 }) {
   const q = (params.q ?? "").trim();
+  const limit = Math.min(100, Math.max(1, params.limit ?? 100));
+  const page = Math.max(1, params.page ?? 1);
+  const skip = (page - 1) * limit;
 
   return prisma.bill.findMany({
     where: {
@@ -119,6 +124,8 @@ export async function listBills(params: {
       },
       _count: { select: { items: true, payments: true } },
     },
+    take: limit,
+    skip,
     orderBy: { createdAt: "desc" },
   });
 }
@@ -491,6 +498,20 @@ export async function recordPayment(
         reference: input.reference ?? null,
         paidAt,
         recordedById: actorUserId,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId,
+        action: "PAYMENT_RECORDED",
+        entityType: "Bill",
+        entityId: billId,
+        details: {
+          amountPaise: input.amountPaise,
+          mode: input.mode,
+          reference: input.reference ?? null,
+        },
       },
     });
 

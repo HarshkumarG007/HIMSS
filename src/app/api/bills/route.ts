@@ -4,6 +4,7 @@ import { requireRole } from "@/lib/auth";
 import { created, handleApiError, ok } from "@/lib/api-response";
 import { createBill, listBills } from "@/services/billing-service";
 import { createBillSchema } from "@/validators/billing";
+import { parseListPagination } from "@/validators/common";
 
 export async function GET(request: NextRequest) {
   try {
@@ -16,10 +17,13 @@ export async function GET(request: NextRequest) {
       rawStatus === "PAID"
         ? (rawStatus as PaymentStatus)
         : undefined;
+    const { page, limit } = parseListPagination(sp, 100);
 
     const bills = await listBills({
       paymentStatus,
       q: sp.get("q") ?? undefined,
+      page,
+      limit,
     });
     return ok({ bills });
   } catch (error) {

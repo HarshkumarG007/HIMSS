@@ -133,12 +133,17 @@ export async function listAdmissions(
   params: {
     status?: AdmissionStatus;
     q?: string;
+    page?: number;
+    limit?: number;
   },
   actor?: AuthenticatedUser
 ) {
   const q = (params.q ?? "").trim();
   const isDoctor = actor?.role === "DOCTOR";
   const doctorId = actor?.doctorId ?? "__unlinked_doctor__";
+  const limit = Math.min(100, Math.max(1, params.limit ?? 100));
+  const page = Math.max(1, params.page ?? 1);
+  const skip = (page - 1) * limit;
 
   return prisma.admission.findMany({
     where: {
@@ -188,6 +193,8 @@ export async function listAdmissions(
         : {}),
       discharge: true,
     },
+    take: limit,
+    skip,
     orderBy: { admissionAt: "desc" },
   });
 }
@@ -382,6 +389,20 @@ export async function createAdmission(
       admissionId: admission.id,
       taxRateBps: getDefaultTaxRateBps(),
       items: [],
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId,
+        action: "ADMISSION_CREATED",
+        entityType: "Admission",
+        entityId: admission.id,
+        details: {
+          patientId: input.patientId,
+          bedId: input.bedId,
+          attendingDoctorId: input.attendingDoctorId,
+        },
+      },
     });
 
     return {

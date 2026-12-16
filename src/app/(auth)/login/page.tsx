@@ -3,6 +3,7 @@
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Activity, Lock, Mail, ShieldCheck, AlertCircle } from "lucide-react";
+import { getSafePostLoginPath } from "@/lib/redirect";
 
 const DEMO_ACCOUNTS = [
   {
@@ -53,7 +54,7 @@ function LoginForm() {
         return;
       }
 
-      router.push(nextPath.startsWith("/") ? nextPath : "/dashboard");
+      router.push(getSafePostLoginPath(nextPath));
       router.refresh();
     } catch {
       setError("Network error while signing in. Please try again.");

@@ -19,23 +19,38 @@ const PROTECTED_PREFIXES = [
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 function isSameOrigin(request: NextRequest): boolean {
-  const originHeader = request.headers.get("origin");
-  if (!originHeader) {
-    return true;
-  }
   const forwardedHost = request.headers.get("x-forwarded-host");
   const expectedHost =
     (forwardedHost ? forwardedHost.split(",")[0]?.trim() : null) ??
     request.headers.get("host");
-  if (!expectedHost) {
+
+  const originHeader = request.headers.get("origin");
+  if (originHeader) {
+    if (!expectedHost) return false;
+    try {
+      return new URL(originHeader).host === expectedHost;
+    } catch {
+      return false;
+    }
+  }
+
+  // Browser cross-site requests omitting Origin still carry Sec-Fetch-Site or Referer
+  const secFetchSite = request.headers.get("sec-fetch-site")?.toLowerCase();
+  if (secFetchSite === "cross-site") {
     return false;
   }
-  try {
-    const originUrl = new URL(originHeader);
-    return originUrl.host === expectedHost;
-  } catch {
-    return false;
+
+  const refererHeader = request.headers.get("referer");
+  if (refererHeader) {
+    if (!expectedHost) return false;
+    try {
+      return new URL(refererHeader).host === expectedHost;
+    } catch {
+      return false;
+    }
   }
+
+  return true;
 }
 
 export async function proxy(request: NextRequest) {

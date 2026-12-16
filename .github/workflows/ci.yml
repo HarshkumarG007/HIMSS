@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AUTH_SECRET: ci-only-placeholder-secret-at-least-32-chars-long
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/himss_ci
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit and integration tests
+        run: npx vitest run
+
+      - name: Production build
+        run: npm run build
+
+      - name: Dependency vulnerability gate (critical runtime)
+        run: npm audit --omit=dev --audit-level=critical
+
+      - name: Dependency vulnerability report (high)
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high

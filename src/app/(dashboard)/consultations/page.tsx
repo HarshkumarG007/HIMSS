@@ -7,6 +7,7 @@ import { Stethoscope, Plus, Trash2, AlertCircle, CheckCircle2 } from "lucide-rea
 import { apiFetch } from "@/lib/client-api";
 import { formatDateTime } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
+import { SkeletonTable } from "@/components/LoadingSkeleton";
 
 interface AppointmentItem {
   id: string;
@@ -220,13 +221,20 @@ function ConsultationsContent() {
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+        >
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
       {success && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"
+        >
           <div className="flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
             <span>{success}</span>
@@ -243,7 +251,7 @@ function ConsultationsContent() {
       )}
 
       {loading ? (
-        <p className="text-sm text-slate-500">Loading assigned appointments...</p>
+        <SkeletonTable rows={5} label="Loading assigned appointments..." />
       ) : appointments.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
           No active appointments available for consultation.
@@ -304,10 +312,14 @@ function ConsultationsContent() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
+                <label
+                  htmlFor="consult-symptoms"
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
                   Presenting Symptoms *
                 </label>
                 <textarea
+                  id="consult-symptoms"
                   required
                   rows={3}
                   value={symptoms}
@@ -317,10 +329,14 @@ function ConsultationsContent() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
+                <label
+                  htmlFor="consult-diagnosis"
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
                   Provisional / Clinical Diagnosis *
                 </label>
                 <textarea
+                  id="consult-diagnosis"
                   required
                   rows={3}
                   value={diagnosis}
@@ -333,10 +349,14 @@ function ConsultationsContent() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
+                <label
+                  htmlFor="consult-notes"
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
                   Visit Notes *
                 </label>
                 <textarea
+                  id="consult-notes"
                   required
                   rows={3}
                   value={notes}
@@ -346,10 +366,14 @@ function ConsultationsContent() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
+                <label
+                  htmlFor="consult-advice"
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
                   Patient Advice / Follow-Up *
                 </label>
                 <textarea
+                  id="consult-advice"
                   required
                   rows={3}
                   value={advice}
@@ -382,6 +406,7 @@ function ConsultationsContent() {
                   className="grid gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-5"
                 >
                   <input
+                    aria-label={`Medicine name for row ${idx + 1}`}
                     placeholder="Medicine name"
                     value={rx.medicineName}
                     onChange={(e) =>
@@ -390,6 +415,7 @@ function ConsultationsContent() {
                     className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   />
                   <input
+                    aria-label={`Dosage for row ${idx + 1}`}
                     placeholder="Dosage (e.g. 500mg)"
                     value={rx.dosage}
                     onChange={(e) =>
@@ -398,6 +424,7 @@ function ConsultationsContent() {
                     className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   />
                   <input
+                    aria-label={`Frequency for row ${idx + 1}`}
                     placeholder="Freq (e.g. 1-0-1)"
                     value={rx.frequency}
                     onChange={(e) =>
@@ -406,6 +433,7 @@ function ConsultationsContent() {
                     className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   />
                   <input
+                    aria-label={`Duration for row ${idx + 1}`}
                     placeholder="Duration (e.g. 5 days)"
                     value={rx.duration}
                     onChange={(e) =>
@@ -415,6 +443,7 @@ function ConsultationsContent() {
                   />
                   <div className="flex items-center gap-1.5">
                     <input
+                      aria-label={`Instructions for row ${idx + 1}`}
                       placeholder="Instructions"
                       value={rx.instructions}
                       onChange={(e) =>
@@ -461,7 +490,7 @@ function ConsultationsContent() {
 
 export default function ConsultationsPage() {
   return (
-    <Suspense fallback={<p className="p-6 text-sm text-slate-500">Loading...</p>}>
+    <Suspense fallback={<SkeletonTable rows={5} label="Loading consultations..." />}>
       <ConsultationsContent />
     </Suspense>
   );

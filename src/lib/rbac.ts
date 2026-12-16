@@ -19,6 +19,7 @@ export type Permission =
   | "patients:write"
   | "appointments:read"
   | "appointments:write"
+  | "appointments:status_own"
   | "consultations:read"
   | "consultations:write"
   | "wards:read"
@@ -44,6 +45,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "patients:write",
     "appointments:read",
     "appointments:write",
+    "appointments:status_own",
     "consultations:read",
     "consultations:write",
     "wards:read",
@@ -66,6 +68,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "patients:write",
     "appointments:read",
     "appointments:write",
+    "appointments:status_own",
     "wards:read",
     "admissions:read",
     "admissions:write",
@@ -80,6 +83,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "doctors:read",
     "patients:read",
     "appointments:read",
+    "appointments:status_own",
     "consultations:read",
     "consultations:write",
     "wards:read",

@@ -6,6 +6,7 @@ import { Search, FileBarChart2, AlertCircle } from "lucide-react";
 import { apiFetch } from "@/lib/client-api";
 import { formatDateTime, formatInr } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
+import { SkeletonTable } from "@/components/LoadingSkeleton";
 
 interface ReportRow {
   id: string;
@@ -86,6 +87,7 @@ export default function ReportsPage() {
           <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-slate-400" />
           <input
             type="text"
+            aria-label="Search report by UHID, patient, doctor, bed, or bill number"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search UHID, patient, doctor, bed, or bill #..."
@@ -94,6 +96,7 @@ export default function ReportsPage() {
         </div>
 
         <select
+          aria-label="Filter by admission status"
           value={admissionStatus}
           onChange={(e) => setAdmissionStatus(e.target.value)}
           className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-600"
@@ -104,6 +107,7 @@ export default function ReportsPage() {
         </select>
 
         <select
+          aria-label="Filter by payment status"
           value={paymentStatus}
           onChange={(e) => setPaymentStatus(e.target.value)}
           className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-600"
@@ -116,7 +120,10 @@ export default function ReportsPage() {
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+        >
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{error}</span>
         </div>
@@ -125,9 +132,7 @@ export default function ReportsPage() {
       {/* Results Table */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         {loading ? (
-          <p className="p-8 text-center text-sm text-slate-500">
-            Loading report records...
-          </p>
+          <SkeletonTable rows={5} label="Loading report records..." />
         ) : rows.length === 0 ? (
           <p className="p-8 text-center text-sm text-slate-500">
             No admission/billing records match the selected filters.

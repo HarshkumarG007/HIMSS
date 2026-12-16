@@ -14,8 +14,15 @@ import {
 import { formatPaiseToInr } from "@/lib/money";
 import type { AuthenticatedUser } from "@/lib/rbac";
 
-export async function listDischarges(params?: { q?: string }) {
+export async function listDischarges(params?: {
+  q?: string;
+  page?: number;
+  limit?: number;
+}) {
   const q = (params?.q ?? "").trim();
+  const limit = Math.min(100, Math.max(1, params?.limit ?? 100));
+  const page = Math.max(1, params?.page ?? 1);
+  const skip = (page - 1) * limit;
 
   return prisma.discharge.findMany({
     where: q
@@ -56,6 +63,8 @@ export async function listDischarges(params?: { q?: string }) {
         },
       },
     },
+    take: limit,
+    skip,
     orderBy: { dischargeAt: "desc" },
   });
 }
