@@ -154,8 +154,27 @@ export async function getAppointmentById(id: string, actor: AuthenticatedUser) {
   const appointment = await prisma.appointment.findUnique({
     where: { id },
     include: {
-      patient: true,
-      doctor: true,
+      patient: {
+        select: {
+          id: true,
+          uhid: true,
+          fullName: true,
+          ageYears: true,
+          gender: true,
+          ...(actor.role !== "DOCTOR" ? { phone: true } : {}),
+        },
+      },
+      doctor: {
+        select: {
+          id: true,
+          name: true,
+          department: true,
+          speciality: true,
+          availability: true,
+          consultationFeePaise: true,
+          active: true,
+        },
+      },
       consultation: { include: { prescriptions: true } },
     },
   });

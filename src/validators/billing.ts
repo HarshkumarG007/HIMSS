@@ -28,24 +28,65 @@ const billItemBaseSchema = z.object({
     .max(100000000),
 });
 
-export const billItemInputSchema = billItemBaseSchema.strict();
+export const billItemInputSchema = billItemBaseSchema
+  .strict()
+  .superRefine((data, ctx) => {
+    const lineTotal = data.quantity * data.unitPricePaise;
+    if (!Number.isSafeInteger(lineTotal) || lineTotal > 1_000_000_000) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["quantity"],
+        message: "Line item total cannot exceed ₹1,00,00,000 (1,000,000,000 paise)",
+      });
+    }
+  });
 
-export const updateBillItemSchema = billItemBaseSchema.partial().strict();
+export const updateBillItemSchema = billItemBaseSchema
+  .partial()
+  .strict()
+  .superRefine((data, ctx) => {
+    if (
+      data.quantity !== undefined &&
+      data.unitPricePaise !== undefined &&
+      data.quantity * data.unitPricePaise > 1_000_000_000
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["quantity"],
+        message: "Line item total cannot exceed ₹1,00,00,000 (1,000,000,000 paise)",
+      });
+    }
+  });
 
 export const createBillSchema = z
   .object({
     patientId: z.string().trim().min(1, "Patient is required"),
     admissionId: z.string().trim().min(1).optional().nullable(),
     appointmentId: z.string().trim().min(1).optional().nullable(),
-    discountPaise: z.coerce.number().int().min(0).default(0),
+    discountPaise: z.coerce.number().int().min(0).max(2_147_483_647).default(0),
     taxRateBps: z.coerce.number().int().min(0).max(10000).default(0),
     items: z.array(billItemInputSchema).max(50).default([]),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => {
+    const subtotal = data.items.reduce(
+      (sum, item) => sum + item.quantity * item.unitPricePaise,
+      0
+    );
+    const taxable = Math.max(0, subtotal - data.discountPaise);
+    const tax = Math.floor((taxable * data.taxRateBps + 5000) / 10000);
+    if (subtotal > 2_147_483_647 || taxable + tax > 2_147_483_647) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["items"],
+        message: "Combined bill total exceeds supported 32-bit maximum amount",
+      });
+    }
+  });
 
 export const updateBillAdjustmentsSchema = z
   .object({
-    discountPaise: z.coerce.number().int().min(0).optional(),
+    discountPaise: z.coerce.number().int().min(0).max(2_147_483_647).optional(),
     taxRateBps: z.coerce.number().int().min(0).max(10000).optional(),
   })
   .strict();
@@ -55,7 +96,8 @@ export const recordPaymentSchema = z
     amountPaise: z.coerce
       .number()
       .int("Payment amount must be integer paise")
-      .positive("Payment amount must be greater than zero"),
+      .positive("Payment amount must be greater than zero")
+      .max(2_147_483_647, "Payment amount exceeds supported maximum"),
     mode: z.enum(paymentModes),
     reference: z.string().trim().max(120).optional().nullable(),
     paidAt: z

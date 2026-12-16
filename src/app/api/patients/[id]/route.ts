@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { requireRole } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { handleApiError, ok } from "@/lib/api-response";
 import { getPatientProfile, updatePatient } from "@/services/patient-service";
 import { updatePatientSchema } from "@/validators/patient";
@@ -9,7 +9,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const actor = await requireRole(["ADMIN", "RECEPTION", "DOCTOR"]);
+    const actor = await requirePermission("patients:read");
     const { id } = await params;
     const patient = await getPatientProfile(id, actor);
     return ok({ patient });
@@ -23,11 +23,11 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await requireRole(["ADMIN", "RECEPTION"]);
+    const actor = await requirePermission("patients:write");
     const { id } = await params;
     const body = await request.json();
     const parsed = updatePatientSchema.parse(body);
-    const patient = await updatePatient(id, parsed);
+    const patient = await updatePatient(id, parsed, actor.id);
     return ok({ patient });
   } catch (error) {
     return handleApiError(error);

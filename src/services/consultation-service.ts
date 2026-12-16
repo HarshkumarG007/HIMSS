@@ -1,5 +1,7 @@
+import { Prisma } from "@prisma/client";
 import { prisma, withTransaction } from "@/lib/prisma";
 import { conflict, forbidden, notFound } from "@/lib/errors";
+import { lockAppointmentForUpdate } from "@/lib/db-locks";
 import type { AuthenticatedUser } from "@/lib/rbac";
 
 export async function listConsultations(actor: AuthenticatedUser) {
@@ -38,7 +40,15 @@ export async function saveConsultation(
   },
   actor: AuthenticatedUser
 ) {
+  if (actor.role !== "DOCTOR" || !actor.doctorId) {
+    throw forbidden(
+      "Only an authenticated doctor linked to the appointment may complete consultations"
+    );
+  }
+
   return withTransaction(async (tx) => {
+    await lockAppointmentForUpdate(tx, input.appointmentId);
+
     const appointment = await tx.appointment.findUnique({
       where: { id: input.appointmentId },
       include: { consultation: { select: { id: true } } },
@@ -48,7 +58,7 @@ export async function saveConsultation(
       throw notFound("Appointment not found");
     }
 
-    if (actor.role === "DOCTOR" && appointment.doctorId !== actor.doctorId) {
+    if (appointment.doctorId !== actor.doctorId) {
       throw forbidden("Doctors may only record consultations for their own appointments");
     }
 
@@ -56,60 +66,64 @@ export async function saveConsultation(
       throw conflict("Cannot record consultation for a cancelled appointment");
     }
 
-    if (appointment.status === "COMPLETED") {
+    if (appointment.status === "COMPLETED" || appointment.consultation) {
       throw conflict(
         "This consultation has already been completed and locked",
         "CONSULTATION_LOCKED"
       );
     }
 
-    const consultation = appointment.consultation
-      ? await tx.consultation.update({
-          where: { id: appointment.consultation.id },
-          data: {
-            symptoms: input.symptoms,
-            diagnosis: input.diagnosis,
-            notes: input.notes,
-            advice: input.advice,
-            prescriptions: {
-              deleteMany: {},
-              create: input.prescriptions.map((p) => ({
-                medicineName: p.medicineName,
-                dosage: p.dosage,
-                frequency: p.frequency,
-                duration: p.duration,
-                instructions: p.instructions ?? null,
-              })),
-            },
-          },
-          include: { prescriptions: true },
-        })
-      : await tx.consultation.create({
-          data: {
-            appointmentId: appointment.id,
-            patientId: appointment.patientId,
-            doctorId: appointment.doctorId,
-            symptoms: input.symptoms,
-            diagnosis: input.diagnosis,
-            notes: input.notes,
-            advice: input.advice,
-            prescriptions: {
-              create: input.prescriptions.map((p) => ({
-                medicineName: p.medicineName,
-                dosage: p.dosage,
-                frequency: p.frequency,
-                duration: p.duration,
-                instructions: p.instructions ?? null,
-              })),
-            },
-          },
-          include: { prescriptions: true },
-        });
-
-    await tx.appointment.update({
-      where: { id: appointment.id },
+    const transitioned = await tx.appointment.updateMany({
+      where: {
+        id: appointment.id,
+        status: { notIn: ["COMPLETED", "CANCELLED"] },
+      },
       data: { status: "COMPLETED" },
     });
+
+    if (transitioned.count !== 1) {
+      throw conflict(
+        "This consultation has already been completed and locked",
+        "CONSULTATION_LOCKED"
+      );
+    }
+
+    let consultation;
+    try {
+      consultation = await tx.consultation.create({
+        data: {
+          appointmentId: appointment.id,
+          patientId: appointment.patientId,
+          doctorId: appointment.doctorId,
+          authoredByUserId: actor.id,
+          symptoms: input.symptoms,
+          diagnosis: input.diagnosis,
+          notes: input.notes,
+          advice: input.advice,
+          prescriptions: {
+            create: input.prescriptions.map((p) => ({
+              medicineName: p.medicineName,
+              dosage: p.dosage,
+              frequency: p.frequency,
+              duration: p.duration,
+              instructions: p.instructions ?? null,
+            })),
+          },
+        },
+        include: { prescriptions: true },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        throw conflict(
+          "This consultation has already been completed and locked",
+          "CONSULTATION_LOCKED"
+        );
+      }
+      throw error;
+    }
 
     await tx.auditLog.create({
       data: {
@@ -121,6 +135,7 @@ export async function saveConsultation(
           appointmentId: appointment.id,
           patientId: appointment.patientId,
           doctorId: appointment.doctorId,
+          authoredByUserId: actor.id,
         },
       },
     });

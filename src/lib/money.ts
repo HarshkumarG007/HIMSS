@@ -1,5 +1,8 @@
 import { unprocessable } from "./errors";
 
+export const MAX_PAISE_INT4 = 2_147_483_647;
+export const MAX_LINE_ITEM_PAISE = 1_000_000_000;
+
 export type ComputedPaymentStatus = "UNPAID" | "PARTIALLY_PAID" | "PAID";
 
 export interface BillCalculationInput {
@@ -30,7 +33,18 @@ export function computeLineTotalPaise(
   if (!Number.isInteger(unitPricePaise) || unitPricePaise < 0) {
     throw unprocessable("Unit price must be a non-negative integer (paise)");
   }
-  return quantity * unitPricePaise;
+  const totalPaise = quantity * unitPricePaise;
+  if (
+    !Number.isSafeInteger(totalPaise) ||
+    totalPaise > MAX_LINE_ITEM_PAISE ||
+    totalPaise > MAX_PAISE_INT4
+  ) {
+    throw unprocessable(
+      "Bill item line total exceeds the supported maximum limit",
+      "AMOUNT_OVERFLOW"
+    );
+  }
+  return totalPaise;
 }
 
 export function calculateBillTotals(
@@ -39,18 +53,25 @@ export function calculateBillTotals(
   const { itemTotalsPaise, discountPaise, taxRateBps, paymentAmountsPaise } =
     input;
 
-  if (!Number.isInteger(discountPaise) || discountPaise < 0) {
-    throw unprocessable("Discount must be a non-negative integer (paise)");
+  if (!Number.isInteger(discountPaise) || discountPaise < 0 || discountPaise > MAX_PAISE_INT4) {
+    throw unprocessable("Discount must be a valid non-negative integer (paise)");
   }
   if (!Number.isInteger(taxRateBps) || taxRateBps < 0 || taxRateBps > 10000) {
     throw unprocessable("Tax rate must be between 0 and 10000 basis points");
   }
 
   const subtotalPaise = itemTotalsPaise.reduce((sum, val) => {
-    if (!Number.isInteger(val) || val < 0) {
-      throw unprocessable("Bill item total must be non-negative integer paise");
+    if (!Number.isInteger(val) || val < 0 || val > MAX_PAISE_INT4) {
+      throw unprocessable("Bill item total must be valid non-negative integer paise");
     }
-    return sum + val;
+    const next = sum + val;
+    if (!Number.isSafeInteger(next) || next > MAX_PAISE_INT4) {
+      throw unprocessable(
+        "Bill subtotal exceeds maximum supported integer amount",
+        "BILL_TOTAL_OVERFLOW"
+      );
+    }
+    return next;
   }, 0);
 
   if (discountPaise > subtotalPaise) {
@@ -64,12 +85,25 @@ export function calculateBillTotals(
   // Integer half-up division avoids intermediate floating-point rounding drift
   const taxPaise = Math.floor((taxablePaise * taxRateBps + 5000) / 10000);
   const grandTotalPaise = taxablePaise + taxPaise;
+  if (!Number.isSafeInteger(grandTotalPaise) || grandTotalPaise > MAX_PAISE_INT4) {
+    throw unprocessable(
+      "Bill grand total exceeds maximum supported integer amount",
+      "BILL_TOTAL_OVERFLOW"
+    );
+  }
 
   const amountPaidPaise = paymentAmountsPaise.reduce((sum, val) => {
-    if (!Number.isInteger(val) || val <= 0) {
-      throw unprocessable("Payment amount must be positive integer paise");
+    if (!Number.isInteger(val) || val <= 0 || val > MAX_PAISE_INT4) {
+      throw unprocessable("Payment amount must be valid positive integer paise");
     }
-    return sum + val;
+    const next = sum + val;
+    if (!Number.isSafeInteger(next) || next > MAX_PAISE_INT4) {
+      throw unprocessable(
+        "Total paid amount exceeds maximum supported integer amount",
+        "BILL_TOTAL_OVERFLOW"
+      );
+    }
+    return next;
   }, 0);
 
   if (amountPaidPaise > grandTotalPaise) {

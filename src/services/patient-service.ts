@@ -1,24 +1,16 @@
 import { prisma, withTransaction } from "@/lib/prisma";
-import { conflict, forbidden, notFound } from "@/lib/errors";
+import { lockPatientForUpdate, lockPatientIdentity } from "@/lib/db-locks";
+import { badRequest, conflict, forbidden, notFound } from "@/lib/errors";
 import { getIstYear } from "@/lib/ist";
+import {
+  normalizeCanonicalName,
+  normalizeCanonicalPhone,
+} from "@/lib/patient-identity";
 import { formatUhid } from "@/lib/uhid";
 import type { AuthenticatedUser } from "@/lib/rbac";
 import type { Gender, UserRole } from "@prisma/client";
 
-export function normalizeCanonicalPhone(phone: string): string {
-  const digits = phone.replace(/\D/g, "");
-  if (digits.length === 12 && digits.startsWith("91")) {
-    return digits.slice(2);
-  }
-  if (digits.length === 11 && digits.startsWith("0")) {
-    return digits.slice(1);
-  }
-  return digits;
-}
-
-export function normalizeCanonicalName(name: string): string {
-  return name.trim().replace(/\s+/g, " ").toLowerCase();
-}
+export { normalizeCanonicalName, normalizeCanonicalPhone };
 
 export async function listPatients(
   params: {
@@ -88,38 +80,57 @@ export async function listPatients(
   return { patients, total, page, limit };
 }
 
-export async function createPatient(input: {
-  fullName: string;
-  dateOfBirth?: string | null;
-  ageYears: number;
-  gender: Gender;
-  phone: string;
-  address: string;
-  emergencyContactName: string;
-  emergencyContactPhone: string;
-}) {
-  const normalizedTargetPhone = normalizeCanonicalPhone(input.phone);
-  const normalizedTargetName = normalizeCanonicalName(input.fullName);
+export async function createPatient(
+  input: {
+    fullName: string;
+    dateOfBirth?: string | null;
+    ageYears: number;
+    gender: Gender;
+    phone: string;
+    address: string;
+    emergencyContactName: string;
+    emergencyContactPhone: string;
+    confirmDuplicate?: boolean;
+    duplicateReviewReason?: string | null;
+  },
+  actorUserId?: string
+) {
+  const canonicalPhone = normalizeCanonicalPhone(input.phone);
+  const canonicalName = normalizeCanonicalName(input.fullName);
   const cleanName = input.fullName.trim().replace(/\s+/g, " ");
+  const reviewReason = input.duplicateReviewReason?.trim() || null;
+
+  if (input.confirmDuplicate && (!reviewReason || reviewReason.length < 10)) {
+    throw badRequest(
+      "A manual duplicate review reason of at least 10 characters is required",
+      { duplicateReviewReason: ["Provide at least 10 characters"] }
+    );
+  }
 
   return withTransaction(async (tx) => {
+    await lockPatientIdentity(tx, canonicalName, canonicalPhone);
+
     const candidates = await tx.patient.findMany({
       where: {
-        fullName: { equals: cleanName, mode: "insensitive" },
+        OR: [
+          { canonicalName, canonicalPhone },
+          { fullName: { equals: cleanName, mode: "insensitive" } },
+        ],
       },
       select: { id: true, fullName: true, phone: true, uhid: true },
     });
 
     const duplicate = candidates.find(
       (c) =>
-        normalizeCanonicalName(c.fullName) === normalizedTargetName &&
-        normalizeCanonicalPhone(c.phone) === normalizedTargetPhone
+        normalizeCanonicalName(c.fullName) === canonicalName &&
+        normalizeCanonicalPhone(c.phone) === canonicalPhone
     );
 
-    if (duplicate) {
+    if (duplicate && !input.confirmDuplicate) {
       throw conflict(
         `A patient with matching name and phone already exists (${duplicate.uhid})`,
-        "DUPLICATE_PATIENT"
+        "DUPLICATE_PATIENT",
+        { duplicateUhid: [duplicate.uhid] }
       );
     }
 
@@ -132,19 +143,41 @@ export async function createPatient(input: {
 
     const uhid = formatUhid(year, counter.lastNumber);
 
-    return tx.patient.create({
+    const patient = await tx.patient.create({
       data: {
         uhid,
-        fullName: input.fullName.trim(),
+        fullName: cleanName,
+        canonicalName,
         dateOfBirth: input.dateOfBirth ? new Date(input.dateOfBirth) : null,
         ageYears: input.ageYears,
         gender: input.gender,
         phone: input.phone.trim(),
+        canonicalPhone,
         address: input.address.trim(),
         emergencyContactName: input.emergencyContactName.trim(),
         emergencyContactPhone: input.emergencyContactPhone.trim(),
       },
     });
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: actorUserId ?? null,
+        action: duplicate ? "PATIENT_DUPLICATE_CONFIRMED" : "PATIENT_CREATED",
+        entityType: "Patient",
+        entityId: patient.id,
+        details: {
+          uhid: patient.uhid,
+          ...(duplicate
+            ? {
+                matchedExistingUhid: duplicate.uhid,
+                duplicateReviewReason: reviewReason,
+              }
+            : {}),
+        },
+      },
+    });
+
+    return patient;
   });
 }
 
@@ -287,60 +320,118 @@ export async function updatePatient(
     address: string;
     emergencyContactName: string;
     emergencyContactPhone: string;
-  }>
+    confirmDuplicate: boolean;
+    duplicateReviewReason: string | null;
+  }>,
+  actorUserId?: string
 ) {
-  const existing = await prisma.patient.findUnique({
-    where: { id },
-    select: { id: true, fullName: true, phone: true },
-  });
-  if (!existing) {
-    throw notFound("Patient not found");
+  const reviewReason = input.duplicateReviewReason?.trim() || null;
+  if (input.confirmDuplicate && (!reviewReason || reviewReason.length < 10)) {
+    throw badRequest(
+      "A manual duplicate review reason of at least 10 characters is required",
+      { duplicateReviewReason: ["Provide at least 10 characters"] }
+    );
   }
 
-  if (input.fullName !== undefined || input.phone !== undefined) {
+  return withTransaction(async (tx) => {
+    await lockPatientForUpdate(tx, id);
+
+    const existing = await tx.patient.findUnique({
+      where: { id },
+      select: { id: true, uhid: true, fullName: true, phone: true },
+    });
+    if (!existing) {
+      throw notFound("Patient not found");
+    }
+
     const nextName = (input.fullName ?? existing.fullName).trim().replace(/\s+/g, " ");
     const nextPhone = (input.phone ?? existing.phone).trim();
-    const normalizedName = normalizeCanonicalName(nextName);
-    const normalizedPhone = normalizeCanonicalPhone(nextPhone);
+    const canonicalName = normalizeCanonicalName(nextName);
+    const canonicalPhone = normalizeCanonicalPhone(nextPhone);
 
-    const candidates = await prisma.patient.findMany({
-      where: {
-        id: { not: id },
-        fullName: { equals: nextName, mode: "insensitive" },
+    let duplicateMatchedUhid: string | null = null;
+    if (input.fullName !== undefined || input.phone !== undefined) {
+      await lockPatientIdentity(tx, canonicalName, canonicalPhone);
+
+      const candidates = await tx.patient.findMany({
+        where: {
+          id: { not: id },
+          OR: [
+            { canonicalName, canonicalPhone },
+            { fullName: { equals: nextName, mode: "insensitive" } },
+          ],
+        },
+        select: { id: true, fullName: true, phone: true, uhid: true },
+      });
+
+      const duplicate = candidates.find(
+        (c) =>
+          normalizeCanonicalName(c.fullName) === canonicalName &&
+          normalizeCanonicalPhone(c.phone) === canonicalPhone
+      );
+
+      if (duplicate) {
+        if (!input.confirmDuplicate) {
+          throw conflict(
+            `A patient with matching name and phone already exists (${duplicate.uhid})`,
+            "DUPLICATE_PATIENT",
+            { duplicateUhid: [duplicate.uhid] }
+          );
+        }
+        duplicateMatchedUhid = duplicate.uhid;
+      }
+    }
+
+    const changedFields = Object.entries(input)
+      .filter(
+        ([k, v]) =>
+          v !== undefined &&
+          k !== "confirmDuplicate" &&
+          k !== "duplicateReviewReason"
+      )
+      .map(([k]) => k);
+
+    const updated = await tx.patient.update({
+      where: { id },
+      data: {
+        ...(input.fullName !== undefined ? { fullName: nextName, canonicalName } : {}),
+        ...(input.dateOfBirth !== undefined
+          ? { dateOfBirth: input.dateOfBirth ? new Date(input.dateOfBirth) : null }
+          : {}),
+        ...(input.ageYears !== undefined ? { ageYears: input.ageYears } : {}),
+        ...(input.gender !== undefined ? { gender: input.gender } : {}),
+        ...(input.phone !== undefined ? { phone: nextPhone, canonicalPhone } : {}),
+        ...(input.address !== undefined ? { address: input.address.trim() } : {}),
+        ...(input.emergencyContactName !== undefined
+          ? { emergencyContactName: input.emergencyContactName.trim() }
+          : {}),
+        ...(input.emergencyContactPhone !== undefined
+          ? { emergencyContactPhone: input.emergencyContactPhone.trim() }
+          : {}),
       },
-      select: { id: true, fullName: true, phone: true, uhid: true },
     });
 
-    const duplicate = candidates.find(
-      (c) =>
-        normalizeCanonicalName(c.fullName) === normalizedName &&
-        normalizeCanonicalPhone(c.phone) === normalizedPhone
-    );
-    if (duplicate) {
-      throw conflict(
-        `A patient with matching name and phone already exists (${duplicate.uhid})`,
-        "DUPLICATE_PATIENT"
-      );
-    }
-  }
+    await tx.auditLog.create({
+      data: {
+        actorUserId: actorUserId ?? null,
+        action: duplicateMatchedUhid
+          ? "PATIENT_DUPLICATE_CONFIRMED"
+          : "PATIENT_UPDATED",
+        entityType: "Patient",
+        entityId: updated.id,
+        details: {
+          uhid: updated.uhid,
+          changedFields,
+          ...(duplicateMatchedUhid
+            ? {
+                matchedExistingUhid: duplicateMatchedUhid,
+                duplicateReviewReason: reviewReason,
+              }
+            : {}),
+        },
+      },
+    });
 
-  return prisma.patient.update({
-    where: { id },
-    data: {
-      ...(input.fullName !== undefined ? { fullName: input.fullName.trim() } : {}),
-      ...(input.dateOfBirth !== undefined
-        ? { dateOfBirth: input.dateOfBirth ? new Date(input.dateOfBirth) : null }
-        : {}),
-      ...(input.ageYears !== undefined ? { ageYears: input.ageYears } : {}),
-      ...(input.gender !== undefined ? { gender: input.gender } : {}),
-      ...(input.phone !== undefined ? { phone: input.phone.trim() } : {}),
-      ...(input.address !== undefined ? { address: input.address.trim() } : {}),
-      ...(input.emergencyContactName !== undefined
-        ? { emergencyContactName: input.emergencyContactName.trim() }
-        : {}),
-      ...(input.emergencyContactPhone !== undefined
-        ? { emergencyContactPhone: input.emergencyContactPhone.trim() }
-        : {}),
-    },
+    return updated;
   });
 }

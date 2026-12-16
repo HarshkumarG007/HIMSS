@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { requireRole } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { created, handleApiError, ok } from "@/lib/api-response";
 import { createPatient, listPatients } from "@/services/patient-service";
 import { paginationQuerySchema } from "@/validators/common";
@@ -7,7 +7,7 @@ import { createPatientSchema } from "@/validators/patient";
 
 export async function GET(request: NextRequest) {
   try {
-    const actor = await requireRole(["ADMIN", "RECEPTION", "DOCTOR"]);
+    const actor = await requirePermission("patients:read");
     const sp = request.nextUrl.searchParams;
     const query = paginationQuerySchema.parse({
       q: sp.get("q") ?? undefined,
@@ -28,10 +28,10 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    await requireRole(["ADMIN", "RECEPTION"]);
+    const actor = await requirePermission("patients:write");
     const body = await request.json();
     const parsed = createPatientSchema.parse(body);
-    const patient = await createPatient(parsed);
+    const patient = await createPatient(parsed, actor.id);
     return created({ patient });
   } catch (error) {
     return handleApiError(error);

@@ -4,11 +4,11 @@ import { calculateBillTotals, computeLineTotalPaise } from "@/lib/money";
 import { getIstYear } from "@/lib/ist";
 import { formatBillNumber } from "@/lib/uhid";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
-import type {
-  BillItemCategory,
-  PaymentMode,
-  PaymentStatus,
+import {
   Prisma,
+  type BillItemCategory,
+  type PaymentMode,
+  type PaymentStatus,
 } from "@prisma/client";
 
 async function recalculateBillInTx(
@@ -208,28 +208,51 @@ export async function createBillInTx(
 
   const billNumber = formatBillNumber(year, counter.lastNumber);
 
-  return tx.bill.create({
-    data: {
-      billNumber,
-      patientId: input.patientId,
-      admissionId: input.admissionId ?? null,
-      appointmentId: input.appointmentId ?? null,
-      subtotalPaise: totals.subtotalPaise,
-      discountPaise: totals.discountPaise,
-      taxRateBps: totals.taxRateBps,
-      taxPaise: totals.taxPaise,
-      grandTotalPaise: totals.grandTotalPaise,
-      amountPaidPaise: totals.amountPaidPaise,
-      balancePaise: totals.balancePaise,
-      paymentStatus: totals.paymentStatus,
-      items: { create: computedItems },
-    },
-    include: {
-      patient: { select: { id: true, uhid: true, fullName: true } },
-      items: true,
-      payments: true,
-    },
-  });
+  try {
+    return await tx.bill.create({
+      data: {
+        billNumber,
+        patientId: input.patientId,
+        admissionId: input.admissionId ?? null,
+        appointmentId: input.appointmentId ?? null,
+        subtotalPaise: totals.subtotalPaise,
+        discountPaise: totals.discountPaise,
+        taxRateBps: totals.taxRateBps,
+        taxPaise: totals.taxPaise,
+        grandTotalPaise: totals.grandTotalPaise,
+        amountPaidPaise: totals.amountPaidPaise,
+        balancePaise: totals.balancePaise,
+        paymentStatus: totals.paymentStatus,
+        items: { create: computedItems },
+      },
+      include: {
+        patient: { select: { id: true, uhid: true, fullName: true } },
+        items: true,
+        payments: true,
+      },
+    });
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      const target = String(error.meta?.target ?? "");
+      if (target.includes("admissionId")) {
+        throw conflict(
+          "A bill already exists for this IPD admission",
+          "DUPLICATE_ADMISSION_BILL"
+        );
+      }
+      if (target.includes("appointmentId")) {
+        throw conflict(
+          "A bill already exists for this appointment",
+          "DUPLICATE_APPOINTMENT_BILL"
+        );
+      }
+      throw conflict("Duplicate bill reference conflict", "DUPLICATE_BILL");
+    }
+    throw error;
+  }
 }
 
 export async function createBill(input: CreateBillInput) {

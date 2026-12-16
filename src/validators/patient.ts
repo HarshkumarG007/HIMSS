@@ -30,8 +30,32 @@ const patientBaseSchema = z.object({
     .min(2, "Emergency contact name is required")
     .max(120),
   emergencyContactPhone: phoneSchema,
+  confirmDuplicate: z.boolean().optional().default(false),
+  duplicateReviewReason: z.string().trim().max(300).optional().nullable(),
 });
 
-export const createPatientSchema = patientBaseSchema.strict();
+function validateDuplicateOverride(
+  data: { confirmDuplicate?: boolean; duplicateReviewReason?: string | null },
+  ctx: z.RefinementCtx
+) {
+  if (
+    data.confirmDuplicate &&
+    (!data.duplicateReviewReason || data.duplicateReviewReason.trim().length < 10)
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["duplicateReviewReason"],
+      message:
+        "Provide at least 10 characters explaining why this duplicate identity match is a distinct person",
+    });
+  }
+}
 
-export const updatePatientSchema = patientBaseSchema.partial().strict();
+export const createPatientSchema = patientBaseSchema
+  .strict()
+  .superRefine(validateDuplicateOverride);
+
+export const updatePatientSchema = patientBaseSchema
+  .partial()
+  .strict()
+  .superRefine(validateDuplicateOverride);
