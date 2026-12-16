@@ -682,4 +682,88 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
       });
     }
   });
+
+  it("preserves last active Admin under mixed concurrent deactivation + demotion race", async () => {
+    const ts = Date.now();
+    const mixA = await prisma.user.create({
+      data: {
+        name: "Mixed Admin A",
+        email: `mix-admin-a-${ts}@hims.demo`,
+        passwordHash: "synthetic-test-hash",
+        role: "ADMIN",
+        active: true,
+      },
+    });
+    const mixB = await prisma.user.create({
+      data: {
+        name: "Mixed Admin B",
+        email: `mix-admin-b-${ts}@hims.demo`,
+        passwordHash: "synthetic-test-hash",
+        role: "ADMIN",
+        active: true,
+      },
+    });
+
+    await prisma.user.update({
+      where: { id: adminActor.id },
+      data: { active: false },
+    });
+
+    try {
+      const actorA: AuthenticatedUser = {
+        id: mixA.id,
+        name: mixA.name,
+        email: mixA.email,
+        role: "ADMIN",
+        active: true,
+      };
+      const actorB: AuthenticatedUser = {
+        id: mixB.id,
+        name: mixB.name,
+        email: mixB.email,
+        role: "ADMIN",
+        active: true,
+      };
+
+      const [resDeactivate, resDemote] = await runWithBarrier([
+        () => updateUser(mixA.id, { active: false }, actorB),
+        () => updateUser(mixB.id, { role: "RECEPTION" }, actorA),
+      ]);
+
+      const settled = [resDeactivate, resDemote];
+      const ok = settled.filter((r) => r.status === "fulfilled");
+      const rej = settled.filter((r) => r.status === "rejected");
+
+      expect(ok).toHaveLength(1);
+      expect(rej).toHaveLength(1);
+      expect((rej[0] as PromiseRejectedResult).reason).toMatchObject({
+        statusCode: 422,
+        code: "CANNOT_REMOVE_LAST_ADMIN",
+      });
+
+      const activeAdmins = await prisma.user.count({
+        where: { role: "ADMIN", active: true },
+      });
+      expect(activeAdmins).toBe(1);
+    } finally {
+      await prisma.user.update({
+        where: { id: adminActor.id },
+        data: { active: true },
+      });
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SET LOCAL hims.allow_audit_purge = 'on'`;
+        await tx.auditLog.deleteMany({
+          where: {
+            OR: [
+              { actorUserId: { in: [mixA.id, mixB.id] } },
+              { entityId: { in: [mixA.id, mixB.id] } },
+            ],
+          },
+        });
+        await tx.user.deleteMany({
+          where: { id: { in: [mixA.id, mixB.id] } },
+        });
+      });
+    }
+  });
 });
