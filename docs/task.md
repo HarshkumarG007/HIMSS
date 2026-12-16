@@ -72,6 +72,7 @@
 - [x] Author portfolio-grade `README.md`, ASCII architecture, Mermaid workflows, and ADR journal — `Completed`
 - [x] Live walkthrough guide & verification checklist ([submission.md](submission.md)) — `Completed`
 - [x] Additive SQL `CHECK` constraints migration (`20261216000000_financial_check_constraints`), security HTTP headers (`next.config.ts`), and Batch C clinical UX upgrades (`BedPickerBoard`, `JourneyRail`, accessible `StatusBadge` icons, `LoadingSkeleton`, Escape/confirmation & override counter) — `Completed`
+- [x] Stage D security, privacy, concurrency, & governance remediation (`ca2a423` doctor isolation `R-01`; `fa63d00` `NOWAIT` bed concurrency & `422` discount & phone norm `R-10..R-12`; `67ad5fd` `sessionVersion` revocation, login rate-limit `429`, `AuditLog` immutability trigger, `Sec-Fetch-Site`/CSP, `zod@4.6.7`, a11y labels/skeletons, `.github/workflows/ci.yml`) verified against isolated Neon `audit-staging` (`13/13` checks passing) and `11` Vitest files (`68/68` tests) — `Completed`
 
 ## PHASE 9 — DEPLOYMENT
 - [x] Create & rename Vercel project (`himss-portal`) linked to `HarshkumarG007/HIMSS` & configure `AUTH_SECRET` — `Completed`

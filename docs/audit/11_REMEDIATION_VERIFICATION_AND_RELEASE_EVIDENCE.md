@@ -23,16 +23,31 @@
 
 ---
 
-## 2. Stage D Remediation Plan & Acceptance Gates *(Pending Execution Next)*
+## 2. Stage D Remediation Commits & Verification Evidence
 
-Every finding (`R-01`–`R-12`) will be remediated in clean incremental commits and verified via re-running both Vitest AND the live `audit-staging` Black-Box, Grey-Box, and Concurrency suite before release:
+All Stage D remediations were delivered cleanly across isolated commits (`ca2a423`, `fa63d00`, `67ad5fd`) and verified on both local mocked Vitest suites and real PostgreSQL (`audit-staging`) before migrating `production`:
 
-- [ ] **Commit D1 (`R-01` Clinical Privacy & Horizontal Isolation — Priority #1):**
-  - Scope `DOCTOR` strictly to own attending admissions (`listAdmissions`, `getAdmissionById`, `dashboard-service.ts`), own cared-for patients (`listPatients`, `getPatientProfile`), and strip peer clinical notes + all financial/billing data from `DOCTOR` responses across both `/api/*` and SSR `/dashboard/page.tsx`; replace `patient: true` with explicit DTO `select`s.
-- [ ] **Commit D2 (`R-10`, `R-12`, `R-11` Concurrency, Billing & Duplicate Integrity):**
-  - Replace queuing `FOR UPDATE` in `createAdmission` with non-blocking atomic CAS + `P2002`/`P2028` fast `409` error handling (`0` `500`s under 8-way bed burst); pre-validate `calculateBillTotals` inside `updateBillAdjustments` before `tx.bill.update` (`422 DISCOUNT_EXCEEDS_SUBTOTAL` instead of `500`); normalize Indian `+91`/`0` phone prefixes cleanly in `patient-service.ts`.
-- [ ] **Commit D3 (`R-02`, `R-03`, `R-04`, `R-06`, `R-07`, `R-08`, `R-09` Auth, CSRF, Immutable Audit, CI & A11y):**
-  - Additive Prisma migration adding `User.sessionVersion` (`ver`, `iss`, `aud` claims + increment on logout/password/role/status changes), `LoginAttempt` DB sliding-window throttling (`429 Retry-After`), and PostgreSQL `"AuditLog"` immutability trigger (with guarded `hims.allow_audit_purge` setting for local `reset-demo.ts` single-tx cleanup).
-  - Fix `/login` open redirect (`/^\/(?![/\\])/`), add `Sec-Fetch-Site: cross-site` & `Referer` guard in `src/proxy.ts`, add `Content-Security-Policy` in `next.config.ts`, expand audit events (`LOGIN_FAILED`, `ADMISSION_CREATED`, `CONSULTATION_COMPLETED`, `PAYMENT_RECORDED`), align `ROLE_PERMISSIONS.DOCTOR`, bound list queries (`take`/`limit`), upgrade `zod` safely (`R-05`), bind `htmlFor` + skeletons, and add `.github/workflows/ci.yml`.
-- [ ] **Final Release Verification Gate:**
-  - Re-run `audit-staging` Black-Box / Grey-Box / Concurrency checks (`0` `FAIL`s, `0` unintended `FINDING`s), run `typecheck`, `lint`, `vitest`, `npm audit --omit=dev`, `npm run build`, deploy production only after additive `prisma migrate deploy` succeeds, verify live `https://himss-portal.vercel.app/api/health` & security headers, and record exact post-remediation evidence here.
+- [x] **Commit `ca2a423` (`R-01` Clinical Privacy & Horizontal Isolation):**
+  - Scoped `DOCTOR` strictly to own attending admissions (`listAdmissions`, `getAdmissionById`, `listWardsWithBeds`, `dashboard-service.ts`), own cared-for patients (`listPatients`, `getPatientProfile`), stripped peer clinical notes and all billing/payment records from `DOCTOR` views/APIs (`403` on uninvolved patients/admissions/bills), and added `tests/integration/doctor-isolation.test.ts` (`4` tests).
+- [x] **Commit `fa63d00` (`R-10`, `R-12`, `R-11` Concurrency, Billing & Duplicate Integrity):**
+  - Added `lockBedNowait` (`NOWAIT` / `55P03`) + single CAS bed update + `P2028 -> 409` in `ward-admission-service.ts`; pre-validated `discountPaise > subtotalPaise` (`422 DISCOUNT_EXCEEDS_SUBTOTAL`) inside `recalculateBillInTx` + mapped `P2004 -> 422`; exported `normalizeCanonicalPhone` (`+91`/`0` Indian normalization); added `3` regression tests in `tests/integration/concurrency-locks.test.ts`.
+- [x] **Commit `67ad5fd` (`R-02`–`R-09` Auth, CSRF, Immutable Audit, CI, Zod 4 & A11y):**
+  - Added additive Prisma migration `20261216100000_auth_audit_security_hardening` (`User.sessionVersion`, `LoginAttempt`, `trg_audit_log_immutable` trigger enforcing append-only `AuditLog`), atomic single-tx `reset-demo.ts`, `getSafePostLoginPath` open-redirect guard, `Sec-Fetch-Site: cross-site` & `Referer` checks in `src/proxy.ts`, `Content-Security-Policy` in `next.config.ts`, `8h` JWT TTL + `iss`/`aud`/`ver` verification, expanded `AuditLog` events (`LOGIN_*`, `CONSULTATION_COMPLETED`, `ADMISSION_CREATED`, `PAYMENT_RECORDED`), `appointments:status_own` RBAC sync, `limit <= 100` list caps, `zod@4.6.7`, accessible labels/skeletons/alerts across pages, `.github/workflows/ci.yml`, `tests/unit/rate-limit.test.ts`, and `tests/unit/session-revocation.test.ts`.
+
+### Post-Remediation Verification Matrix (Pre-Release Gate)
+
+| Check / Suite | Environment | Outcome | Observed Result |
+|---|---|---|---|
+| `npm run typecheck` | Local (`67ad5fd`) | **PASS** | `tsc --noEmit` (`0` errors) |
+| `npm run lint` | Local (`67ad5fd`) | **PASS** | `eslint` (`0` errors) |
+| `npx vitest run` | Local (`67ad5fd`) | **PASS** | `11` files, `68/68` tests passing (mocked DB) |
+| `npm run build` | Local (`67ad5fd`) | **PASS** | `45` routes built cleanly (`Next.js 16.5.1 Turbopack`) |
+| `npm audit --omit=dev --audit-level=critical` | Local (`zod@4.6.7`) | **PASS** | `0` critical runtime advisories (`4 high` remain in `@prisma/config@6.19.3` transitive CLI deps; tracked in CI) |
+| Isolated `reset-demo.ts` Guard + Atomic Restore (`task-2219`) | `audit-staging` (`br-wild-block-av7xfwnw`) | **PASS** | Aborted without `ALLOW_DEMO_RESET="true"`; atomic restore seeded cleanly (`users=4, doctors=4, wards=3, beds=10, patients=4, appointments=2, admissions=1, bills=1`) |
+| Post-D3 Full Stage D Staging Suite (`task-2219`) | `audit-staging` (`br-wild-block-av7xfwnw`) | **PASS** | `13/13` checks passing (`checksFailed=0`, `78` HTTP requests, `p50=2872ms`, `p95=11925ms`): `R06` CSP/CSRF (`403`), `R02` rate limit (`429 Retry-After=300`), `R04` logout replay (`401`), `R01` uninvolved (`403`/`0`) + shared-patient filtering, `R12` `422`, `R10` `8`-way bed race (`201=1, 409=7, 5xx=0`), `CC03` pay race (`201=1, rej=4`), `CC04` discharge race (`201=1, 409=1`), `R07` SQL `UPDATE`/`DELETE` blocked by trigger, `DB03` invariants clean |
+| `npx prisma migrate deploy` + `verify:invariants` (`task-2243`) | Neon `production` (`br-snowy-mountain-avv99u0g`) | **PASS** | Applied additive migration `20261216100000_auth_audit_security_hardening` with zero data loss; `INVARIANTS OK: 1 occupied bed(s) == 1 active admission(s); 1 bill(s) verified cleanly.` |
+
+### Explicit Remaining Untested Controls
+
+- **Live Browser Assistive Tech / WCAG Contrast DOM Audit:** Chrome remote debugging (`DevToolsActivePort`) was unavailable during audit execution; code-level labels/skeletons/alerts were added and compiled cleanly, while runtime contrast/screen-reader sweep remains pending live Chrome attach.
+- **Private Cloud Infrastructure & Compliance Sign-Off:** Private Vercel/Neon IAM boundaries, backup restore RTO tests, and legal DPDP Act 2023 DPO review sit outside code verification scope.
