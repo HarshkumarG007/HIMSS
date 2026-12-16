@@ -13,9 +13,11 @@ function getRawClient(tx: Prisma.TransactionClient): RawQueryClient | null {
 }
 
 /**
- * Row-level locking helpers enforcing the canonical lock hierarchy:
- * Bill -> Admission -> Bed.
- * Always acquire locks in this order inside database transactions to prevent deadlocks.
+ * Global Lock Hierarchy across HIS transactional workflows (deadlock prevention):
+ *   - Patient identity domain : pg_advisory_xact_lock(patient_identity) -> Patient
+ *   - Clinical consultation   : Appointment (FOR UPDATE) -> Consultation
+ *   - Inpatient & financial   : Bill -> Admission -> Bed (createAdmission acquires Bed NOWAIT before inserting new Admission/Bill rows)
+ *   - Admin governance domain : Active ADMIN User rows (ORDER BY id ASC FOR UPDATE)
  */
 export async function lockBillForUpdate(
   tx: Prisma.TransactionClient,
@@ -51,6 +53,59 @@ export async function lockBedForUpdate(
   const client = getRawClient(tx);
   if (!client) return;
   await client.$queryRaw!`SELECT "id" FROM "Bed" WHERE "id" = ${bedId} FOR UPDATE`;
+}
+
+export async function lockAppointmentForUpdate(
+  tx: Prisma.TransactionClient,
+  appointmentId: string
+): Promise<void> {
+  const client = getRawClient(tx);
+  if (!client) return;
+  await client.$queryRaw!`SELECT "id" FROM "Appointment" WHERE "id" = ${appointmentId} FOR UPDATE`;
+}
+
+export async function lockPatientForUpdate(
+  tx: Prisma.TransactionClient,
+  patientId: string
+): Promise<void> {
+  const client = getRawClient(tx);
+  if (!client) return;
+  await client.$queryRaw!`SELECT "id" FROM "Patient" WHERE "id" = ${patientId} FOR UPDATE`;
+}
+
+/**
+ * Serializes patient registration/updates strictly for the same canonical (name, phone)
+ * without globally locking other patients or blocking distinct family members sharing a phone.
+ */
+export async function lockPatientIdentity(
+  tx: Prisma.TransactionClient,
+  canonicalName: string,
+  canonicalPhone: string
+): Promise<void> {
+  const client = getRawClient(tx);
+  if (!client) return;
+  const lockKey = `patient_identity:${canonicalName}:${canonicalPhone}`;
+  await client.$queryRaw!`
+    SELECT 1 AS locked
+    FROM (SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))) AS _advisory_lock
+  `;
+}
+
+/**
+ * Locks active ADMIN accounts deterministically (sorted id ASC) before disabling/demoting
+ * any Admin so concurrent requests cannot eliminate the last active administrator.
+ */
+export async function lockActiveAdminsForUpdate(
+  tx: Prisma.TransactionClient
+): Promise<void> {
+  const client = getRawClient(tx);
+  if (!client) return;
+  await client.$queryRaw!`
+    SELECT "id" FROM "User"
+    WHERE "role" = 'ADMIN' AND "active" = true
+    ORDER BY "id" ASC
+    FOR UPDATE
+  `;
 }
 
 /**

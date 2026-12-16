@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { requireRole } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { created, handleApiError, ok } from "@/lib/api-response";
 import { listConsultations, saveConsultation } from "@/services/consultation-service";
 import { createConsultationSchema } from "@/validators/consultation";
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const actor = await requireRole(["ADMIN", "DOCTOR"]);
+    const actor = await requirePermission("consultations:read");
     const consultations = await listConsultations(actor);
     return ok({ consultations });
   } catch (error) {
@@ -18,7 +18,7 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const actor = await requireRole(["ADMIN", "DOCTOR"]);
+    const actor = await requirePermission("consultations:write");
     const body = await request.json();
     const parsed = createConsultationSchema.parse(body);
     const consultation = await saveConsultation(parsed, actor);

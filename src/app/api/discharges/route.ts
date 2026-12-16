@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { requireRole } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { created, handleApiError, ok } from "@/lib/api-response";
 import { listDischarges, processDischarge } from "@/services/discharge-service";
 import { parseListPagination } from "@/validators/common";
@@ -7,7 +7,7 @@ import { createDischargeSchema } from "@/validators/discharge";
 
 export async function GET(request: NextRequest) {
   try {
-    await requireRole(["ADMIN", "RECEPTION"]);
+    await requirePermission("discharge:process");
     const sp = request.nextUrl.searchParams;
     const q = sp.get("q") ?? undefined;
     const { page, limit } = parseListPagination(sp, 100);
@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const actor = await requireRole(["ADMIN", "RECEPTION"]);
+    const actor = await requirePermission("discharge:process");
     const body = await request.json();
     const parsed = createDischargeSchema.parse(body);
     const result = await processDischarge(parsed, actor);

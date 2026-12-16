@@ -2,24 +2,63 @@ import type { NextRequest } from "next/server";
 import { prisma } from "./prisma";
 import { tooManyRequests } from "./errors";
 
-const LOGIN_WINDOW_MS = 10 * 60 * 1000; // 10 minutes
-const LOGIN_LOCK_MS = 5 * 60 * 1000; // 5 minutes cooldown (temporary; never permanent lockout)
-const MAX_FAILURES_PER_IP_EMAIL = 5;
-const MAX_FAILURES_PER_IP = 20;
+export const LOGIN_WINDOW_MS = 10 * 60 * 1000; // 10 minutes
+export const LOGIN_LOCK_MS = 5 * 60 * 1000; // 5 minutes cooldown (never permanent lockout)
+export const MAX_FAILURES_PER_IP_EMAIL = 5;
+export const MAX_FAILURES_PER_EMAIL = 10;
 
-export function extractClientIp(request: NextRequest): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first.slice(0, 64);
-  }
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  return realIp ? realIp.slice(0, 64) : "unknown";
+// Soft shared-NAT burst control (never locks out unrelated hospital users on low typos)
+export const IP_BURST_WINDOW_MS = 2 * 60 * 1000; // 2 minutes
+export const IP_BURST_LOCK_MS = 60 * 1000; // 1 minute burst cooldown
+export const MAX_FAILURES_PER_IP_BURST = 50;
+
+export const LOGIN_RETENTION_MS = 24 * 60 * 60 * 1000; // 24h GC retention
+
+const VALID_IP_REGEX = /^[0-9a-fA-F:.]{2,64}$/;
+
+function sanitizeIpCandidate(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().slice(0, 64);
+  if (!trimmed || !VALID_IP_REGEX.test(trimmed)) return null;
+  return trimmed;
 }
 
-function getThrottleKeys(ip: string, email: string) {
+/**
+ * Resolves the client IP using trusted hosting proxy headers first (`x-vercel-forwarded-for`,
+ * `cf-connecting-ip`, `x-real-ip`), falling back only to the rightmost entry of `x-forwarded-for`
+ * (closest proxy hop) rather than client-spoofable leftmost entries.
+ */
+export function extractClientIp(request: NextRequest): string {
+  const trustedSingleHeaders = [
+    request.headers.get("x-vercel-forwarded-for"),
+    request.headers.get("cf-connecting-ip"),
+    request.headers.get("x-real-ip"),
+  ];
+
+  for (const candidate of trustedSingleHeaders) {
+    const parsed = sanitizeIpCandidate(candidate);
+    if (parsed) return parsed;
+  }
+
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const parts = forwarded
+      .split(",")
+      .map((part) => sanitizeIpCandidate(part))
+      .filter((part): part is string => Boolean(part));
+    if (parts.length > 0) {
+      return parts[parts.length - 1];
+    }
+  }
+
+  return "unknown";
+}
+
+export function getThrottleKeys(ip: string, email: string) {
+  const cleanEmail = email.trim().toLowerCase();
   return {
-    ipEmailKey: `login:ip_email:${ip}:${email.trim().toLowerCase()}`,
+    ipEmailKey: `login:ip_email:${ip}:${cleanEmail}`,
+    emailKey: `login:email:${cleanEmail}`,
     ipKey: `login:ip:${ip}`,
   };
 }
@@ -31,6 +70,36 @@ function hasLoginAttemptTable(): boolean {
   );
 }
 
+function hasAtomicExecuteRaw(): boolean {
+  return typeof (prisma as unknown as { $executeRaw?: unknown }).$executeRaw === "function";
+}
+
+export async function pruneExpiredLoginAttempts(
+  now: Date = new Date()
+): Promise<number> {
+  const loginAttemptApi = (
+    prisma as unknown as {
+      loginAttempt?: {
+        deleteMany?: (args: unknown) => Promise<{ count: number }>;
+      };
+    }
+  ).loginAttempt;
+  if (!loginAttemptApi?.deleteMany) return 0;
+
+  const retentionCutoff = new Date(now.getTime() - LOGIN_RETENTION_MS);
+  try {
+    const result = await loginAttemptApi.deleteMany({
+      where: {
+        updatedAt: { lt: retentionCutoff },
+        OR: [{ lockedUntil: null }, { lockedUntil: { lt: now } }],
+      },
+    });
+    return result.count;
+  } catch {
+    return 0;
+  }
+}
+
 export async function checkLoginRateLimit(
   ip: string,
   email: string,
@@ -38,9 +107,16 @@ export async function checkLoginRateLimit(
 ): Promise<void> {
   if (!hasLoginAttemptTable()) return;
 
-  const { ipEmailKey, ipKey } = getThrottleKeys(ip, email);
+  // Bounded opportunistic garbage collection on expired buckets
+  if (Math.random() < 0.05) {
+    void pruneExpiredLoginAttempts(now);
+  }
+
+  const { ipEmailKey, emailKey, ipKey } = getThrottleKeys(ip, email);
+  const keys = ip === "unknown" ? [ipEmailKey, emailKey] : [ipEmailKey, emailKey, ipKey];
+
   const rows = await prisma.loginAttempt.findMany({
-    where: { key: { in: [ipEmailKey, ipKey] } },
+    where: { key: { in: keys } },
     select: { key: true, lockedUntil: true },
   });
 
@@ -58,24 +134,56 @@ export async function checkLoginRateLimit(
   }
 }
 
-async function incrementBucket(
+async function incrementBucketAtomic(
   key: string,
+  windowMs: number,
   maxFailures: number,
+  lockMs: number,
   now: Date
 ): Promise<void> {
+  const windowCutoff = new Date(now.getTime() - windowMs);
+  const lockUntilDate = new Date(now.getTime() + lockMs);
+  const initialLockedUntil = maxFailures <= 1 ? lockUntilDate : null;
+
+  if (hasAtomicExecuteRaw()) {
+    await prisma.$executeRaw`
+      INSERT INTO "LoginAttempt" ("key", "failures", "windowStart", "lockedUntil", "updatedAt")
+      VALUES (${key}, 1, ${now}, ${initialLockedUntil}, ${now})
+      ON CONFLICT ("key") DO UPDATE SET
+        "failures" = CASE
+          WHEN "LoginAttempt"."windowStart" < ${windowCutoff} THEN 1
+          ELSE "LoginAttempt"."failures" + 1
+        END,
+        "windowStart" = CASE
+          WHEN "LoginAttempt"."windowStart" < ${windowCutoff} THEN ${now}
+          ELSE "LoginAttempt"."windowStart"
+        END,
+        "lockedUntil" = CASE
+          WHEN (
+            CASE
+              WHEN "LoginAttempt"."windowStart" < ${windowCutoff} THEN 1
+              ELSE "LoginAttempt"."failures" + 1
+            END
+          ) >= ${maxFailures}
+            THEN ${lockUntilDate}
+          ELSE NULL
+        END,
+        "updatedAt" = ${now}
+    `;
+    return;
+  }
+
+  // Fallback strictly for unit-test mocks without $executeRaw
   const existing = await prisma.loginAttempt.findUnique({
     where: { key },
     select: { failures: true, windowStart: true },
   });
 
   const withinWindow =
-    existing && now.getTime() - existing.windowStart.getTime() <= LOGIN_WINDOW_MS;
+    existing && now.getTime() - existing.windowStart.getTime() <= windowMs;
   const nextFailures = withinWindow ? existing.failures + 1 : 1;
   const nextWindowStart = withinWindow ? existing.windowStart : now;
-  const lockedUntil =
-    nextFailures >= maxFailures
-      ? new Date(now.getTime() + LOGIN_LOCK_MS)
-      : null;
+  const lockedUntil = nextFailures >= maxFailures ? lockUntilDate : null;
 
   await prisma.loginAttempt.upsert({
     where: { key },
@@ -99,11 +207,38 @@ export async function recordLoginFailure(
   now: Date = new Date()
 ): Promise<void> {
   if (!hasLoginAttemptTable()) return;
-  const { ipEmailKey, ipKey } = getThrottleKeys(ip, email);
-  await Promise.all([
-    incrementBucket(ipEmailKey, MAX_FAILURES_PER_IP_EMAIL, now),
-    incrementBucket(ipKey, MAX_FAILURES_PER_IP, now),
-  ]);
+  const { ipEmailKey, emailKey, ipKey } = getThrottleKeys(ip, email);
+
+  const updates: Promise<void>[] = [
+    incrementBucketAtomic(
+      ipEmailKey,
+      LOGIN_WINDOW_MS,
+      MAX_FAILURES_PER_IP_EMAIL,
+      LOGIN_LOCK_MS,
+      now
+    ),
+    incrementBucketAtomic(
+      emailKey,
+      LOGIN_WINDOW_MS,
+      MAX_FAILURES_PER_EMAIL,
+      LOGIN_LOCK_MS,
+      now
+    ),
+  ];
+
+  if (ip !== "unknown") {
+    updates.push(
+      incrementBucketAtomic(
+        ipKey,
+        IP_BURST_WINDOW_MS,
+        MAX_FAILURES_PER_IP_BURST,
+        IP_BURST_LOCK_MS,
+        now
+      )
+    );
+  }
+
+  await Promise.all(updates);
 }
 
 export async function clearLoginFailures(
@@ -111,8 +246,19 @@ export async function clearLoginFailures(
   email: string
 ): Promise<void> {
   if (!hasLoginAttemptTable()) return;
-  const { ipEmailKey } = getThrottleKeys(ip, email);
+  const { ipEmailKey, emailKey, ipKey } = getThrottleKeys(ip, email);
+
   await prisma.loginAttempt.deleteMany({
-    where: { key: ipEmailKey },
+    where: { key: { in: [ipEmailKey, emailKey] } },
   });
+
+  if (ip !== "unknown" && hasAtomicExecuteRaw()) {
+    await prisma.$executeRaw`
+      UPDATE "LoginAttempt"
+      SET "failures" = GREATEST(0, "failures" - 1),
+          "lockedUntil" = NULL,
+          "updatedAt" = CURRENT_TIMESTAMP
+      WHERE "key" = ${ipKey}
+    `;
+  }
 }

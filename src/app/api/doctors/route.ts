@@ -1,12 +1,12 @@
 import type { NextRequest } from "next/server";
-import { requireRole } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { created, handleApiError, ok } from "@/lib/api-response";
 import { createDoctor, listDoctors } from "@/services/doctor-service";
 import { createDoctorSchema } from "@/validators/doctor";
 
 export async function GET(request: NextRequest) {
   try {
-    await requireRole(["ADMIN", "RECEPTION", "DOCTOR"]);
+    await requirePermission("doctors:read");
     const sp = request.nextUrl.searchParams;
     const department = sp.get("department") ?? undefined;
     const activeParam = sp.get("active");
@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    await requireRole(["ADMIN"]);
+    await requirePermission("doctors:manage");
     const body = await request.json();
     const parsed = createDoctorSchema.parse(body);
     const doctor = await createDoctor(parsed);

@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { requireRole } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { handleApiError, ok } from "@/lib/api-response";
 import { getBillById, updateBillAdjustments } from "@/services/billing-service";
 import { updateBillAdjustmentsSchema } from "@/validators/billing";
@@ -9,7 +9,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await requireRole(["ADMIN", "RECEPTION"]);
+    await requirePermission("billing:read");
     const { id } = await params;
     const bill = await getBillById(id);
     return ok({ bill });
@@ -23,7 +23,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const actor = await requireRole(["ADMIN", "RECEPTION"]);
+    const actor = await requirePermission("billing:write");
     const { id } = await params;
     const body = await request.json();
     const parsed = updateBillAdjustmentsSchema.parse(body);

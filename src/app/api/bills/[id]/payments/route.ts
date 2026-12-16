@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { requireRole } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { created, handleApiError } from "@/lib/api-response";
 import { recordPayment } from "@/services/billing-service";
 import { recordPaymentSchema } from "@/validators/billing";
@@ -9,7 +9,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const actor = await requireRole(["ADMIN", "RECEPTION"]);
+    const actor = await requirePermission("payments:record");
     const { id } = await params;
     const body = await request.json();
     const parsed = recordPaymentSchema.parse(body);

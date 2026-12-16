@@ -1,13 +1,13 @@
 import type { NextRequest } from "next/server";
 import type { AdmissionStatus, PaymentStatus } from "@prisma/client";
-import { requireRole } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { handleApiError, ok } from "@/lib/api-response";
 import { getOperationsReport } from "@/services/dashboard-service";
 import { parseListPagination } from "@/validators/common";
 
 export async function GET(request: NextRequest) {
   try {
-    await requireRole(["ADMIN", "RECEPTION"]);
+    await requirePermission("reports:read");
     const sp = request.nextUrl.searchParams;
     const rawAdm = sp.get("admissionStatus");
     const rawPay = sp.get("paymentStatus");

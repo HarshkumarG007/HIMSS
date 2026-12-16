@@ -1,12 +1,12 @@
 import type { NextRequest } from "next/server";
-import { requireRole } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { created, handleApiError } from "@/lib/api-response";
 import { createBed } from "@/services/ward-admission-service";
 import { createBedSchema } from "@/validators/ward-bed";
 
 export async function POST(request: NextRequest) {
   try {
-    await requireRole(["ADMIN"]);
+    await requirePermission("wards:manage");
     const body = await request.json();
     const parsed = createBedSchema.parse(body);
     const bed = await createBed(parsed);

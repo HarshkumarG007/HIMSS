@@ -1,7 +1,8 @@
+import { Prisma, type UserRole } from "@prisma/client";
 import { prisma, withTransaction } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
+import { lockActiveAdminsForUpdate } from "@/lib/db-locks";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
-import type { UserRole } from "@prisma/client";
 
 export async function listUsers() {
   return prisma.user.findMany({
@@ -42,23 +43,34 @@ export async function createUser(
   const passwordHash = await hashPassword(input.password);
 
   return withTransaction(async (tx) => {
-    const user = await tx.user.create({
-      data: {
-        name: input.name,
-        email: input.email,
-        passwordHash,
-        role: input.role,
-        active: input.active ?? true,
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        active: true,
-        createdAt: true,
-      },
-    });
+    let user;
+    try {
+      user = await tx.user.create({
+        data: {
+          name: input.name,
+          email: input.email,
+          passwordHash,
+          role: input.role,
+          active: input.active ?? true,
+        },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          active: true,
+          createdAt: true,
+        },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        throw conflict("A user with this email already exists", "EMAIL_EXISTS");
+      }
+      throw error;
+    }
 
     await tx.auditLog.create({
       data: {
@@ -84,14 +96,6 @@ export async function updateUser(
   },
   actorUserId: string
 ) {
-  const existing = await prisma.user.findUnique({
-    where: { id },
-    select: { id: true, role: true, active: true, email: true },
-  });
-  if (!existing) {
-    throw notFound("User not found");
-  }
-
   if (id === actorUserId && input.active === false) {
     throw unprocessable("You cannot deactivate your own active account");
   }
@@ -103,12 +107,55 @@ export async function updateUser(
     ? await hashPassword(input.password)
     : undefined;
 
-  const shouldRevokeSessions =
-    input.password !== undefined ||
-    input.active === false ||
-    (input.role !== undefined && input.role !== existing.role);
-
   return withTransaction(async (tx) => {
+    let existing = await tx.user.findUnique({
+      where: { id },
+      select: { id: true, role: true, active: true, email: true },
+    });
+    if (!existing) {
+      throw notFound("User not found");
+    }
+
+    const intendsAdminRemoval =
+      existing.role === "ADMIN" &&
+      existing.active &&
+      (input.active === false ||
+        (input.role !== undefined && input.role !== "ADMIN"));
+
+    if (intendsAdminRemoval) {
+      await lockActiveAdminsForUpdate(tx);
+      const refreshed = await tx.user.findUnique({
+        where: { id },
+        select: { id: true, role: true, active: true, email: true },
+      });
+      if (!refreshed) {
+        throw notFound("User not found");
+      }
+      existing = refreshed;
+
+      if (
+        existing.role === "ADMIN" &&
+        existing.active &&
+        (input.active === false ||
+          (input.role !== undefined && input.role !== "ADMIN"))
+      ) {
+        const activeAdmins = await tx.user.count({
+          where: { role: "ADMIN", active: true },
+        });
+        if (activeAdmins <= 1) {
+          throw unprocessable(
+            "At least one active Admin must remain enabled",
+            "CANNOT_REMOVE_LAST_ADMIN"
+          );
+        }
+      }
+    }
+
+    const shouldRevokeSessions =
+      input.password !== undefined ||
+      input.active === false ||
+      (input.role !== undefined && input.role !== existing.role);
+
     const updated = await tx.user.update({
       where: { id },
       data: {

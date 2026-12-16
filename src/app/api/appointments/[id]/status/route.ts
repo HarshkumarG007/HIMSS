@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { requireRole } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { handleApiError, ok } from "@/lib/api-response";
 import { updateAppointmentStatus } from "@/services/appointment-service";
 import { updateAppointmentStatusSchema } from "@/validators/appointment";
@@ -9,7 +9,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const actor = await requireRole(["ADMIN", "RECEPTION", "DOCTOR"]);
+    const actor = await requirePermission("appointments:status_own");
     const { id } = await params;
     const body = await request.json();
     const { status } = updateAppointmentStatusSchema.parse(body);

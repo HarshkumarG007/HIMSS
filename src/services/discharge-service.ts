@@ -12,7 +12,7 @@ import {
   unprocessable,
 } from "@/lib/errors";
 import { formatPaiseToInr } from "@/lib/money";
-import type { AuthenticatedUser } from "@/lib/rbac";
+import { hasPermission, type AuthenticatedUser } from "@/lib/rbac";
 
 export async function listDischarges(params?: {
   q?: string;
@@ -138,7 +138,7 @@ export async function processDischarge(
         throw conflict(message, "OUTSTANDING_DUES_BLOCKED");
       }
 
-      if (actor.role !== "ADMIN") {
+      if (!hasPermission(actor.role, "discharge:override_dues")) {
         throw forbidden(
           "Only an authorized Admin can override pending dues at discharge"
         );

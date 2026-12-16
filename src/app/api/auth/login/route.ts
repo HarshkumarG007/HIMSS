@@ -38,17 +38,21 @@ export async function POST(request: NextRequest) {
 
     if (!user || !user.active) {
       await recordLoginFailure(clientIp, email);
-      if (user) {
-        await prisma.auditLog.create({
-          data: {
-            actorUserId: user.id,
-            action: "LOGIN_FAILED_DISABLED",
-            entityType: "User",
-            entityId: user.id,
-            details: { email, ip: clientIp },
+      await prisma.auditLog.create({
+        data: {
+          actorUserId: null,
+          action: user ? "LOGIN_FAILED_DISABLED" : "LOGIN_FAILED",
+          entityType: "User",
+          entityId: user?.id ?? "unknown",
+          details: {
+            attemptedEmail: email,
+            targetUserId: user?.id ?? null,
+            ip: clientIp,
+            actorType: "ANONYMOUS",
+            reason: user ? "ACCOUNT_DISABLED" : "UNKNOWN_EMAIL",
           },
-        });
-      }
+        },
+      });
       throw unauthorized("Invalid email or password");
     }
 
@@ -57,11 +61,17 @@ export async function POST(request: NextRequest) {
       await recordLoginFailure(clientIp, email);
       await prisma.auditLog.create({
         data: {
-          actorUserId: user.id,
+          actorUserId: null,
           action: "LOGIN_FAILED",
           entityType: "User",
           entityId: user.id,
-          details: { email, ip: clientIp },
+          details: {
+            attemptedEmail: email,
+            targetUserId: user.id,
+            ip: clientIp,
+            actorType: "ANONYMOUS",
+            reason: "INVALID_PASSWORD",
+          },
         },
       });
       throw unauthorized("Invalid email or password");

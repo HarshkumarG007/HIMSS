@@ -3,7 +3,13 @@ import { SignJWT, jwtVerify } from "jose";
 import type { UserRole } from "@prisma/client";
 import { prisma } from "./prisma";
 import { unauthorized } from "./errors";
-import { assertAuthenticated, assertRole, type AuthenticatedUser } from "./rbac";
+import {
+  assertAuthenticated,
+  assertPermission,
+  assertRole,
+  type AuthenticatedUser,
+  type Permission,
+} from "./rbac";
 
 export const SESSION_COOKIE_NAME = "hims_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 8; // 8 hours
@@ -165,4 +171,11 @@ export async function requireRole(
 ): Promise<AuthenticatedUser> {
   const user = await requireAuth();
   return assertRole(user, allowedRoles);
+}
+
+export async function requirePermission(
+  permission: Permission
+): Promise<AuthenticatedUser> {
+  const user = await requireAuth();
+  return assertPermission(user, permission);
 }

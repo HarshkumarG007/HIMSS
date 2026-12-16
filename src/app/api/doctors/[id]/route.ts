@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { requireRole } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { handleApiError, ok } from "@/lib/api-response";
 import { updateDoctor } from "@/services/doctor-service";
 import { updateDoctorSchema } from "@/validators/doctor";
@@ -9,7 +9,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await requireRole(["ADMIN"]);
+    await requirePermission("doctors:manage");
     const { id } = await params;
     const body = await request.json();
     const parsed = updateDoctorSchema.parse(body);

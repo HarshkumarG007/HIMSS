@@ -47,7 +47,6 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "appointments:write",
     "appointments:status_own",
     "consultations:read",
-    "consultations:write",
     "wards:read",
     "wards:manage",
     "beds:status_manage",

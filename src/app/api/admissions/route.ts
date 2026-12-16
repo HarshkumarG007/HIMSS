@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import type { AdmissionStatus } from "@prisma/client";
-import { requireRole } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { created, handleApiError, ok } from "@/lib/api-response";
 import { createAdmission, listAdmissions } from "@/services/ward-admission-service";
 import { parseListPagination } from "@/validators/common";
@@ -8,7 +8,7 @@ import { createAdmissionSchema } from "@/validators/ward-bed";
 
 export async function GET(request: NextRequest) {
   try {
-    const actor = await requireRole(["ADMIN", "RECEPTION", "DOCTOR"]);
+    const actor = await requirePermission("admissions:read");
     const sp = request.nextUrl.searchParams;
     const rawStatus = sp.get("status");
     const status =
@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const actor = await requireRole(["ADMIN", "RECEPTION"]);
+    const actor = await requirePermission("admissions:write");
     const body = await request.json();
     const parsed = createAdmissionSchema.parse(body);
     const admission = await createAdmission(parsed, actor.id);

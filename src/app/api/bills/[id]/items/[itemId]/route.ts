@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { requireRole } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { handleApiError, ok } from "@/lib/api-response";
 import { deleteBillItem, updateBillItem } from "@/services/billing-service";
 import { updateBillItemSchema } from "@/validators/billing";
@@ -9,7 +9,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string; itemId: string }> }
 ) {
   try {
-    const actor = await requireRole(["ADMIN", "RECEPTION"]);
+    const actor = await requirePermission("billing:write");
     const { id, itemId } = await params;
     const body = await request.json();
     const parsed = updateBillItemSchema.parse(body);
@@ -25,7 +25,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string; itemId: string }> }
 ) {
   try {
-    const actor = await requireRole(["ADMIN", "RECEPTION"]);
+    const actor = await requirePermission("billing:write");
     const { id, itemId } = await params;
     const bill = await deleteBillItem(id, itemId, actor.id);
     return ok({ bill });

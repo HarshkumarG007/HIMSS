@@ -1,13 +1,13 @@
 import type { NextRequest } from "next/server";
 import type { AppointmentStatus } from "@prisma/client";
-import { requireRole } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { created, handleApiError, ok } from "@/lib/api-response";
 import { createAppointment, listAppointments } from "@/services/appointment-service";
 import { appointmentStatuses, createAppointmentSchema } from "@/validators/appointment";
 
 export async function GET(request: NextRequest) {
   try {
-    const actor = await requireRole(["ADMIN", "RECEPTION", "DOCTOR"]);
+    const actor = await requirePermission("appointments:read");
     const sp = request.nextUrl.searchParams;
     const rawStatus = sp.get("status");
     const status =
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const actor = await requireRole(["ADMIN", "RECEPTION"]);
+    const actor = await requirePermission("appointments:write");
     const body = await request.json();
     const parsed = createAppointmentSchema.parse(body);
     const appointment = await createAppointment(parsed, actor.id);
