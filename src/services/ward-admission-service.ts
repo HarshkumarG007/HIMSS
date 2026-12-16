@@ -4,10 +4,15 @@ import { lockBedForUpdate, lockBedNowait } from "@/lib/db-locks";
 import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
 import { getDefaultTaxRateBps } from "@/lib/rates";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { normalizePagination } from "@/validators/common";
 import { createBillInTx } from "./billing-service";
 
-export async function listWardsWithBeds(actor: AuthenticatedUser) {
+export async function listWardsWithBeds(
+  actor: AuthenticatedUser,
+  params?: { page?: number; limit?: number }
+) {
   const verifiedActor = assertPermission(actor, "wards:read");
+  const { limit, skip } = normalizePagination(params, 100);
   const isDoctor = verifiedActor.role === "DOCTOR";
   const doctorId = verifiedActor.doctorId ?? "__unlinked_doctor__";
 
@@ -29,6 +34,8 @@ export async function listWardsWithBeds(actor: AuthenticatedUser) {
         },
       },
     },
+    take: limit,
+    skip,
     orderBy: { name: "asc" },
   });
 }
@@ -153,9 +160,7 @@ export async function listAdmissions(
   const q = (params.q ?? "").trim();
   const isDoctor = verifiedActor.role === "DOCTOR";
   const doctorId = verifiedActor.doctorId ?? "__unlinked_doctor__";
-  const limit = Math.min(100, Math.max(1, params.limit ?? 100));
-  const page = Math.max(1, params.page ?? 1);
-  const skip = (page - 1) * limit;
+  const { limit, skip } = normalizePagination(params, 100);
 
   return prisma.admission.findMany({
     where: {

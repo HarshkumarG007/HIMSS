@@ -5,6 +5,7 @@ import { getIstYear } from "@/lib/ist";
 import { formatBillNumber } from "@/lib/uhid";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { normalizePagination } from "@/validators/common";
 import {
   Prisma,
   type BillItemCategory,
@@ -101,9 +102,7 @@ export async function listBills(
 ) {
   assertPermission(actor, "billing:read");
   const q = (params.q ?? "").trim();
-  const limit = Math.min(100, Math.max(1, params.limit ?? 100));
-  const page = Math.max(1, params.page ?? 1);
-  const skip = (page - 1) * limit;
+  const { limit, skip } = normalizePagination(params, 100);
 
   return prisma.bill.findMany({
     where: {
@@ -154,7 +153,13 @@ export async function getBillById(id: string, actor: AuthenticatedUser) {
         include: {
           bed: { include: { ward: true } },
           attendingDoctor: { select: { id: true, name: true, department: true } },
-          discharge: true,
+          discharge: {
+            select: {
+              id: true,
+              dischargeAt: true,
+              adminOverrideUsed: true,
+            },
+          },
         },
       },
       items: { orderBy: { createdAt: "asc" } },

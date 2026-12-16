@@ -8,6 +8,7 @@ import {
 } from "@/lib/patient-identity";
 import { formatUhid } from "@/lib/uhid";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { normalizePagination } from "@/validators/common";
 import type { Gender } from "@prisma/client";
 
 export { normalizeCanonicalName, normalizeCanonicalPhone };
@@ -22,9 +23,7 @@ export async function listPatients(
 ) {
   const verifiedActor = assertPermission(actor, "patients:read");
   const q = (params.q ?? "").trim();
-  const page = params.page ?? 1;
-  const limit = params.limit ?? 20;
-  const skip = (page - 1) * limit;
+  const { page, limit, skip } = normalizePagination(params, 20);
 
   const isDoctor = verifiedActor.role === "DOCTOR";
   const doctorId = verifiedActor.doctorId ?? "__unlinked_doctor__";
@@ -192,6 +191,93 @@ export async function getPatientProfile(
   const actorRole = verifiedActor.role;
   const actorDoctorId = verifiedActor.doctorId ?? "__unlinked_doctor__";
 
+  if (actorRole === "DOCTOR") {
+    // Scope relations and omit billing/contact columns inside SQL so unrelated
+    // clinical records and financial tables are never loaded from Postgres.
+    const scopedPatient = await prisma.patient.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        uhid: true,
+        fullName: true,
+        dateOfBirth: true,
+        ageYears: true,
+        gender: true,
+        createdAt: true,
+        updatedAt: true,
+        appointments: {
+          where: { doctorId: actorDoctorId },
+          include: {
+            doctor: {
+              select: { id: true, name: true, department: true, speciality: true },
+            },
+            consultation: {
+              include: { prescriptions: true },
+            },
+          },
+          orderBy: { scheduledAt: "desc" },
+        },
+        consultations: {
+          where: { doctorId: actorDoctorId },
+          include: {
+            doctor: { select: { id: true, name: true, department: true } },
+            prescriptions: true,
+          },
+          orderBy: { createdAt: "desc" },
+        },
+        admissions: {
+          where: { attendingDoctorId: actorDoctorId },
+          include: {
+            attendingDoctor: {
+              select: { id: true, name: true, department: true },
+            },
+            bed: {
+              include: { ward: true },
+            },
+            discharge: true,
+          },
+          orderBy: { admissionAt: "desc" },
+        },
+      },
+    });
+
+    if (!scopedPatient) {
+      throw notFound("Patient not found");
+    }
+
+    const hasCareRelation =
+      scopedPatient.appointments.some((a) => a.doctor.id === actorDoctorId) ||
+      scopedPatient.consultations.some((c) => c.doctor.id === actorDoctorId) ||
+      scopedPatient.admissions.some((adm) => adm.attendingDoctor.id === actorDoctorId);
+
+    if (!hasCareRelation) {
+      throw forbidden(
+        "Doctors may only access clinical records for patients assigned to their care"
+      );
+    }
+
+    return {
+      ...scopedPatient,
+      phone: null,
+      address: null,
+      emergencyContactName: null,
+      emergencyContactPhone: null,
+      appointments: scopedPatient.appointments.filter(
+        (a) => a.doctor.id === actorDoctorId
+      ),
+      consultations: scopedPatient.consultations.filter(
+        (c) => c.doctor.id === actorDoctorId
+      ),
+      admissions: scopedPatient.admissions
+        .filter((adm) => adm.attendingDoctor.id === actorDoctorId)
+        .map((adm) => ({
+          ...adm,
+          bill: null,
+        })),
+      bills: [],
+    };
+  }
+
   const patient = await prisma.patient.findUnique({
     where: { id },
     include: {
@@ -247,40 +333,6 @@ export async function getPatientProfile(
 
   if (!patient) {
     throw notFound("Patient not found");
-  }
-
-  if (actorRole === "DOCTOR") {
-    const hasCareRelation =
-      patient.appointments.some((a) => a.doctor.id === actorDoctorId) ||
-      patient.consultations.some((c) => c.doctor.id === actorDoctorId) ||
-      patient.admissions.some((adm) => adm.attendingDoctor.id === actorDoctorId);
-
-    if (!hasCareRelation) {
-      throw forbidden(
-        "Doctors may only access clinical records for patients assigned to their care"
-      );
-    }
-
-    return {
-      ...patient,
-      phone: null,
-      address: null,
-      emergencyContactName: null,
-      emergencyContactPhone: null,
-      appointments: patient.appointments.filter(
-        (a) => a.doctor.id === actorDoctorId
-      ),
-      consultations: patient.consultations.filter(
-        (c) => c.doctor.id === actorDoctorId
-      ),
-      admissions: patient.admissions
-        .filter((adm) => adm.attendingDoctor.id === actorDoctorId)
-        .map((adm) => ({
-          ...adm,
-          bill: null,
-        })),
-      bills: [],
-    };
   }
 
   if (actorRole === "RECEPTION") {

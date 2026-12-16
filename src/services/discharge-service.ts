@@ -13,6 +13,7 @@ import {
 } from "@/lib/errors";
 import { formatPaiseToInr } from "@/lib/money";
 import { assertPermission, hasPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { normalizePagination } from "@/validators/common";
 
 export async function listDischarges(
   params:
@@ -26,9 +27,7 @@ export async function listDischarges(
 ) {
   assertPermission(actor, "discharge:process");
   const q = (params?.q ?? "").trim();
-  const limit = Math.min(100, Math.max(1, params?.limit ?? 100));
-  const page = Math.max(1, params?.page ?? 1);
-  const skip = (page - 1) * limit;
+  const { limit, skip } = normalizePagination(params, 100);
 
   return prisma.discharge.findMany({
     where: q

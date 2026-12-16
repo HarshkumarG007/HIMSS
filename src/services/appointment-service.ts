@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getIstDayRange } from "@/lib/ist";
 import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { normalizePagination } from "@/validators/common";
 
 const ALLOWED_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
   BOOKED: ["CONFIRMED", "CHECKED_IN", "CANCELLED"],
@@ -27,10 +28,13 @@ export async function listAppointments(
     doctorId?: string;
     patientId?: string;
     date?: string;
+    page?: number;
+    limit?: number;
   },
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "appointments:read");
+  const { limit, skip } = normalizePagination(params, 100);
   let dayRange: { gte: Date; lte: Date } | undefined;
   if (params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date.trim())) {
     dayRange = getIstDayRange(params.date.trim());
@@ -60,6 +64,8 @@ export async function listAppointments(
       doctor: { select: { id: true, name: true, department: true, speciality: true } },
       consultation: { select: { id: true, diagnosis: true, createdAt: true } },
     },
+    take: limit,
+    skip,
     orderBy: { scheduledAt: "desc" },
   });
 

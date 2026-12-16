@@ -3,9 +3,14 @@ import { prisma, withTransaction } from "@/lib/prisma";
 import { conflict, forbidden, notFound } from "@/lib/errors";
 import { lockAppointmentForUpdate } from "@/lib/db-locks";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { normalizePagination } from "@/validators/common";
 
-export async function listConsultations(actor: AuthenticatedUser) {
+export async function listConsultations(
+  actor: AuthenticatedUser,
+  params?: { page?: number; limit?: number }
+) {
   const verifiedActor = assertPermission(actor, "consultations:read");
+  const { limit, skip } = normalizePagination(params, 100);
   const doctorScope =
     verifiedActor.role === "DOCTOR"
       ? { doctorId: verifiedActor.doctorId ?? "__unlinked_doctor__" }
@@ -19,7 +24,8 @@ export async function listConsultations(actor: AuthenticatedUser) {
       appointment: { select: { id: true, scheduledAt: true, status: true, reason: true } },
       prescriptions: true,
     },
-    take: 100,
+    take: limit,
+    skip,
     orderBy: { createdAt: "desc" },
   });
 }

@@ -132,7 +132,7 @@ describe("API RBAC and business rule enforcement", () => {
   });
 
   it("rejects unauthenticated requests with 401", async () => {
-    const res1 = await getUsers();
+    const res1 = await getUsers(new NextRequest(new URL("/api/users", "http://localhost:3000")));
     expect(res1.status).toBe(401);
 
     const res2 = await createPatient(
@@ -172,7 +172,7 @@ describe("API RBAC and business rule enforcement", () => {
     );
     expect(docRes.status).toBe(403);
 
-    const auditRes = await getAuditLogs();
+    const auditRes = await getAuditLogs(new NextRequest(new URL("/api/audit-logs", "http://localhost:3000")));
     expect(auditRes.status).toBe(403);
   });
 

@@ -194,7 +194,7 @@ describe("R-01: Strict Doctor clinical & financial data isolation", () => {
     expect(prismaMock.admission.findMany.mock.calls[0][0].where.attendingDoctorId).toBe("doc_sharma");
 
     prismaMock.ward.findMany.mockResolvedValueOnce([]);
-    await getWards();
+    await getWards(new NextRequest(new URL("/api/wards", "http://localhost:3000")));
     expect(
       prismaMock.ward.findMany.mock.calls[0][0].include.beds.include.admissions.where
         .attendingDoctorId

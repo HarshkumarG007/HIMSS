@@ -4,9 +4,14 @@ import { hashPassword } from "@/lib/password";
 import { lockActiveAdminsForUpdate } from "@/lib/db-locks";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { normalizePagination } from "@/validators/common";
 
-export async function listUsers(actor: AuthenticatedUser) {
+export async function listUsers(
+  actor: AuthenticatedUser,
+  params?: { page?: number; limit?: number }
+) {
   assertPermission(actor, "users:manage");
+  const { limit, skip } = normalizePagination(params, 100);
   return prisma.user.findMany({
     select: {
       id: true,
@@ -20,6 +25,8 @@ export async function listUsers(actor: AuthenticatedUser) {
         select: { id: true, department: true, speciality: true },
       },
     },
+    take: limit,
+    skip,
     orderBy: { createdAt: "desc" },
   });
 }

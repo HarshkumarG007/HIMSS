@@ -2,14 +2,18 @@ import type { NextRequest } from "next/server";
 import { requirePermission } from "@/lib/auth";
 import { created, handleApiError, ok } from "@/lib/api-response";
 import { listConsultations, saveConsultation } from "@/services/consultation-service";
+import { parseListPagination } from "@/validators/common";
 import { createConsultationSchema } from "@/validators/consultation";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     const actor = await requirePermission("consultations:read");
-    const consultations = await listConsultations(actor);
+    const pagination = request?.nextUrl
+      ? parseListPagination(request.nextUrl.searchParams, 100)
+      : undefined;
+    const consultations = await listConsultations(actor, pagination);
     return ok({ consultations });
   } catch (error) {
     return handleApiError(error);

@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { requirePermission } from "@/lib/auth";
 import { created, handleApiError, ok } from "@/lib/api-response";
 import { createDoctor, listDoctors } from "@/services/doctor-service";
+import { parseListPagination } from "@/validators/common";
 import { createDoctorSchema } from "@/validators/doctor";
 
 export async function GET(request: NextRequest) {
@@ -16,8 +17,9 @@ export async function GET(request: NextRequest) {
         : activeParam === "false"
           ? false
           : undefined;
+    const { page, limit } = parseListPagination(sp, 100);
 
-    const doctors = await listDoctors({ department, active }, actor);
+    const doctors = await listDoctors({ department, active, page, limit }, actor);
     return ok({ doctors });
   } catch (error) {
     return handleApiError(error);

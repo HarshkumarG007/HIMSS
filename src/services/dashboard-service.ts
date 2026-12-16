@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { getIstDayRange } from "@/lib/ist";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { normalizePagination } from "@/validators/common";
 import type { AdmissionStatus, PaymentStatus } from "@prisma/client";
 
 export async function getDashboardSummary(actor: AuthenticatedUser) {
@@ -129,9 +130,7 @@ export async function getOperationsReport(
 ) {
   assertPermission(actor, "reports:read");
   const q = (params.q ?? "").trim();
-  const limit = Math.min(100, Math.max(1, params.limit ?? 100));
-  const page = Math.max(1, params.page ?? 1);
-  const skip = (page - 1) * limit;
+  const { limit, skip } = normalizePagination(params, 100);
 
   return prisma.admission.findMany({
     where: {
@@ -179,10 +178,15 @@ export async function getOperationsReport(
   });
 }
 
-export async function listAuditLogs(actor: AuthenticatedUser) {
+export async function listAuditLogs(
+  actor: AuthenticatedUser,
+  params?: { page?: number; limit?: number }
+) {
   assertPermission(actor, "audit:read");
+  const { limit, skip } = normalizePagination(params, 100);
   return prisma.auditLog.findMany({
-    take: 100,
+    take: limit,
+    skip,
     orderBy: { createdAt: "desc" },
     include: {
       actor: { select: { id: true, name: true, email: true, role: true } },

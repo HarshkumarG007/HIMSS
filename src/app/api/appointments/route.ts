@@ -4,6 +4,7 @@ import { requirePermission } from "@/lib/auth";
 import { created, handleApiError, ok } from "@/lib/api-response";
 import { createAppointment, listAppointments } from "@/services/appointment-service";
 import { appointmentStatuses, createAppointmentSchema } from "@/validators/appointment";
+import { parseListPagination } from "@/validators/common";
 
 export async function GET(request: NextRequest) {
   try {
@@ -14,6 +15,7 @@ export async function GET(request: NextRequest) {
       rawStatus && (appointmentStatuses as readonly string[]).includes(rawStatus)
         ? (rawStatus as AppointmentStatus)
         : undefined;
+    const { page, limit } = parseListPagination(sp, 100);
 
     const appointments = await listAppointments(
       {
@@ -21,6 +23,8 @@ export async function GET(request: NextRequest) {
         doctorId: sp.get("doctorId") ?? undefined,
         patientId: sp.get("patientId") ?? undefined,
         date: sp.get("date") ?? undefined,
+        page,
+        limit,
       },
       actor
     );

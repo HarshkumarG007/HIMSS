@@ -188,10 +188,10 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
 
   it("returns 401 when unauthenticated across every protected endpoint", async () => {
     const checks = [
-      getAuditLogs(),
+      getAuditLogs(makeReq("/api/audit-logs", "GET")),
       getDashboard(),
       getReports(makeReq("/api/reports/overview", "GET")),
-      getUsers(),
+      getUsers(makeReq("/api/users", "GET")),
       patchUser(makeReq("/api/users/u1", "PATCH", { active: false }), {
         params: Promise.resolve({ id: "u1" }),
       }),
@@ -241,8 +241,8 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
     };
 
     const docForbidden = await Promise.all([
-      getUsers(),
-      getAuditLogs(),
+      getUsers(makeReq("/api/users", "GET")),
+      getAuditLogs(makeReq("/api/audit-logs", "GET")),
       getReports(makeReq("/api/reports/overview", "GET")),
       getBills(makeReq("/api/bills", "GET")),
       patchBill(makeReq("/api/bills/bill1", "PATCH", { discountPaise: 0 }), {
@@ -270,7 +270,7 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
     };
 
     const recForbidden = await Promise.all([
-      getUsers(),
+      getUsers(makeReq("/api/users", "GET")),
       patchUser(makeReq("/api/users/u1", "PATCH", { active: false }), {
         params: Promise.resolve({ id: "u1" }),
       }),
@@ -283,7 +283,7 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
       patchBed(makeReq("/api/beds/b1", "PATCH", { status: "MAINTENANCE" }), {
         params: Promise.resolve({ id: "b1" }),
       }),
-      getAuditLogs(),
+      getAuditLogs(makeReq("/api/audit-logs", "GET")),
     ]);
     for (const res of recForbidden) {
       expect(res.status).toBe(403);
@@ -476,7 +476,7 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
     expect(createRes.status).toBe(201);
     expect(JSON.stringify(await createRes.json())).not.toContain("passwordHash");
 
-    const listRes = await getUsers();
+    const listRes = await getUsers(makeReq("/api/users", "GET"));
     expect(listRes.status).toBe(200);
     expect(JSON.stringify(await listRes.json())).not.toContain("passwordHash");
   });

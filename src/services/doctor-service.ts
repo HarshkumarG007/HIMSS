@@ -1,25 +1,51 @@
 import { prisma } from "@/lib/prisma";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { normalizePagination } from "@/validators/common";
 
 export async function listDoctors(
   params: {
     department?: string;
     active?: boolean;
+    page?: number;
+    limit?: number;
   },
   actor: AuthenticatedUser
 ) {
-  assertPermission(actor, "doctors:read");
+  const verifiedActor = assertPermission(actor, "doctors:read");
+  const { limit, skip } = normalizePagination(params, 100);
+  const where = {
+    ...(params?.department
+      ? { department: { contains: params.department, mode: "insensitive" as const } }
+      : {}),
+    ...(params?.active !== undefined ? { active: params.active } : {}),
+  };
+
+  if (verifiedActor.role === "ADMIN") {
+    return prisma.doctor.findMany({
+      where,
+      include: {
+        user: { select: { id: true, email: true, role: true, active: true } },
+      },
+      take: limit,
+      skip,
+      orderBy: [{ active: "desc" }, { name: "asc" }],
+    });
+  }
+
   return prisma.doctor.findMany({
-    where: {
-      ...(params?.department
-        ? { department: { contains: params.department, mode: "insensitive" } }
-        : {}),
-      ...(params?.active !== undefined ? { active: params.active } : {}),
+    where,
+    select: {
+      id: true,
+      name: true,
+      department: true,
+      speciality: true,
+      availability: true,
+      consultationFeePaise: true,
+      active: true,
     },
-    include: {
-      user: { select: { id: true, email: true, role: true, active: true } },
-    },
+    take: limit,
+    skip,
     orderBy: [{ active: "desc" }, { name: "asc" }],
   });
 }
