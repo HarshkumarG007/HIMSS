@@ -146,6 +146,7 @@ model Patient {
   @@index([fullName])
   @@index([phone])
   @@index([canonicalName, canonicalPhone])
+  @@index([createdAt(sort: Desc)])
 }
 
 model UhidCounter {
@@ -179,6 +180,7 @@ model Appointment {
   @@index([patientId])
   @@index([doctorId, scheduledAt])
   @@index([status, scheduledAt])
+  @@index([scheduledAt(sort: Desc)])
 }
 
 model Consultation {
@@ -272,6 +274,7 @@ model Admission {
   @@index([status])
   @@index([patientId])
   @@index([bedId])
+  @@index([attendingDoctorId, admissionAt(sort: Desc)])
 }
 
 model Bill {
@@ -299,6 +302,7 @@ model Bill {
 
   @@index([patientId])
   @@index([paymentStatus])
+  @@index([createdAt(sort: Desc)])
 }
 
 model BillItem {
@@ -350,6 +354,8 @@ model Discharge {
   admission    Admission @relation(fields: [admissionId], references: [id], onDelete: Restrict)
   dischargedBy User      @relation("DischargePerformedBy", fields: [dischargedById], references: [id], onDelete: Restrict)
   overrideBy   User?     @relation("DischargeOverrideBy", fields: [overrideById], references: [id], onDelete: SetNull)
+
+  @@index([dischargeAt(sort: Desc)])
 }
 
 model AuditLog {
@@ -365,6 +371,7 @@ model AuditLog {
 
   @@index([action, createdAt])
   @@index([entityType, entityId])
+  @@index([createdAt(sort: Desc)])
 }
 
 model LoginAttempt {

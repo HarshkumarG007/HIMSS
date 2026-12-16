@@ -126,7 +126,6 @@ export async function listBills(
           bed: { select: { bedNumber: true } },
         },
       },
-      _count: { select: { items: true, payments: true } },
     },
     take: limit,
     skip,

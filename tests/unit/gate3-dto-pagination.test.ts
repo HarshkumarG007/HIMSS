@@ -16,7 +16,7 @@ const { mockState, prismaMock } = vi.hoisted(() => {
 
   const prismaMock = {
     doctor: { findMany: vi.fn() },
-    bill: { findUnique: vi.fn() },
+    bill: { findUnique: vi.fn(), findMany: vi.fn() },
     patient: { findUnique: vi.fn() },
     appointment: { findMany: vi.fn() },
     consultation: { findMany: vi.fn() },
@@ -44,7 +44,7 @@ vi.mock("@/lib/auth", async () => {
 
 import { normalizePagination, parseListPagination } from "@/validators/common";
 import { listDoctors } from "@/services/doctor-service";
-import { getBillById } from "@/services/billing-service";
+import { getBillById, listBills } from "@/services/billing-service";
 import { getPatientProfile } from "@/services/patient-service";
 import { GET as getDoctorsRoute } from "@/app/api/doctors/route";
 import { GET as getAppointmentsRoute } from "@/app/api/appointments/route";
@@ -241,5 +241,36 @@ describe("Gate 3: Nested DTO Minimization & Bounded Pagination", () => {
     expect(prismaMock.auditLog.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ take: 40, skip: 80 })
     );
+  });
+
+  it("omits unused _count on listBills and avoids clinical text/prescriptions in getPatientProfile SQL for RECEPTION", async () => {
+    prismaMock.bill.findMany.mockResolvedValueOnce([]);
+    await listBills({ q: "test" }, RECEPTION);
+    const billsQuery = prismaMock.bill.findMany.mock.calls[0][0];
+    expect(billsQuery.include._count).toBeUndefined();
+
+    prismaMock.patient.findUnique.mockResolvedValueOnce({
+      id: "pat_r1",
+      uhid: "HIMS-2026-00010",
+      fullName: "Patient Rec",
+      appointments: [{ id: "a_1", consultation: { id: "c_1", createdAt: new Date() } }],
+      consultations: [{ id: "c_1", appointmentId: "a_1", createdAt: new Date(), doctor: { id: "d1", name: "Dr. A", department: "Gen" } }],
+      admissions: [],
+      bills: [],
+    });
+
+    const recProfile = await getPatientProfile("pat_r1", RECEPTION);
+    const recQuery = prismaMock.patient.findUnique.mock.calls[0][0];
+    expect(recQuery.include.appointments.include.consultation).toEqual({
+      select: { id: true, createdAt: true },
+    });
+    expect(recQuery.include.consultations.select).toEqual({
+      id: true,
+      appointmentId: true,
+      createdAt: true,
+      doctor: { select: { id: true, name: true, department: true } },
+    });
+    expect((recProfile.consultations[0] as { redacted?: boolean }).redacted).toBe(true);
+    expect((recProfile.appointments[0].consultation as { redacted?: boolean })?.redacted).toBe(true);
   });
 });

@@ -20,6 +20,16 @@ const REQUIRED_E1_INDEXES = [
   "Consultation_authoredByUserId_idx",
 ] as const;
 
+const REQUIRED_GATE3_INDEXES = [
+  "Patient_createdAt_idx",
+  "Appointment_scheduledAt_idx",
+  "Admission_attendingDoctorId_admissionAt_idx",
+  "Bill_createdAt_idx",
+  "idx_bill_open_balance",
+  "Discharge_dischargeAt_idx",
+  "AuditLog_createdAt_idx",
+] as const;
+
 const REQUIRED_CHECK_CONSTRAINTS = [
   "BillItem_quantity_positive",
   "BillItem_unit_price_nonneg",
@@ -65,7 +75,11 @@ async function main() {
   const triggerSet = new Set(triggers.map((r) => `${r.relname}:${r.tgname}`));
   const fkMap = new Map(fks.map((r) => [r.conname, r.confdeltype]));
 
-  for (const idx of [...REQUIRED_PARTIAL_INDEXES, ...REQUIRED_E1_INDEXES]) {
+  for (const idx of [
+    ...REQUIRED_PARTIAL_INDEXES,
+    ...REQUIRED_E1_INDEXES,
+    ...REQUIRED_GATE3_INDEXES,
+  ]) {
     if (!indexSet.has(idx)) {
       throw new Error(`MISSING POSTGRES INDEX: ${idx}`);
     }
@@ -93,7 +107,7 @@ async function main() {
   }
 
   console.log(
-    `PG_OBJECTS OK: ${REQUIRED_PARTIAL_INDEXES.length} partial unique indexes, ${REQUIRED_E1_INDEXES.length} security/identity indexes, ${REQUIRED_CHECK_CONSTRAINTS.length} CHECK constraints, AuditLog immutability trigger, and nullable ON DELETE SET NULL FKs verified.`
+    `PG_OBJECTS OK: ${REQUIRED_PARTIAL_INDEXES.length} partial unique indexes, ${REQUIRED_E1_INDEXES.length} security/identity indexes, ${REQUIRED_GATE3_INDEXES.length} Gate 3 performance indexes, ${REQUIRED_CHECK_CONSTRAINTS.length} CHECK constraints, AuditLog immutability trigger, and nullable ON DELETE SET NULL FKs verified.`
   );
 }
 

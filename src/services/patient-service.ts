@@ -278,6 +278,89 @@ export async function getPatientProfile(
     };
   }
 
+  if (actorRole === "RECEPTION") {
+    // Omit clinical consultation text and prescription rows inside SQL for RECEPTION.
+    const receptionPatient = await prisma.patient.findUnique({
+      where: { id },
+      include: {
+        appointments: {
+          include: {
+            doctor: {
+              select: { id: true, name: true, department: true, speciality: true },
+            },
+            consultation: {
+              select: { id: true, createdAt: true },
+            },
+          },
+          orderBy: { scheduledAt: "desc" },
+        },
+        consultations: {
+          select: {
+            id: true,
+            appointmentId: true,
+            createdAt: true,
+            doctor: { select: { id: true, name: true, department: true } },
+          },
+          orderBy: { createdAt: "desc" },
+        },
+        admissions: {
+          include: {
+            attendingDoctor: {
+              select: { id: true, name: true, department: true },
+            },
+            bed: {
+              include: { ward: true },
+            },
+            discharge: true,
+            bill: {
+              select: {
+                id: true,
+                billNumber: true,
+                grandTotalPaise: true,
+                amountPaidPaise: true,
+                balancePaise: true,
+                paymentStatus: true,
+              },
+            },
+          },
+          orderBy: { admissionAt: "desc" },
+        },
+        bills: {
+          include: {
+            items: true,
+            payments: { orderBy: { paidAt: "desc" } },
+          },
+          orderBy: { createdAt: "desc" },
+        },
+      },
+    });
+
+    if (!receptionPatient) {
+      throw notFound("Patient not found");
+    }
+
+    return {
+      ...receptionPatient,
+      appointments: receptionPatient.appointments.map((appt) => ({
+        ...appt,
+        consultation: appt.consultation
+          ? {
+              id: appt.consultation.id,
+              createdAt: appt.consultation.createdAt,
+              redacted: true as const,
+            }
+          : null,
+      })),
+      consultations: receptionPatient.consultations.map((c) => ({
+        id: c.id,
+        appointmentId: c.appointmentId,
+        createdAt: c.createdAt,
+        doctor: c.doctor,
+        redacted: true as const,
+      })),
+    };
+  }
+
   const patient = await prisma.patient.findUnique({
     where: { id },
     include: {
@@ -333,29 +416,6 @@ export async function getPatientProfile(
 
   if (!patient) {
     throw notFound("Patient not found");
-  }
-
-  if (actorRole === "RECEPTION") {
-    return {
-      ...patient,
-      appointments: patient.appointments.map((appt) => ({
-        ...appt,
-        consultation: appt.consultation
-          ? {
-              id: appt.consultation.id,
-              createdAt: appt.consultation.createdAt,
-              redacted: true as const,
-            }
-          : null,
-      })),
-      consultations: patient.consultations.map((c) => ({
-        id: c.id,
-        appointmentId: c.appointmentId,
-        createdAt: c.createdAt,
-        doctor: c.doctor,
-        redacted: true as const,
-      })),
-    };
   }
 
   return patient;
