@@ -1,32 +1,56 @@
 import { prisma, withTransaction } from "@/lib/prisma";
-import { conflict, notFound } from "@/lib/errors";
+import { conflict, forbidden, notFound } from "@/lib/errors";
 import { getIstYear } from "@/lib/ist";
 import { formatUhid } from "@/lib/uhid";
+import type { AuthenticatedUser } from "@/lib/rbac";
 import type { Gender, UserRole } from "@prisma/client";
 
 function normalizePhoneDigits(phone: string): string {
   return phone.replace(/\D/g, "");
 }
 
-export async function listPatients(params: {
-  q?: string;
-  page?: number;
-  limit?: number;
-}) {
+export async function listPatients(
+  params: {
+    q?: string;
+    page?: number;
+    limit?: number;
+  },
+  actor?: AuthenticatedUser
+) {
   const q = (params.q ?? "").trim();
   const page = params.page ?? 1;
   const limit = params.limit ?? 20;
   const skip = (page - 1) * limit;
 
-  const where = q
+  const isDoctor = actor?.role === "DOCTOR";
+  const doctorId = actor?.doctorId ?? "__unlinked_doctor__";
+
+  const searchFilter = q
     ? {
         OR: [
           { uhid: { contains: q, mode: "insensitive" as const } },
           { fullName: { contains: q, mode: "insensitive" as const } },
-          { phone: { contains: q, mode: "insensitive" as const } },
+          ...(!isDoctor
+            ? [{ phone: { contains: q, mode: "insensitive" as const } }]
+            : []),
         ],
       }
-    : {};
+    : undefined;
+
+  const doctorFilter = isDoctor
+    ? {
+        OR: [
+          { appointments: { some: { doctorId } } },
+          { consultations: { some: { doctorId } } },
+          { admissions: { some: { attendingDoctorId: doctorId } } },
+        ],
+      }
+    : undefined;
+
+  const where =
+    searchFilter && doctorFilter
+      ? { AND: [searchFilter, doctorFilter] }
+      : searchFilter ?? doctorFilter ?? {};
 
   const [patients, total] = await Promise.all([
     prisma.patient.findMany({
@@ -34,6 +58,18 @@ export async function listPatients(params: {
       orderBy: { createdAt: "desc" },
       skip,
       take: limit,
+      ...(isDoctor
+        ? {
+            select: {
+              id: true,
+              uhid: true,
+              fullName: true,
+              ageYears: true,
+              gender: true,
+              createdAt: true,
+            },
+          }
+        : {}),
     }),
     prisma.patient.count({ where }),
   ]);
@@ -100,7 +136,17 @@ export async function createPatient(input: {
   });
 }
 
-export async function getPatientProfile(id: string, actorRole?: UserRole) {
+export async function getPatientProfile(
+  id: string,
+  actorOrRole?: AuthenticatedUser | UserRole
+) {
+  const actorRole =
+    typeof actorOrRole === "string" ? actorOrRole : actorOrRole?.role;
+  const actorDoctorId =
+    typeof actorOrRole === "object" && actorOrRole
+      ? actorOrRole.doctorId ?? "__unlinked_doctor__"
+      : undefined;
+
   const patient = await prisma.patient.findUnique({
     where: { id },
     include: {
@@ -156,6 +202,40 @@ export async function getPatientProfile(id: string, actorRole?: UserRole) {
 
   if (!patient) {
     throw notFound("Patient not found");
+  }
+
+  if (actorRole === "DOCTOR") {
+    const hasCareRelation =
+      patient.appointments.some((a) => a.doctor.id === actorDoctorId) ||
+      patient.consultations.some((c) => c.doctor.id === actorDoctorId) ||
+      patient.admissions.some((adm) => adm.attendingDoctor.id === actorDoctorId);
+
+    if (!hasCareRelation) {
+      throw forbidden(
+        "Doctors may only access clinical records for patients assigned to their care"
+      );
+    }
+
+    return {
+      ...patient,
+      phone: null,
+      address: null,
+      emergencyContactName: null,
+      emergencyContactPhone: null,
+      appointments: patient.appointments.filter(
+        (a) => a.doctor.id === actorDoctorId
+      ),
+      consultations: patient.consultations.filter(
+        (c) => c.doctor.id === actorDoctorId
+      ),
+      admissions: patient.admissions
+        .filter((adm) => adm.attendingDoctor.id === actorDoctorId)
+        .map((adm) => ({
+          ...adm,
+          bill: null,
+        })),
+      bills: [],
+    };
   }
 
   if (actorRole === "RECEPTION") {

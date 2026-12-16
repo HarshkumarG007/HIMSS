@@ -12,10 +12,10 @@ interface PatientRow {
   fullName: string;
   ageYears: number;
   gender: "MALE" | "FEMALE" | "OTHER";
-  phone: string;
-  address: string;
-  emergencyContactName: string;
-  emergencyContactPhone: string;
+  phone?: string;
+  address?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
   createdAt: string;
 }
 
@@ -351,17 +351,21 @@ export default function PatientsPage() {
                         {p.fullName}
                       </Link>
                       <p className="truncate max-w-xs text-xs text-slate-500">
-                        {p.address}
+                        {p.address ?? "Clinical scope"}
                       </p>
                     </td>
                     <td className="px-4 py-3 text-slate-700">
                       {p.ageYears} yrs • {p.gender}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-600">
-                      <p className="font-medium text-slate-800">{p.phone}</p>
-                      <p>
-                        Emerg: {p.emergencyContactName} ({p.emergencyContactPhone})
+                      <p className="font-medium text-slate-800">
+                        {p.phone ?? "Restricted to Front Desk"}
                       </p>
+                      {p.emergencyContactName && (
+                        <p>
+                          Emerg: {p.emergencyContactName} ({p.emergencyContactPhone})
+                        </p>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-500">
                       {formatDateOnly(p.createdAt)}

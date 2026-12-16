@@ -45,9 +45,12 @@ export default async function DashboardPage() {
 
   const cards = [
     {
-      label: "Total Patients",
+      label: user.role === "DOCTOR" ? "Assigned Patients" : "Total Patients",
       value: String(kpis.totalPatients),
-      sub: "Registered UHID records",
+      sub:
+        user.role === "DOCTOR"
+          ? "Patients under your care"
+          : "Registered UHID records",
       href: "/patients",
       icon: Users,
       tone: "text-teal-700 bg-teal-50",
@@ -77,21 +80,25 @@ export default async function DashboardPage() {
       tone: "text-emerald-700 bg-emerald-50",
     },
     {
-      label: "Active Admissions",
+      label: user.role === "DOCTOR" ? "My Active Admissions" : "Active Admissions",
       value: String(kpis.activeAdmissions),
-      sub: "Current IPD inpatients",
+      sub: user.role === "DOCTOR" ? "Assigned inpatients" : "Current IPD inpatients",
       href: "/admissions",
       icon: Hospital,
       tone: "text-sky-700 bg-sky-50",
     },
-    {
-      label: "Pending Dues",
-      value: formatInr(kpis.pendingDuesPaise),
-      sub: `${kpis.pendingBillsCount} unpaid/partial bills`,
-      href: user.role === "DOCTOR" ? "/admissions" : "/billing",
-      icon: ReceiptIndianRupee,
-      tone: "text-red-700 bg-red-50",
-    },
+    ...(user.role !== "DOCTOR" && kpis.pendingDuesPaise !== null
+      ? [
+          {
+            label: "Pending Dues",
+            value: formatInr(kpis.pendingDuesPaise),
+            sub: `${kpis.pendingBillsCount ?? 0} unpaid/partial bills`,
+            href: "/billing",
+            icon: ReceiptIndianRupee,
+            tone: "text-red-700 bg-red-50",
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -260,50 +267,63 @@ export default async function DashboardPage() {
                     <th className="px-4 py-3 font-medium">Patient</th>
                     <th className="px-4 py-3 font-medium">Bed / Ward</th>
                     <th className="px-4 py-3 font-medium">Doctor</th>
-                    <th className="px-4 py-3 font-medium">Billing</th>
+                    {user.role !== "DOCTOR" && (
+                      <th className="px-4 py-3 font-medium">Billing</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {activeInpatients.map((adm) => (
-                    <tr key={adm.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3">
-                        <Link
-                          href={`/patients/${adm.patient.id}`}
-                          className="font-medium text-slate-900 hover:text-teal-700"
-                        >
-                          {adm.patient.fullName}
-                        </Link>
-                        <p className="font-mono text-xs text-slate-500">
-                          {adm.patient.uhid}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3 text-slate-700">
-                        <span className="font-mono font-medium">
-                          {adm.bed.bedNumber}
-                        </span>
-                        <p className="text-xs text-slate-500">
-                          {adm.bed.ward.name}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3 text-xs text-slate-700">
-                        {adm.attendingDoctor.name}
-                      </td>
-                      <td className="px-4 py-3">
-                        {adm.bill ? (
-                          <div>
-                            <StatusBadge status={adm.bill.paymentStatus} />
-                            <p className="mt-1 text-xs tabular-nums text-slate-600">
-                              Due: {formatInr(adm.bill.balancePaise)}
-                            </p>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-slate-500">
-                            No bill yet
+                  {activeInpatients.map((adm) => {
+                    const admBill =
+                      "bill" in adm
+                        ? (adm.bill as {
+                            paymentStatus: string;
+                            balancePaise: number;
+                          } | null)
+                        : null;
+                    return (
+                      <tr key={adm.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3">
+                          <Link
+                            href={`/patients/${adm.patient.id}`}
+                            className="font-medium text-slate-900 hover:text-teal-700"
+                          >
+                            {adm.patient.fullName}
+                          </Link>
+                          <p className="font-mono text-xs text-slate-500">
+                            {adm.patient.uhid}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 text-slate-700">
+                          <span className="font-mono font-medium">
+                            {adm.bed.bedNumber}
                           </span>
+                          <p className="text-xs text-slate-500">
+                            {adm.bed.ward.name}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-700">
+                          {adm.attendingDoctor.name}
+                        </td>
+                        {user.role !== "DOCTOR" && (
+                          <td className="px-4 py-3">
+                            {admBill ? (
+                              <div>
+                                <StatusBadge status={admBill.paymentStatus} />
+                                <p className="mt-1 text-xs tabular-nums text-slate-600">
+                                  Due: {formatInr(admBill.balancePaise)}
+                                </p>
+                              </div>
+                            ) : (
+                              <span className="text-xs text-slate-500">
+                                No bill yet
+                              </span>
+                            )}
+                          </td>
                         )}
-                      </td>
-                    </tr>
-                  ))}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

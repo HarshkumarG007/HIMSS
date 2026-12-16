@@ -8,8 +8,8 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    await requireRole(["ADMIN", "RECEPTION", "DOCTOR"]);
-    const wards = await listWardsWithBeds();
+    const actor = await requireRole(["ADMIN", "RECEPTION", "DOCTOR"]);
+    const wards = await listWardsWithBeds(actor);
     return ok({ wards });
   } catch (error) {
     return handleApiError(error);

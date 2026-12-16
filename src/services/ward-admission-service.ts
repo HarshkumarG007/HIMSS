@@ -1,18 +1,25 @@
 import { Prisma, type AdmissionStatus, type BedStatus, type BedType, type WardType } from "@prisma/client";
 import { prisma, withTransaction } from "@/lib/prisma";
 import { lockBedForUpdate } from "@/lib/db-locks";
-import { conflict, notFound, unprocessable } from "@/lib/errors";
+import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
 import { getDefaultTaxRateBps } from "@/lib/rates";
+import type { AuthenticatedUser } from "@/lib/rbac";
 import { createBillInTx } from "./billing-service";
 
-export async function listWardsWithBeds() {
+export async function listWardsWithBeds(actor?: AuthenticatedUser) {
+  const isDoctor = actor?.role === "DOCTOR";
+  const doctorId = actor?.doctorId ?? "__unlinked_doctor__";
+
   return prisma.ward.findMany({
     include: {
       beds: {
         orderBy: { bedNumber: "asc" },
         include: {
           admissions: {
-            where: { status: "ADMITTED" },
+            where: {
+              status: "ADMITTED",
+              ...(isDoctor ? { attendingDoctorId: doctorId } : {}),
+            },
             take: 1,
             include: {
               patient: { select: { id: true, uhid: true, fullName: true } },
@@ -122,15 +129,21 @@ export async function updateBedStatus(
   });
 }
 
-export async function listAdmissions(params: {
-  status?: AdmissionStatus;
-  q?: string;
-}) {
+export async function listAdmissions(
+  params: {
+    status?: AdmissionStatus;
+    q?: string;
+  },
+  actor?: AuthenticatedUser
+) {
   const q = (params.q ?? "").trim();
+  const isDoctor = actor?.role === "DOCTOR";
+  const doctorId = actor?.doctorId ?? "__unlinked_doctor__";
 
   return prisma.admission.findMany({
     where: {
       ...(params.status ? { status: params.status } : {}),
+      ...(isDoctor ? { attendingDoctorId: doctorId } : {}),
       ...(q
         ? {
             OR: [
@@ -144,7 +157,14 @@ export async function listAdmissions(params: {
     },
     include: {
       patient: {
-        select: { id: true, uhid: true, fullName: true, phone: true, ageYears: true, gender: true },
+        select: {
+          id: true,
+          uhid: true,
+          fullName: true,
+          ageYears: true,
+          gender: true,
+          ...(!isDoctor ? { phone: true } : {}),
+        },
       },
       attendingDoctor: {
         select: { id: true, name: true, department: true, speciality: true },
@@ -152,35 +172,64 @@ export async function listAdmissions(params: {
       bed: {
         include: { ward: { select: { id: true, name: true, type: true } } },
       },
-      bill: {
-        select: {
-          id: true,
-          billNumber: true,
-          grandTotalPaise: true,
-          amountPaidPaise: true,
-          balancePaise: true,
-          paymentStatus: true,
-        },
-      },
+      ...(!isDoctor
+        ? {
+            bill: {
+              select: {
+                id: true,
+                billNumber: true,
+                grandTotalPaise: true,
+                amountPaidPaise: true,
+                balancePaise: true,
+                paymentStatus: true,
+              },
+            },
+          }
+        : {}),
       discharge: true,
     },
     orderBy: { admissionAt: "desc" },
   });
 }
 
-export async function getAdmissionById(id: string) {
+export async function getAdmissionById(id: string, actor?: AuthenticatedUser) {
+  const isDoctor = actor?.role === "DOCTOR";
+
   const admission = await prisma.admission.findUnique({
     where: { id },
     include: {
-      patient: true,
-      attendingDoctor: true,
-      bed: { include: { ward: true } },
-      bill: {
-        include: {
-          items: { orderBy: { createdAt: "asc" } },
-          payments: { orderBy: { paidAt: "desc" } },
+      patient: {
+        select: {
+          id: true,
+          uhid: true,
+          fullName: true,
+          dateOfBirth: true,
+          ageYears: true,
+          gender: true,
+          ...(!isDoctor
+            ? {
+                phone: true,
+                address: true,
+                emergencyContactName: true,
+                emergencyContactPhone: true,
+              }
+            : {}),
         },
       },
+      attendingDoctor: {
+        select: { id: true, name: true, department: true, speciality: true },
+      },
+      bed: { include: { ward: true } },
+      ...(!isDoctor
+        ? {
+            bill: {
+              include: {
+                items: { orderBy: { createdAt: "asc" } },
+                payments: { orderBy: { paidAt: "desc" } },
+              },
+            },
+          }
+        : {}),
       discharge: {
         include: {
           dischargedBy: { select: { id: true, name: true, role: true } },
@@ -193,6 +242,11 @@ export async function getAdmissionById(id: string) {
   if (!admission) {
     throw notFound("Admission record not found");
   }
+
+  if (isDoctor && admission.attendingDoctorId !== (actor?.doctorId ?? "__unlinked_doctor__")) {
+    throw forbidden("Doctors may only view admissions assigned to them");
+  }
+
   return admission;
 }
 

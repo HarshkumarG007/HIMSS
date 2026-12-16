@@ -7,7 +7,7 @@ import { createPatientSchema } from "@/validators/patient";
 
 export async function GET(request: NextRequest) {
   try {
-    await requireRole(["ADMIN", "RECEPTION", "DOCTOR"]);
+    const actor = await requireRole(["ADMIN", "RECEPTION", "DOCTOR"]);
     const sp = request.nextUrl.searchParams;
     const query = paginationQuerySchema.parse({
       q: sp.get("q") ?? undefined,
@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
       limit: sp.get("limit") ?? undefined,
     });
 
-    const result = await listPatients(query);
+    const result = await listPatients(query, actor);
     return ok(
       { patients: result.patients },
       200,

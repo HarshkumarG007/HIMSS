@@ -17,10 +17,10 @@ interface PatientProfileData {
   ageYears: number;
   dateOfBirth: string | null;
   gender: "MALE" | "FEMALE" | "OTHER";
-  phone: string;
-  address: string;
-  emergencyContactName: string;
-  emergencyContactPhone: string;
+  phone: string | null;
+  address: string | null;
+  emergencyContactName: string | null;
+  emergencyContactPhone: string | null;
   createdAt: string;
   appointments: Array<{
     id: string;
@@ -128,10 +128,10 @@ export default function PatientProfilePage() {
       .then((data) => {
         if (!active) return;
         setPatient(data.patient);
-        setEditPhone(data.patient.phone);
-        setEditAddress(data.patient.address);
-        setEditEmergencyName(data.patient.emergencyContactName);
-        setEditEmergencyPhone(data.patient.emergencyContactPhone);
+        setEditPhone(data.patient.phone ?? "");
+        setEditAddress(data.patient.address ?? "");
+        setEditEmergencyName(data.patient.emergencyContactName ?? "");
+        setEditEmergencyPhone(data.patient.emergencyContactPhone ?? "");
       })
       .catch((err) => {
         if (active) {
@@ -326,7 +326,9 @@ export default function PatientProfilePage() {
           <div className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <p className="text-xs font-medium uppercase text-slate-500">Phone</p>
-              <p className="mt-1 font-medium text-slate-900">{patient.phone}</p>
+              <p className="mt-1 font-medium text-slate-900">
+                {patient.phone ?? "Restricted"}
+              </p>
             </div>
             <div>
               <p className="text-xs font-medium uppercase text-slate-500">
@@ -338,14 +340,18 @@ export default function PatientProfilePage() {
             </div>
             <div>
               <p className="text-xs font-medium uppercase text-slate-500">Address</p>
-              <p className="mt-1 text-slate-800">{patient.address}</p>
+              <p className="mt-1 text-slate-800">
+                {patient.address ?? "Restricted"}
+              </p>
             </div>
             <div>
               <p className="text-xs font-medium uppercase text-slate-500">
                 Emergency Contact
               </p>
               <p className="mt-1 text-slate-800">
-                {patient.emergencyContactName} ({patient.emergencyContactPhone})
+                {patient.emergencyContactName
+                  ? `${patient.emergencyContactName} (${patient.emergencyContactPhone})`
+                  : "Restricted"}
               </p>
             </div>
           </div>
@@ -489,49 +495,51 @@ export default function PatientProfilePage() {
         )}
       </section>
 
-      {/* Billing & Payments */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="text-base font-semibold text-slate-900">
-          Billing &amp; Payment History ({patient.bills.length})
-        </h2>
-        {patient.bills.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-500">No bills created yet.</p>
-        ) : (
-          <div className="mt-4 space-y-3">
-            {patient.bills.map((bill) => (
-              <div
-                key={bill.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-4"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-sm font-semibold text-slate-900">
-                      {bill.billNumber}
-                    </span>
-                    <StatusBadge status={bill.paymentStatus} />
+      {/* Billing & Payments (Hidden from Doctor role) */}
+      {role !== "DOCTOR" && (
+        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h2 className="text-base font-semibold text-slate-900">
+            Billing &amp; Payment History ({patient.bills.length})
+          </h2>
+          {patient.bills.length === 0 ? (
+            <p className="mt-3 text-sm text-slate-500">No bills created yet.</p>
+          ) : (
+            <div className="mt-4 space-y-3">
+              {patient.bills.map((bill) => (
+                <div
+                  key={bill.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-4"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-sm font-semibold text-slate-900">
+                        {bill.billNumber}
+                      </span>
+                      <StatusBadge status={bill.paymentStatus} />
+                    </div>
+                    <p className="mt-1 text-xs tabular-nums text-slate-600">
+                      Total {formatInr(bill.grandTotalPaise)} • Paid{" "}
+                      {formatInr(bill.amountPaidPaise)} • Balance{" "}
+                      <span className="font-semibold text-slate-900">
+                        {formatInr(bill.balancePaise)}
+                      </span>
+                    </p>
                   </div>
-                  <p className="mt-1 text-xs tabular-nums text-slate-600">
-                    Total {formatInr(bill.grandTotalPaise)} • Paid{" "}
-                    {formatInr(bill.amountPaidPaise)} • Balance{" "}
-                    <span className="font-semibold text-slate-900">
-                      {formatInr(bill.balancePaise)}
-                    </span>
-                  </p>
-                </div>
 
-                {canWrite && (
-                  <Link
-                    href={`/billing/${bill.id}`}
-                    className="rounded-lg border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800 hover:bg-teal-100"
-                  >
-                    Open Bill Details
-                  </Link>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+                  {canWrite && (
+                    <Link
+                      href={`/billing/${bill.id}`}
+                      className="rounded-lg border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800 hover:bg-teal-100"
+                    >
+                      Open Bill Details
+                    </Link>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

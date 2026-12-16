@@ -5,11 +5,20 @@ import type { AdmissionStatus, PaymentStatus } from "@prisma/client";
 
 export async function getDashboardSummary(actor: AuthenticatedUser) {
   const { gte: startOfDay, lte: endOfDay } = getIstDayRange();
+  const isDoctor = actor.role === "DOCTOR";
+  const doctorId = actor.doctorId ?? "__unlinked_doctor__";
 
-  const doctorAppointmentScope =
-    actor.role === "DOCTOR"
-      ? { doctorId: actor.doctorId ?? "__unlinked_doctor__" }
-      : {};
+  const doctorAppointmentScope = isDoctor ? { doctorId } : {};
+  const doctorAdmissionScope = isDoctor ? { attendingDoctorId: doctorId } : {};
+  const doctorPatientScope = isDoctor
+    ? {
+        OR: [
+          { appointments: { some: { doctorId } } },
+          { consultations: { some: { doctorId } } },
+          { admissions: { some: { attendingDoctorId: doctorId } } },
+        ],
+      }
+    : {};
 
   const [
     totalPatients,
@@ -20,7 +29,7 @@ export async function getDashboardSummary(actor: AuthenticatedUser) {
     recentAppointments,
     activeInpatients,
   ] = await Promise.all([
-    prisma.patient.count(),
+    prisma.patient.count({ where: doctorPatientScope }),
     prisma.appointment.count({
       where: {
         ...doctorAppointmentScope,
@@ -33,13 +42,15 @@ export async function getDashboardSummary(actor: AuthenticatedUser) {
       _count: { _all: true },
     }),
     prisma.admission.count({
-      where: { status: "ADMITTED" },
+      where: { status: "ADMITTED", ...doctorAdmissionScope },
     }),
-    prisma.bill.aggregate({
-      where: { balancePaise: { gt: 0 } },
-      _sum: { balancePaise: true },
-      _count: { _all: true },
-    }),
+    isDoctor
+      ? Promise.resolve(null)
+      : prisma.bill.aggregate({
+          where: { balancePaise: { gt: 0 } },
+          _sum: { balancePaise: true },
+          _count: { _all: true },
+        }),
     prisma.appointment.findMany({
       where: doctorAppointmentScope,
       take: 6,
@@ -50,14 +61,25 @@ export async function getDashboardSummary(actor: AuthenticatedUser) {
       },
     }),
     prisma.admission.findMany({
-      where: { status: "ADMITTED" },
+      where: { status: "ADMITTED", ...doctorAdmissionScope },
       take: 6,
       orderBy: { admissionAt: "desc" },
       include: {
         patient: { select: { id: true, uhid: true, fullName: true } },
         attendingDoctor: { select: { id: true, name: true } },
         bed: { include: { ward: { select: { name: true } } } },
-        bill: { select: { id: true, billNumber: true, balancePaise: true, paymentStatus: true } },
+        ...(!isDoctor
+          ? {
+              bill: {
+                select: {
+                  id: true,
+                  billNumber: true,
+                  balancePaise: true,
+                  paymentStatus: true,
+                },
+              },
+            }
+          : {}),
       },
     }),
   ]);
@@ -86,8 +108,8 @@ export async function getDashboardSummary(actor: AuthenticatedUser) {
         bedCounts.CLEANING +
         bedCounts.MAINTENANCE,
       activeAdmissions,
-      pendingDuesPaise: pendingBillsAgg._sum.balancePaise ?? 0,
-      pendingBillsCount: pendingBillsAgg._count._all,
+      pendingDuesPaise: pendingBillsAgg ? (pendingBillsAgg._sum.balancePaise ?? 0) : null,
+      pendingBillsCount: pendingBillsAgg ? pendingBillsAgg._count._all : null,
     },
     recentAppointments,
     activeInpatients,

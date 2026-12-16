@@ -16,7 +16,7 @@ interface AdmissionRow {
   admissionAt: string;
   reason: string;
   status: "ADMITTED" | "DISCHARGED";
-  patient: { id: string; uhid: string; fullName: string; phone: string };
+  patient: { id: string; uhid: string; fullName: string; phone?: string };
   attendingDoctor: { id: string; name: string; department: string };
   bed: {
     id: string;
@@ -411,7 +411,9 @@ function AdmissionsContent() {
                       <StatusBadge status={adm.status} />
                     </td>
                     <td className="px-4 py-3 text-xs">
-                      {adm.bill ? (
+                      {role === "DOCTOR" ? (
+                        <span className="text-slate-400">Restricted</span>
+                      ) : adm.bill ? (
                         <div>
                           <StatusBadge status={adm.bill.paymentStatus} />
                           <p className="mt-1 tabular-nums text-slate-600">

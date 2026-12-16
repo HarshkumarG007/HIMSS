@@ -7,7 +7,7 @@ import { createAdmissionSchema } from "@/validators/ward-bed";
 
 export async function GET(request: NextRequest) {
   try {
-    await requireRole(["ADMIN", "RECEPTION", "DOCTOR"]);
+    const actor = await requireRole(["ADMIN", "RECEPTION", "DOCTOR"]);
     const sp = request.nextUrl.searchParams;
     const rawStatus = sp.get("status");
     const status =
@@ -15,10 +15,13 @@ export async function GET(request: NextRequest) {
         ? (rawStatus as AdmissionStatus)
         : undefined;
 
-    const admissions = await listAdmissions({
-      status,
-      q: sp.get("q") ?? undefined,
-    });
+    const admissions = await listAdmissions(
+      {
+        status,
+        q: sp.get("q") ?? undefined,
+      },
+      actor
+    );
     return ok({ admissions });
   } catch (error) {
     return handleApiError(error);

@@ -126,7 +126,16 @@ export async function getBillById(id: string) {
   const bill = await prisma.bill.findUnique({
     where: { id },
     include: {
-      patient: true,
+      patient: {
+        select: {
+          id: true,
+          uhid: true,
+          fullName: true,
+          ageYears: true,
+          gender: true,
+          phone: true,
+        },
+      },
       admission: {
         include: {
           bed: { include: { ward: true } },
