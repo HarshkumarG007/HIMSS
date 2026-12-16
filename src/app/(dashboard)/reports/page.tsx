@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Search, FileBarChart2, AlertCircle } from "lucide-react";
-import { apiFetch } from "@/lib/client-api";
+import { apiFetch, isAbortError } from "@/lib/client-api";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { formatDateTime, formatInr } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SkeletonTable } from "@/components/LoadingSkeleton";
@@ -34,6 +35,7 @@ interface ReportRow {
 export default function ReportsPage() {
   const [rows, setRows] = useState<ReportRow[]>([]);
   const [q, setQ] = useState("");
+  const debouncedQ = useDebouncedValue(q, 250);
   const [admissionStatus, setAdmissionStatus] = useState("");
   const [paymentStatus, setPaymentStatus] = useState("");
   const [loading, setLoading] = useState(true);
@@ -41,12 +43,16 @@ export default function ReportsPage() {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     const params = new URLSearchParams();
-    if (q.trim()) params.set("q", q.trim());
+    if (debouncedQ.trim()) params.set("q", debouncedQ.trim());
     if (admissionStatus) params.set("admissionStatus", admissionStatus);
     if (paymentStatus) params.set("paymentStatus", paymentStatus);
 
-    apiFetch<{ rows: ReportRow[] }>(`/api/reports/overview?${params.toString()}`)
+    apiFetch<{ rows: ReportRow[] }>(
+      `/api/reports/overview?${params.toString()}`,
+      { signal: controller.signal }
+    )
       .then((data) => {
         if (active) {
           setRows(data.rows);
@@ -54,7 +60,7 @@ export default function ReportsPage() {
         }
       })
       .catch((err) => {
-        if (active) {
+        if (active && !isAbortError(err)) {
           setError(err instanceof Error ? err.message : "Failed to load report");
         }
       })
@@ -64,8 +70,9 @@ export default function ReportsPage() {
 
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [q, admissionStatus, paymentStatus]);
+  }, [debouncedQ, admissionStatus, paymentStatus]);
 
   return (
     <div className="space-y-6">

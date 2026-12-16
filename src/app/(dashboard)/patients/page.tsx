@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Users, Plus, Search, AlertCircle, CheckCircle2 } from "lucide-react";
-import { apiFetch } from "@/lib/client-api";
+import { apiFetch, isAbortError } from "@/lib/client-api";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { useDashboardUser } from "@/components/DashboardAuthProvider";
 import { formatDateOnly } from "@/lib/format";
 import { SkeletonTable } from "@/components/LoadingSkeleton";
 
@@ -21,9 +23,10 @@ interface PatientRow {
 }
 
 export default function PatientsPage() {
+  const { role } = useDashboardUser();
   const [patients, setPatients] = useState<PatientRow[]>([]);
-  const [role, setRole] = useState<string>("RECEPTION");
   const [q, setQ] = useState("");
+  const debouncedQ = useDebouncedValue(q, 250);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -39,21 +42,18 @@ export default function PatientsPage() {
   const [emergencyContactPhone, setEmergencyContactPhone] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
-    apiFetch<{ user: { role: string } }>("/api/auth/me")
-      .then((d) => setRole(d.user.role))
-      .catch(() => {});
-  }, []);
-
   const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     const params = new URLSearchParams();
-    if (q.trim()) params.set("q", q.trim());
+    if (debouncedQ.trim()) params.set("q", debouncedQ.trim());
     params.set("limit", "50");
 
-    apiFetch<{ patients: PatientRow[] }>(`/api/patients?${params.toString()}`)
+    apiFetch<{ patients: PatientRow[] }>(`/api/patients?${params.toString()}`, {
+      signal: controller.signal,
+    })
       .then((data) => {
         if (active) {
           setPatients(data.patients);
@@ -61,7 +61,7 @@ export default function PatientsPage() {
         }
       })
       .catch((err) => {
-        if (active) {
+        if (active && !isAbortError(err)) {
           setError(err instanceof Error ? err.message : "Failed to load patients");
         }
       })
@@ -71,8 +71,9 @@ export default function PatientsPage() {
 
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [q, refreshTick]);
+  }, [debouncedQ, refreshTick]);
 
   const reloadPatients = useCallback(() => setRefreshTick((n) => n + 1), []);
 

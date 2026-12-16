@@ -4,7 +4,9 @@ import Link from "next/link";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Hospital, Plus, Search, AlertCircle, CheckCircle2 } from "lucide-react";
-import { apiFetch } from "@/lib/client-api";
+import { apiFetch, isAbortError } from "@/lib/client-api";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { useDashboardUser } from "@/components/DashboardAuthProvider";
 import { formatDateTime, formatInr } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
 import { BedPickerBoard } from "@/components/BedPickerBoard";
@@ -65,14 +67,15 @@ function AdmissionsContent() {
   const searchParams = useSearchParams();
   const initialPatientId = searchParams.get("patientId") || "";
 
+  const { role } = useDashboardUser();
   const [admissions, setAdmissions] = useState<AdmissionRow[]>([]);
   const [patients, setPatients] = useState<PatientOption[]>([]);
   const [doctors, setDoctors] = useState<DoctorOption[]>([]);
   const [wards, setWards] = useState<WardWithBeds[]>([]);
-  const [role, setRole] = useState("RECEPTION");
 
   const [statusFilter, setStatusFilter] = useState("");
   const [q, setQ] = useState("");
+  const debouncedQ = useDebouncedValue(q, 250);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -88,11 +91,6 @@ function AdmissionsContent() {
 
   useEffect(() => {
     let active = true;
-    apiFetch<{ user: { role: string } }>("/api/auth/me")
-      .then((d) => {
-        if (active) setRole(d.user.role);
-      })
-      .catch(() => {});
 
     Promise.all([
       apiFetch<{ patients: PatientOption[] }>("/api/patients?limit=100"),
@@ -124,12 +122,14 @@ function AdmissionsContent() {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     const params = new URLSearchParams();
     if (statusFilter) params.set("status", statusFilter);
-    if (q.trim()) params.set("q", q.trim());
+    if (debouncedQ.trim()) params.set("q", debouncedQ.trim());
 
     apiFetch<{ admissions: AdmissionRow[] }>(
-      `/api/admissions?${params.toString()}`
+      `/api/admissions?${params.toString()}`,
+      { signal: controller.signal }
     )
       .then((data) => {
         if (active) {
@@ -138,7 +138,7 @@ function AdmissionsContent() {
         }
       })
       .catch((err) => {
-        if (active) {
+        if (active && !isAbortError(err)) {
           setError(err instanceof Error ? err.message : "Failed to load admissions");
         }
       })
@@ -148,8 +148,9 @@ function AdmissionsContent() {
 
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [statusFilter, q, refreshTick]);
+  }, [statusFilter, debouncedQ, refreshTick]);
 
   const reloadAll = useCallback(() => setRefreshTick((n) => n + 1), []);
 

@@ -4,7 +4,8 @@ import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ReceiptIndianRupee, Plus, Search, AlertCircle } from "lucide-react";
-import { apiFetch } from "@/lib/client-api";
+import { apiFetch, isAbortError } from "@/lib/client-api";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { formatDateTime, formatInr } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SkeletonTable } from "@/components/LoadingSkeleton";
@@ -51,6 +52,7 @@ function BillingListContent() {
 
   const [statusFilter, setStatusFilter] = useState("");
   const [q, setQ] = useState("");
+  const debouncedQ = useDebouncedValue(q, 250);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -76,11 +78,14 @@ function BillingListContent() {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     const params = new URLSearchParams();
     if (statusFilter) params.set("paymentStatus", statusFilter);
-    if (q.trim()) params.set("q", q.trim());
+    if (debouncedQ.trim()) params.set("q", debouncedQ.trim());
 
-    apiFetch<{ bills: BillRow[] }>(`/api/bills?${params.toString()}`)
+    apiFetch<{ bills: BillRow[] }>(`/api/bills?${params.toString()}`, {
+      signal: controller.signal,
+    })
       .then((data) => {
         if (active) {
           setBills(data.bills);
@@ -88,7 +93,7 @@ function BillingListContent() {
         }
       })
       .catch((err) => {
-        if (active) {
+        if (active && !isAbortError(err)) {
           setError(err instanceof Error ? err.message : "Failed to load bills");
         }
       })
@@ -98,8 +103,9 @@ function BillingListContent() {
 
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [statusFilter, q]);
+  }, [statusFilter, debouncedQ]);
 
   async function handleCreateBill(e: React.FormEvent) {
     e.preventDefault();

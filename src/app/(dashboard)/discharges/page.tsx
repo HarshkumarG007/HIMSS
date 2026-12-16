@@ -9,7 +9,8 @@ import {
   CheckCircle2,
   ShieldAlert,
 } from "lucide-react";
-import { apiFetch } from "@/lib/client-api";
+import { apiFetch, isAbortError } from "@/lib/client-api";
+import { useDashboardUser } from "@/components/DashboardAuthProvider";
 import { formatDateTime, formatInr } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ConfirmModal } from "@/components/ConfirmModal";
@@ -54,7 +55,7 @@ function DischargesContent() {
   const searchParams = useSearchParams();
   const initialAdmissionId = searchParams.get("admissionId") || "";
 
-  const [role, setRole] = useState("RECEPTION");
+  const { role } = useDashboardUser();
   const [activeAdmissions, setActiveAdmissions] = useState<
     ActiveAdmissionOption[]
   >([]);
@@ -79,16 +80,18 @@ function DischargesContent() {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     Promise.all([
-      apiFetch<{ user: { role: string } }>("/api/auth/me"),
       apiFetch<{ admissions: ActiveAdmissionOption[] }>(
-        "/api/admissions?status=ADMITTED"
+        "/api/admissions?status=ADMITTED",
+        { signal: controller.signal }
       ),
-      apiFetch<{ discharges: DischargeRecord[] }>("/api/discharges"),
+      apiFetch<{ discharges: DischargeRecord[] }>("/api/discharges", {
+        signal: controller.signal,
+      }),
     ])
-      .then(([me, admData, disData]) => {
+      .then(([admData, disData]) => {
         if (!active) return;
-        setRole(me.user.role);
         setActiveAdmissions(admData.admissions);
         setDischarges(disData.discharges);
         setAdmissionId((prev) =>
@@ -98,7 +101,7 @@ function DischargesContent() {
         );
       })
       .catch((err) => {
-        if (active) {
+        if (active && !isAbortError(err)) {
           setError(
             err instanceof Error ? err.message : "Failed to load discharge data"
           );
@@ -110,6 +113,7 @@ function DischargesContent() {
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [refreshTick]);
 

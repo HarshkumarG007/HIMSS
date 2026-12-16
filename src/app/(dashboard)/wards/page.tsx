@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { BedDouble, Plus, AlertCircle, CheckCircle2 } from "lucide-react";
 import { apiFetch } from "@/lib/client-api";
+import { useDashboardUser } from "@/components/DashboardAuthProvider";
 import { formatInr } from "@/lib/format";
 import { rupeesToPaise } from "@/lib/money";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -31,8 +32,8 @@ interface WardRecord {
 }
 
 export default function WardsPage() {
+  const { role } = useDashboardUser();
   const [wards, setWards] = useState<WardRecord[]>([]);
-  const [role, setRole] = useState("RECEPTION");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -48,12 +49,6 @@ export default function WardsPage() {
   const [bedNumber, setBedNumber] = useState("");
   const [bedType, setBedType] = useState<BedItem["type"]>("GENERAL");
   const [bedRate, setBedRate] = useState("2000");
-
-  useEffect(() => {
-    apiFetch<{ user: { role: string } }>("/api/auth/me")
-      .then((d) => setRole(d.user.role))
-      .catch(() => {});
-  }, []);
 
   const [refreshTick, setRefreshTick] = useState(0);
 

@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, AlertCircle, CheckCircle2, Edit3 } from "lucide-react";
 import { apiFetch } from "@/lib/client-api";
+import { useDashboardUser } from "@/components/DashboardAuthProvider";
 import { formatDateOnly, formatDateTime, formatInr } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
 import { JourneyRail } from "@/components/JourneyRail";
@@ -101,8 +102,8 @@ export default function PatientProfilePage() {
   const params = useParams<{ id: string }>();
   const id = params.id;
 
+  const { role } = useDashboardUser();
   const [patient, setPatient] = useState<PatientProfileData | null>(null);
-  const [role, setRole] = useState<string>("DOCTOR");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -113,12 +114,6 @@ export default function PatientProfilePage() {
   const [editEmergencyName, setEditEmergencyName] = useState("");
   const [editEmergencyPhone, setEditEmergencyPhone] = useState("");
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    apiFetch<{ user: { role: string } }>("/api/auth/me")
-      .then((d) => setRole(d.user.role))
-      .catch(() => {});
-  }, []);
 
   const [refreshTick, setRefreshTick] = useState(0);
 

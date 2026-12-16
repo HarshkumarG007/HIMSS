@@ -4,7 +4,8 @@ import Link from "next/link";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { CalendarClock, Plus, AlertCircle, CheckCircle2 } from "lucide-react";
-import { apiFetch } from "@/lib/client-api";
+import { apiFetch, isAbortError } from "@/lib/client-api";
+import { useDashboardUser } from "@/components/DashboardAuthProvider";
 import { formatDateTime } from "@/lib/format";
 import { getIstDateKey, getIstTimeHHMM, istDateTimeToIso } from "@/lib/ist";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -39,10 +40,10 @@ function AppointmentsContent() {
   const searchParams = useSearchParams();
   const initialPatientId = searchParams.get("patientId") || "";
 
+  const { role } = useDashboardUser();
   const [appointments, setAppointments] = useState<AppointmentRow[]>([]);
   const [patients, setPatients] = useState<PatientOption[]>([]);
   const [doctors, setDoctors] = useState<DoctorOption[]>([]);
-  const [role, setRole] = useState<string>("RECEPTION");
 
   const [statusFilter, setStatusFilter] = useState("");
   const [loading, setLoading] = useState(true);
@@ -94,10 +95,6 @@ function AppointmentsContent() {
   const [updatingStatus, setUpdatingStatus] = useState(false);
 
   useEffect(() => {
-    apiFetch<{ user: { role: string } }>("/api/auth/me")
-      .then((d) => setRole(d.user.role))
-      .catch(() => {});
-
     apiFetch<{ patients: PatientOption[] }>("/api/patients?limit=100")
       .then((d) => setPatients(d.patients))
       .catch(() => {});
@@ -117,11 +114,13 @@ function AppointmentsContent() {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     const params = new URLSearchParams();
     if (statusFilter) params.set("status", statusFilter);
 
     apiFetch<{ appointments: AppointmentRow[] }>(
-      `/api/appointments?${params.toString()}`
+      `/api/appointments?${params.toString()}`,
+      { signal: controller.signal }
     )
       .then((data) => {
         if (active) {
@@ -130,7 +129,7 @@ function AppointmentsContent() {
         }
       })
       .catch((err) => {
-        if (active) {
+        if (active && !isAbortError(err)) {
           setError(
             err instanceof Error ? err.message : "Failed to load appointments"
           );
@@ -142,6 +141,7 @@ function AppointmentsContent() {
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [statusFilter, refreshTick]);
 

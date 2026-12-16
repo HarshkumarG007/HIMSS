@@ -13,6 +13,15 @@ export class ClientApiError extends Error {
   }
 }
 
+export function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof Error && error.name === "AbortError") ||
+    (typeof DOMException !== "undefined" &&
+      error instanceof DOMException &&
+      error.name === "AbortError")
+  );
+}
+
 export async function apiFetch<T>(
   url: string,
   options?: RequestInit
@@ -24,6 +33,19 @@ export async function apiFetch<T>(
       ...options?.headers,
     },
   });
+
+  if (
+    res.status === 401 &&
+    typeof window !== "undefined" &&
+    !window.location.pathname.startsWith("/login")
+  ) {
+    const nextPath = `${window.location.pathname}${window.location.search}`;
+    const loginUrl = new URL(
+      `/login?next=${encodeURIComponent(nextPath)}`,
+      window.location.origin
+    );
+    window.location.assign(loginUrl.toString());
+  }
 
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {

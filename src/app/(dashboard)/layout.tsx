@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { AppShell } from "@/components/AppShell";
+import { DashboardAuthProvider } from "@/components/DashboardAuthProvider";
 
 export const dynamic = "force-dynamic";
 
@@ -14,5 +15,17 @@ export default async function DashboardLayout({
     redirect("/login");
   }
 
-  return <AppShell user={user}>{children}</AppShell>;
+  return (
+    <DashboardAuthProvider
+      user={{
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        doctorId: user.doctorId ?? null,
+      }}
+    >
+      <AppShell user={user}>{children}</AppShell>
+    </DashboardAuthProvider>
+  );
 }
