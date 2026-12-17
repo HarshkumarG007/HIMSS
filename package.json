@@ -18,6 +18,8 @@
     "verify:privileges": "tsx scripts/verify-privileges.ts",
     "audit:export": "tsx scripts/export-audit-logs.ts",
     "audit:verify": "tsx scripts/verify-audit-export.ts",
+    "perf:run": "tsx scripts/perf-lab.ts",
+    "perf:local": "tsx scripts/run-local-perf-harness.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",

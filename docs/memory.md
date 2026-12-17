@@ -59,5 +59,10 @@
 - **Milestone 03 — Tamper-Evident External Audit Exports (`main`):**
   - Built deterministic canonical JSONL exporter (`src/lib/audit-export.ts`, `scripts/export-audit-logs.ts`) authenticating strictly as `hims_audit_reader`, ordering records stably `(createdAt ASC, id ASC)`, chaining SHA-256 hashes from genesis `0{64}` or incremental prior manifests, and signing outside Neon via `Ed25519` or `HMAC-SHA256`.
   - Built independent zero-DB verifier (`scripts/verify-audit-export.ts` -> `npm run audit:verify`) + CI `pg-verify` drill (unsetting `DATABASE_URL` prior to verification), plus full tamper & PG suite (`tests/unit/audit-export.test.ts` + `tests/pg/audit-export.pg.test.ts`) and `docs/security/AUDIT_EXPORT_VERIFICATION.md` (`ADR-019`). Full test suite verified at `25` suites / `145` tests (`19` Vitest files / `105` tests + `6` real PostgreSQL suites / `40` tests).
-- **Next Recommended Task:**
-  - Execute Milestone 04 (`k6` reproducible load & contention performance laboratory) or `50`-question architecture walkthrough.
+- **Milestone 04 — Reproducible Performance Laboratory:**
+  - Authored standard `k6` script (`tests/perf/himss-load.k6.js`), pure quantile/telemetry module (`src/lib/perf-metrics.ts`, `tests/unit/perf-metrics.test.ts`), HTTP/telemetry runner (`scripts/perf-lab.ts`), and local Postgres 18.6 harness (`scripts/run-local-perf-harness.ts`).
+  - Executed `24,759` real requests across `10 -> 25 -> 50 -> 100 -> 150` VUs + `50`-way payment storm (`128.15ms`, `1`× `201`, `49`× `200`, `0`× `5xx`) + `30`-way bed `NOWAIT` race (`74.26ms`, `1`× `201`, `29`× `409`, `0`× `5xx`), documenting exact `37`-conn pool cap and `UhidCounter` lock serialization bottlenecks + post-load invariant & `7,415`-record audit chain proof in `docs/performance/PERFORMANCE_LAB_REPORT.md` (`26` suites / `147` tests total).
+- **Milestone 05 — Source-Backed Architecture Interview Preparation:**
+  - Created `docs/interview/ARCHITECTURE_INTERVIEW_GUIDE.md` covering `50` technical Q&As (`Q01–Q50`) verified strictly against source code, migrations, benchmarks, and explicit limitations.
+- **Next Optional Action (User):**
+  - Record final 3–5 minute live walkthrough video (`docs/submission.md`) and clean up temporary Neon branches (`audit-staging-pre-priv`, `dr-drill-20261217`) if no longer needed.
