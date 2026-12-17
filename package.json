@@ -15,9 +15,11 @@
     "verify:e2e": "tsx scripts/verify-live-workflow.ts",
     "verify:invariants": "tsx scripts/check-invariants.ts",
     "verify:pg-objects": "tsx scripts/verify-pg-objects.ts",
+    "verify:privileges": "tsx scripts/verify-privileges.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
+    "db:privileges:apply": "tsx scripts/apply-privilege-separation.ts",
     "db:seed": "prisma db seed",
     "db:reset-demo": "tsx scripts/reset-demo.ts"
   },

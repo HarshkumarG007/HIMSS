@@ -95,6 +95,11 @@ jobs:
       - name: Verify custom PostgreSQL indexes, CHECK constraints, and triggers
         run: npm run verify:pg-objects
 
+      - name: Apply & verify PostgreSQL privilege separation roles
+        run: |
+          npx tsx scripts/apply-privilege-separation.ts --create-local-roles
+          npm run verify:privileges
+
       - name: Seed synthetic baseline data
         run: npx prisma db seed
 

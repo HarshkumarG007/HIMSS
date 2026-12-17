@@ -1,0 +1,180 @@
+/**
+ * Verifies the PostgreSQL closed-world least-privilege permission matrix for
+ * `hims_app`, `hims_audit_reader`, `PUBLIC`, default ACLs, and AuditLog trigger guard.
+ *
+ * Usage:
+ *   npm run verify:privileges
+ */
+import { PrismaClient } from "@prisma/client";
+
+const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
+  Admission: ["INSERT", "SELECT", "UPDATE"],
+  Appointment: ["INSERT", "SELECT", "UPDATE"],
+  AuditLog: ["INSERT", "SELECT"],
+  Bed: ["INSERT", "SELECT", "UPDATE"],
+  Bill: ["INSERT", "SELECT", "UPDATE"],
+  BillCounter: ["INSERT", "SELECT", "UPDATE"],
+  BillItem: ["DELETE", "INSERT", "SELECT", "UPDATE"],
+  Consultation: ["INSERT", "SELECT"],
+  Discharge: ["INSERT", "SELECT"],
+  Doctor: ["INSERT", "SELECT", "UPDATE"],
+  LoginAttempt: ["DELETE", "INSERT", "SELECT", "UPDATE"],
+  Patient: ["INSERT", "SELECT", "UPDATE"],
+  Payment: ["INSERT", "SELECT"],
+  PrescriptionItem: ["INSERT", "SELECT"],
+  UhidCounter: ["INSERT", "SELECT", "UPDATE"],
+  User: ["INSERT", "SELECT", "UPDATE"],
+  Ward: ["INSERT", "SELECT", "UPDATE"],
+  _prisma_migrations: [],
+};
+
+const EXPECTED_AUDIT_READER_GRANTS: Record<string, string[]> = {
+  AuditLog: ["SELECT"],
+};
+
+function assert(cond: unknown, msg: string): asserts cond {
+  if (!cond) {
+    throw new Error(`PRIVILEGE CHECK FAILED: ${msg}`);
+  }
+}
+
+async function main() {
+  const url = process.env.MIGRATION_DATABASE_URL || process.env.DATABASE_URL;
+  if (!url) {
+    throw new Error("Missing DATABASE_URL / MIGRATION_DATABASE_URL");
+  }
+
+  const prisma = new PrismaClient({
+    datasources: { db: { url } },
+  });
+
+  try {
+    const [roles, memberships, publicTables, publicFuncs, publicSchema, roleGrants, defaultAcls, triggerFn] =
+      await Promise.all([
+        prisma.$queryRaw<
+          Array<{
+            rolname: string;
+            rolsuper: boolean;
+            rolcreaterole: boolean;
+            rolcreatedb: boolean;
+            rolbypassrls: boolean;
+            rolcanlogin: boolean;
+          }>
+        >`
+          SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolcanlogin
+          FROM pg_roles
+          WHERE rolname IN ('hims_app', 'hims_audit_reader')
+        `,
+        prisma.$queryRaw<Array<{ role_name: string; member_name: string }>>`
+          SELECT r.rolname AS role_name, m.rolname AS member_name
+          FROM pg_auth_members a
+          JOIN pg_roles r ON r.oid = a.roleid
+          JOIN pg_roles m ON m.oid = a.member
+          WHERE m.rolname IN ('hims_app', 'hims_audit_reader')
+        `,
+        prisma.$queryRaw<Array<{ table_name: string; privilege_type: string }>>`
+          SELECT table_name, privilege_type
+          FROM information_schema.role_table_grants
+          WHERE table_schema = 'public' AND grantee = 'PUBLIC'
+        `,
+        prisma.$queryRaw<Array<{ routine_name: string; privilege_type: string }>>`
+          SELECT routine_name, privilege_type
+          FROM information_schema.routine_privileges
+          WHERE routine_schema = 'public' AND grantee = 'PUBLIC'
+        `,
+        prisma.$queryRaw<
+          Array<{
+            public_usage: boolean;
+            app_usage: boolean;
+            app_create: boolean;
+            reader_usage: boolean;
+            reader_create: boolean;
+          }>
+        >`
+          SELECT
+            has_schema_privilege('public', 'public', 'USAGE') AS public_usage,
+            has_schema_privilege('hims_app', 'public', 'USAGE') AS app_usage,
+            has_schema_privilege('hims_app', 'public', 'CREATE') AS app_create,
+            has_schema_privilege('hims_audit_reader', 'public', 'USAGE') AS reader_usage,
+            has_schema_privilege('hims_audit_reader', 'public', 'CREATE') AS reader_create
+        `,
+        prisma.$queryRaw<Array<{ grantee: string; table_name: string; privilege_type: string }>>`
+          SELECT grantee, table_name, privilege_type
+          FROM information_schema.role_table_grants
+          WHERE table_schema = 'public'
+            AND grantee IN ('hims_app', 'hims_audit_reader')
+          ORDER BY grantee, table_name, privilege_type
+        `,
+        prisma.$queryRaw<Array<{ role_name: string; objtype: string; acl: string }>>`
+          SELECT defaclrole::regrole::text AS role_name, defaclobjtype::text AS objtype, defaclacl::text AS acl
+          FROM pg_default_acl
+          WHERE defaclnamespace = 'public'::regnamespace
+            AND (defaclacl::text LIKE '%hims_app=%' OR defaclacl::text LIKE '%hims_audit_reader=%')
+        `,
+        prisma.$queryRaw<Array<{ prosrc: string }>>`
+          SELECT p.prosrc
+          FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'public' AND p.proname = 'prevent_audit_log_mutation'
+        `,
+      ]);
+
+    assert(roles.length === 2, `Expected 2 restricted roles, found ${roles.length}`);
+    for (const r of roles) {
+      assert(!r.rolsuper && !r.rolcreaterole && !r.rolcreatedb && !r.rolbypassrls && r.rolcanlogin, `Role ${r.rolname} has unsafe cluster flags`);
+    }
+
+    assert(memberships.length === 0, `Restricted roles must not inherit parent roles: ${JSON.stringify(memberships)}`);
+    assert(publicTables.length === 0, `PUBLIC still holds table grants: ${JSON.stringify(publicTables)}`);
+    assert(publicFuncs.length === 0, `PUBLIC still holds function grants: ${JSON.stringify(publicFuncs)}`);
+    assert(publicSchema.length === 1, "Failed reading schema privileges");
+    assert(!publicSchema[0].public_usage, "PUBLIC must not have USAGE on schema public");
+    assert(publicSchema[0].app_usage && !publicSchema[0].app_create, "hims_app must have USAGE only (no CREATE) on public");
+    assert(publicSchema[0].reader_usage && !publicSchema[0].reader_create, "hims_audit_reader must have USAGE only (no CREATE) on public");
+    assert(defaultAcls.length === 0, `Unintended default ACLs remain for restricted roles: ${JSON.stringify(defaultAcls)}`);
+    assert(triggerFn.length === 1 && triggerFn[0].prosrc.includes("pg_has_role"), "prevent_audit_log_mutation() missing owner role check");
+
+    const actualByGrantee = new Map<string, Map<string, string[]>>();
+    for (const row of roleGrants) {
+      if (!actualByGrantee.has(row.grantee)) actualByGrantee.set(row.grantee, new Map());
+      const tblMap = actualByGrantee.get(row.grantee)!;
+      if (!tblMap.has(row.table_name)) tblMap.set(row.table_name, []);
+      tblMap.get(row.table_name)!.push(row.privilege_type);
+    }
+
+    const appMap = actualByGrantee.get("hims_app") ?? new Map<string, string[]>();
+    for (const [table, expected] of Object.entries(EXPECTED_HIMS_APP_GRANTS)) {
+      const actual = [...(appMap.get(table) ?? [])].sort();
+      assert(
+        JSON.stringify(actual) === JSON.stringify(expected),
+        `hims_app grant mismatch on "${table}": expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`
+      );
+    }
+    for (const table of appMap.keys()) {
+      assert(table in EXPECTED_HIMS_APP_GRANTS, `Unexpected table grant for hims_app on "${table}"`);
+    }
+
+    const readerMap = actualByGrantee.get("hims_audit_reader") ?? new Map<string, string[]>();
+    for (const [table, expected] of Object.entries(EXPECTED_AUDIT_READER_GRANTS)) {
+      const actual = [...(readerMap.get(table) ?? [])].sort();
+      assert(
+        JSON.stringify(actual) === JSON.stringify(expected),
+        `hims_audit_reader grant mismatch on "${table}": expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`
+      );
+    }
+    for (const table of readerMap.keys()) {
+      assert(table in EXPECTED_AUDIT_READER_GRANTS, `Unexpected table grant for hims_audit_reader on "${table}"`);
+    }
+
+    console.log(
+      `PRIVILEGES OK: hims_app (17 operational tables; 5 append-only; 2 deletable; 0 _prisma_migrations) & hims_audit_reader (AuditLog SELECT-only) verified.`
+    );
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

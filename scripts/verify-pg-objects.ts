@@ -52,7 +52,7 @@ const REQUIRED_CHECK_CONSTRAINTS = [
 ] as const;
 
 async function main() {
-  const [indexes, checks, triggers, fks] = await Promise.all([
+  const [indexes, checks, triggers, fks, triggerFns] = await Promise.all([
     prisma.$queryRaw<Array<{ indexname: string }>>`
       SELECT "indexname"
       FROM pg_indexes
@@ -74,12 +74,22 @@ async function main() {
       FROM pg_constraint
       WHERE conname IN ('AuditLog_actorUserId_fkey', 'Consultation_authoredByUserId_fkey')
     `,
+    prisma.$queryRaw<Array<{ prosrc: string }>>`
+      SELECT p.prosrc
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.proname = 'prevent_audit_log_mutation'
+    `,
   ]);
 
   const indexSet = new Set(indexes.map((r) => r.indexname));
   const checkSet = new Set(checks.map((r) => r.conname));
   const triggerSet = new Set(triggers.map((r) => `${r.relname}:${r.tgname}`));
   const fkMap = new Map(fks.map((r) => [r.conname, r.confdeltype]));
+
+  if (!triggerFns.length || !triggerFns[0].prosrc.includes("pg_has_role")) {
+    throw new Error("AuditLog trigger function missing owner role verification (pg_has_role)");
+  }
 
   for (const idx of [
     ...REQUIRED_PARTIAL_INDEXES,
