@@ -70,7 +70,7 @@ Staging `EXPLAIN (ANALYZE, BUFFERS)` benchmarks on `5,000` synthetic patients sh
 
 ### Q13. Why does the test suite use both mocked Prisma unit tests AND unmocked PostgreSQL tests?
 **Source Proof:** [`vitest.config.ts`](../../vitest.config.ts), [`vitest.pg.config.ts`](../../vitest.pg.config.ts), [`tests/pg/`](../../tests/pg)  
-Mocked Prisma tests (`107` tests in Vitest) run fast offline (`~1.9s`) for validators, RBAC, HTTP DTOs, canonical crypto, and metrics math—**but mocks cannot execute SQL `CHECK` constraints, `FOR UPDATE NOWAIT`, partial unique indexes, triggers, or PostgreSQL `GRANT`/`REVOKE` enforcement**. Six unmocked `tests/pg/*.pg.test.ts` suites (`40` tests) run directly against real PostgreSQL 18 (`audit-staging` and CI service container) to prove database guarantees empirically.
+Mocked Prisma tests (`109` tests in Vitest) run fast offline (`~1.5s`) for validators, RBAC, middleware trace isolation, HTTP DTOs, canonical crypto, and metrics math—**but mocks cannot execute SQL `CHECK` constraints, `FOR UPDATE NOWAIT`, partial unique indexes, triggers, or PostgreSQL `GRANT`/`REVOKE` enforcement**. Six unmocked `tests/pg/*.pg.test.ts` suites (`40` tests) run directly against real PostgreSQL 18 (`audit-staging` and CI service container) to prove database guarantees empirically.
 
 ### Q14. What concurrency and throughput bottlenecks did your Performance Laboratory uncover up to `150` VUs?
 **Source Proof:** [`PERFORMANCE_LAB_REPORT.md`](../performance/PERFORMANCE_LAB_REPORT.md), [`scripts/perf-lab.ts`](../../scripts/perf-lab.ts)  
