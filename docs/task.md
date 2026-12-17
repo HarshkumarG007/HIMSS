@@ -89,5 +89,5 @@
 - [ ] Record 3–5 minute narrated walkthrough video & insert URL into submission cover note (`docs/submission.md`) — `Ready for user recording`
 
 ## PHASE 11 — PORTFOLIO EXCELLENCE (MILESTONE 01+)
-- [x] Milestone 01: Payment `Idempotency-Key` + SHA-256 `requestHash`, `20261217030000_payment_idempotency` additive migration, SQL `CHECK`s, UI retry key anchoring (`billing/[id]/page.tsx`), `16` Vitest suites (`96` tests) + `4` PostgreSQL suites (`32` tests), and [PAYMENT_IDEMPOTENCY.md](finance/PAYMENT_IDEMPOTENCY.md) — `Completed`
-- [ ] Milestone 02+: Neon DR restore drill (`DISASTER_RECOVERY.md`), `100`-way stress concurrency suite, runtime DB privilege separation, and OpenTelemetry observability — `Queued`
+- [x] Milestone 01: Payment `Idempotency-Key` + SHA-256 `requestHash`, `20261217030000_payment_idempotency` additive migration, SQL `CHECK`s, UI retry key anchoring (`billing/[id]/page.tsx`), permanent ledger-tied retention, `17` Vitest suites (`99` tests, incl. deterministic `P2028` recovery) + `4` PostgreSQL suites (`34` tests), and [PAYMENT_IDEMPOTENCY.md](finance/PAYMENT_IDEMPOTENCY.md) — `Completed`
+- [ ] Milestone 02+: PostgreSQL privilege separation (`hims_app`, `hims_audit_reader`), tamper-evident audit exports, Neon DR restore drill (`DISASTER_RECOVERY.md`), `100`-way stress concurrency suite, and OpenTelemetry observability — `In Progress`

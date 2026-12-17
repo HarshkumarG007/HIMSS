@@ -27,6 +27,12 @@ Added nullable columns onto `Payment` cleanly without modifying historical rows:
 | `Payment_idempotency_key_len` | SQL `CHECK` rejecting keys shorter than `8` chars, over `128` chars, or containing whitespace. |
 | `Payment_request_hash_present` | SQL `CHECK` requiring a `64`-char `requestHash` whenever `idempotencyKey IS NOT NULL`. |
 
+### Retention Policy & Scoping Guarantees
+
+- **Permanent ledger-tied retention (zero TTL expiration):** `idempotencyKey` and `requestHash` live directly on the financial `Payment` record rather than in an ephemeral cache or auto-pruned TTL table. A payment key stays active for the entire retention lifetime of the ledger row, preventing silent duplicate charges if delayed mobile/webhook retries arrive hours or days after initial capture.
+- **Scoped uniqueness (`[billId, idempotencyKey]`):** Scoping uniqueness per bill prevents an unrelated bill's client retry token from falsely colliding across bills, while binding `billId` inside `computePaymentRequestHash` still catches accidental cross-bill key reuse when payload hashes differ.
+- **Nullable backward compatibility:** PostgreSQL standard `UNIQUE` indexes treat `NULL` values as distinct, so legacy or non-keyed rows with `"idempotencyKey" IS NULL` coexist cleanly on the same bill without violating uniqueness.
+
 ---
 
 ## 3. Execution Flow & Consistency Matrix
@@ -64,5 +70,6 @@ flowchart TD
 ## 5. Verification Evidence
 
 - **Unit & Route Matrix ([`tests/unit/payment-idempotency.test.ts`](../../tests/unit/payment-idempotency.test.ts)):** Header/body key validation, SHA-256 request fingerprint checks, `201` vs `200` `Idempotency-Replayed: true`, header/body mismatch (`400`), and payload tamper (`409 IDEMPOTENCY_CONFLICT`).
-- **Real PostgreSQL Verification ([`tests/pg/payment-idempotency.pg.test.ts`](../../tests/pg/payment-idempotency.pg.test.ts)):** Exercises sequential partial & settled replays, `10`-way parallel identical bursts (`runWithBarrier`), cross-bill isolation, TX rollback retry recovery, and raw SQL `23505`/`23514` constraint enforcement.
+- **Deterministic Timeout-Recovery Matrix ([`tests/unit/payment-timeout-recovery.test.ts`](../../tests/unit/payment-timeout-recovery.test.ts)):** Simulates Prisma `P2028` transaction-timeout failures across already-committed recovery (`replayed: true`), differing-payload tamper (`409 IDEMPOTENCY_CONFLICT`), and aborted-timeout safe client retries (`1` payment committed).
+- **Real PostgreSQL Verification ([`tests/pg/payment-idempotency.pg.test.ts`](../../tests/pg/payment-idempotency.pg.test.ts)):** Exercises sequential partial & settled replays, distinct-key multiple partial installments, `10`-way parallel identical bursts (`runWithBarrier`), cross-bill isolation, lock-timeout/rollback retry recovery, nullable legacy row coexistence, and raw SQL `23505`/`23514` constraint enforcement.
 - **Catalog Verification ([`scripts/verify-pg-objects.ts`](../../scripts/verify-pg-objects.ts)):** Asserts `Payment_billId_idempotencyKey_key`, `Payment_idempotency_key_len`, and `Payment_request_hash_present` on CI and staging/production migrations.

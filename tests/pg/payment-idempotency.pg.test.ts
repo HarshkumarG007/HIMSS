@@ -343,4 +343,134 @@ describe("Milestone 01 — Real PostgreSQL Payment Idempotency & Retry Safety", 
       `
     ).rejects.toThrow(/Payment_request_hash_present|check constraint|23514/i);
   });
+
+  it("allows multiple partial payments under distinct Idempotency-Keys and preserves nullable keyless coexistence", async () => {
+    const { bill } = await createTestBillFixture("multipart", 150_000);
+    const key1 = `pay_part1_${Date.now()}`;
+    const key2 = `pay_part2_${Date.now()}`;
+
+    const p1 = await recordPaymentWithStatus(
+      bill.id,
+      { amountPaise: 50_000, mode: "CASH", idempotencyKey: key1 },
+      receptionActor
+    );
+    const p2 = await recordPaymentWithStatus(
+      bill.id,
+      { amountPaise: 40_000, mode: "UPI", reference: "UPI-PART-2", idempotencyKey: key2 },
+      receptionActor
+    );
+
+    expect(p1.replayed).toBe(false);
+    expect(p2.replayed).toBe(false);
+    expect(p2.bill.amountPaidPaise).toBe(90_000);
+    expect(p2.bill.balancePaise).toBe(60_000);
+    expect(p2.bill.paymentStatus).toBe("PARTIALLY_PAID");
+
+    // Replaying either partial key returns cached ledger state without extra Payment rows
+    const r1 = await recordPaymentWithStatus(
+      bill.id,
+      { amountPaise: 50_000, mode: "CASH", idempotencyKey: key1 },
+      receptionActor
+    );
+    const r2 = await recordPaymentWithStatus(
+      bill.id,
+      { amountPaise: 40_000, mode: "UPI", reference: "UPI-PART-2", idempotencyKey: key2 },
+      receptionActor
+    );
+    expect(r1.replayed).toBe(true);
+    expect(r2.replayed).toBe(true);
+
+    // Two keyless legacy payments (NULL idempotencyKey) on the same bill also succeed cleanly
+    const legacy1 = await recordPaymentWithStatus(
+      bill.id,
+      { amountPaise: 10_000, mode: "CASH" },
+      receptionActor
+    );
+    const legacy2 = await recordPaymentWithStatus(
+      bill.id,
+      { amountPaise: 10_000, mode: "CASH" },
+      receptionActor
+    );
+    expect(legacy1.replayed).toBe(false);
+    expect(legacy2.replayed).toBe(false);
+    expect(legacy2.bill.amountPaidPaise).toBe(110_000);
+    expect(legacy2.bill.balancePaise).toBe(40_000);
+    expect(await prisma.payment.count({ where: { billId: bill.id } })).toBe(4);
+  });
+
+  it("recovers deterministically when retry arrives after lock-wait timeout while winner commits", async () => {
+    const { bill } = await createTestBillFixture("locktimeout", 120_000);
+    const retryKey = `pay_lock_tmo_${Date.now()}`;
+
+    let markLockHeld!: () => void;
+    const lockHeld = new Promise<void>((resolve) => {
+      markLockHeld = resolve;
+    });
+    let releaseSessionA!: () => void;
+    const sessionBCanFinish = new Promise<void>((resolve) => {
+      releaseSessionA = resolve;
+    });
+
+    // Session A acquires Bill FOR UPDATE, signals lockHeld, waits until Session B hits 55P03, then commits
+    const sessionA = withTransaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Bill" WHERE "id" = ${bill.id} FOR UPDATE`;
+      markLockHeld();
+      await sessionBCanFinish;
+      const hash = computePaymentRequestHash({
+        billId: bill.id,
+        amountPaise: 60_000,
+        mode: "CARD",
+        reference: "CARD-LOCK-1",
+      });
+      await tx.payment.create({
+        data: {
+          billId: bill.id,
+          amountPaise: 60_000,
+          mode: "CARD",
+          reference: "CARD-LOCK-1",
+          idempotencyKey: retryKey,
+          requestHash: hash,
+          recordedById: receptionActor.id,
+        },
+      });
+      await tx.bill.update({
+        where: { id: bill.id },
+        data: {
+          amountPaidPaise: 60_000,
+          balancePaise: 60_000,
+          paymentStatus: "PARTIALLY_PAID",
+        },
+      });
+    });
+
+    await lockHeld;
+    try {
+      await expect(
+        withTransaction(async (tx) => {
+          await tx.$executeRaw`SET LOCAL lock_timeout = '50ms'`;
+          await tx.$queryRaw`SELECT "id" FROM "Bill" WHERE "id" = ${bill.id} FOR UPDATE`;
+        })
+      ).rejects.toThrow(/55P03|lock timeout/i);
+    } finally {
+      releaseSessionA();
+    }
+
+    await sessionA;
+
+    // Caller whose earlier lock-wait/network attempt timed out retries with identical Idempotency-Key -> replays safely!
+    const recovered = await recordPaymentWithStatus(
+      bill.id,
+      {
+        amountPaise: 60_000,
+        mode: "CARD",
+        reference: "CARD-LOCK-1",
+        idempotencyKey: retryKey,
+      },
+      receptionActor
+    );
+    expect(recovered.replayed).toBe(true);
+    expect(recovered.bill.amountPaidPaise).toBe(60_000);
+    expect(recovered.bill.balancePaise).toBe(60_000);
+    expect(await prisma.payment.count({ where: { billId: bill.id } })).toBe(1);
+  });
 });
