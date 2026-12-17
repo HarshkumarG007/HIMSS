@@ -131,7 +131,33 @@ export function handleApiError(error: unknown) {
     );
   }
 
-  console.error("[API_ERROR]", error instanceof Error ? error.message : "Unknown error");
+  const rawMessage = error instanceof Error ? error.message : "Unknown error";
+  const isPrivilegeOrTriggerAlert =
+    /\b42501\b|permission denied|AuditLog is append-only|must be owner/i.test(rawMessage);
+  const isConnectivityAlert =
+    /\bP100[12]\b|Can't reach database server|ECONNREFUSED|ETIMEDOUT/i.test(rawMessage);
+
+  if (isPrivilegeOrTriggerAlert) {
+    console.error(
+      "[DB_SECURITY_ALERT]",
+      JSON.stringify({
+        category: "POSTGRES_PRIVILEGE_OR_TRIGGER_VIOLATION",
+        code: /\b42501\b/.test(rawMessage) ? "42501" : "AUDIT_TRIGGER_OR_OWNER",
+        timestamp: new Date().toISOString(),
+      })
+    );
+  } else if (isConnectivityAlert) {
+    console.error(
+      "[DB_CONNECTIVITY_ALERT]",
+      JSON.stringify({
+        category: "POSTGRES_UNREACHABLE",
+        code: rawMessage.match(/\bP100[12]\b/)?.[0] ?? "DB_CONNECTIVITY",
+        timestamp: new Date().toISOString(),
+      })
+    );
+  } else {
+    console.error("[API_ERROR]", rawMessage);
+  }
 
   return NextResponse.json(
     {

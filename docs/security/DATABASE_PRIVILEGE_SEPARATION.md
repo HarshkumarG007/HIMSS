@@ -80,13 +80,14 @@ When provisioning roles via Neon (`access: "read_write"` for `hims_app`, `access
 
 ---
 
-## 5. Rollback & Recovery Procedure
+## 5. Rollback, Repeatability & Operational Alerting
 
 Because privilege separation is purely additive on roles and SQL grants (`0` destructive column or row drops):
 
-1. **Application Rollback (instant, `<30s`):** Revert `DATABASE_URL` in Vercel / runtime `.env` back to the prior credential or switch Neon role permissions, then redeploy/restart.
-2. **Staging Checkpoint Restore (instant):** Branch/restore from `audit-staging-pre-priv` (`br-orange-rain-avh2wb7k`, LSN `0/8E52738`) if full role-state reset is needed.
-3. **Production Snapshot Restore (`production`):** Production Neon (`br-snowy-mountain-avv99u0g`) remains protected by manual snapshot `snap-billowing-river-avk96bsl` (`pre-milestone-01-payment-idempotency`) and Neon 6-hour PITR window (`history_retention_seconds: 21600`).
+1. **Application Rollback (instant, `<30s`):** Revert `DATABASE_URL` in Vercel / runtime `.env` back to the prior credential and redeploy/restart.
+2. **SQL Grant Rollback ([`rollback-privilege-separation.sql`](../../prisma/sql/rollback-privilege-separation.sql)):** Reverts `PUBLIC` schema usage and operational CRUD grants while preserving `trg_audit_log_immutable`, verified cleanly via DR drill (`dr-drill-20261217`: rollback -> expected `verify:privileges` exit `1` -> re-run `db:privileges:apply` -> `PRIVILEGES OK`).
+3. **Database Snapshot Restore ([`DISASTER_RECOVERY.md`](../operations/DISASTER_RECOVERY.md)):** Tested on isolated branch `br-nameless-hat-avzn0c3q` from snapshot `snap-billowing-river-avk96bsl` (`verify:invariants`, forward `6 -> 8` migration, idempotent `db:privileges:apply` × 2).
+4. **Operational Error & Security Alerting ([`api-response.ts`](../../src/lib/api-response.ts), [`health/route.ts`](../../src/app/api/health/route.ts)):** Emits sanitized structured JSON alerts `[DB_SECURITY_ALERT]` (for `42501` / `"AuditLog is append-only"` / owner errors) and `[DB_CONNECTIVITY_ALERT]` (for `P1001` / `P1002` connectivity loss) to runtime logs without exposing query text or credentials in HTTP responses.
 
 ---
 

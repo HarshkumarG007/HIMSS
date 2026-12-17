@@ -12,7 +12,19 @@ export async function GET() {
       db: "connected",
       timestamp: new Date().toISOString(),
     });
-  } catch {
+  } catch (error) {
+    console.error(
+      "[DB_CONNECTIVITY_ALERT]",
+      JSON.stringify({
+        route: "/api/health",
+        category: "POSTGRES_UNREACHABLE",
+        code:
+          error instanceof Error && /\bP100[12]\b/.test(error.message)
+            ? error.message.match(/\bP100[12]\b/)?.[0]
+            : "DB_UNAVAILABLE",
+        timestamp: new Date().toISOString(),
+      })
+    );
     return NextResponse.json(
       {
         error: {

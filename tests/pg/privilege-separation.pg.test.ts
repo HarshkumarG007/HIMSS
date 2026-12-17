@@ -206,6 +206,7 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
   });
 
   it("blocks hims_app from mutating/deleting AuditLog, Payment, Consultation, PrescriptionItem, and Discharge", async () => {
+    const ts = Date.now();
     const seededPayment = await ownerPrisma.payment.findFirstOrThrow({ select: { id: true } });
 
     await expectSqlDenied(
@@ -255,6 +256,27 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
       "app"
     );
     await expectSqlDenied((c) => c.$executeRawUnsafe(`DELETE FROM "Discharge" WHERE 1 = 0`), "app");
+
+    // Verify trg_audit_log_immutable also blocks raw UPDATE and normal DELETE even under owner credentials (without purge GUC)
+    const ownerProbeAudit = await ownerPrisma.auditLog.create({
+      data: {
+        id: `priv-owner-probe-${ts}`,
+        action: "PRIVILEGE_TRIGGER_PROBE",
+        entityType: "AuditLog",
+        entityId: "owner-trigger-probe",
+        details: { source: "trigger-verification" },
+      },
+    });
+    cleanupAuditIds.push(ownerProbeAudit.id);
+
+    await expect(
+      ownerPrisma.$executeRawUnsafe(
+        `UPDATE "AuditLog" SET "action" = 'OWNER_TAMPER' WHERE "id" = '${ownerProbeAudit.id}'`
+      )
+    ).rejects.toThrow(/AuditLog is append-only/i);
+    await expect(
+      ownerPrisma.$executeRawUnsafe(`DELETE FROM "AuditLog" WHERE "id" = '${ownerProbeAudit.id}'`)
+    ).rejects.toThrow(/AuditLog is append-only/i);
   });
 
   it("blocks hims_app from DELETE on non-deletable tables, DDL, _prisma_migrations, and trigger tampering", async () => {
