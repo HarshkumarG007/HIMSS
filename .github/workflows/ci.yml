@@ -108,3 +108,8 @@ jobs:
 
       - name: Verify database and billing invariants post-test
         run: npm run verify:invariants
+
+      - name: Export and offline-verify hash-chained AuditLog bundle (Milestone 03)
+        run: |
+          AUDIT_EXPORT_DATABASE_URL="postgresql://hims_audit_reader:hims_audit_ci_pass@localhost:5432/himss_ci" npm run audit:export -- --out-dir /tmp/himss-audit-ci --generate-ephemeral-key
+          env -u DATABASE_URL -u PG_TEST_DATABASE_URL -u AUDIT_EXPORT_DATABASE_URL npm run audit:verify -- --dir /tmp/himss-audit-ci --public-key /tmp/himss-audit-ci/public-key.pem

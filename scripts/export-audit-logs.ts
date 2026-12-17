@@ -1,0 +1,172 @@
+/**
+ * Exports deterministic SHA-256 hash-chained AuditLog records and a signed
+ * integrity manifest using strictly the least-privilege `hims_audit_reader` role.
+ *
+ * Usage:
+ *   npm run audit:export -- --out-dir ./audit-exports/latest --generate-ephemeral-key
+ *   AUDIT_EXPORT_DATABASE_URL="..." AUDIT_SIGNING_PRIVATE_KEY_PEM="..." npm run audit:export -- --out-dir ./exports
+ */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import { PrismaClient } from "@prisma/client";
+import {
+  AUDIT_GENESIS_PREV_HASH,
+  buildAuditExportBundle,
+  generateEd25519AuditKeypair,
+  type AuditExportManifest,
+  type AuditSigningConfig,
+} from "../src/lib/audit-export";
+
+function getArg(flag: string): string | undefined {
+  const idx = process.argv.indexOf(flag);
+  if (idx !== -1 && idx + 1 < process.argv.length) {
+    return process.argv[idx + 1];
+  }
+  return undefined;
+}
+
+function hasFlag(flag: string): boolean {
+  return process.argv.includes(flag);
+}
+
+async function main() {
+  const dbUrl = process.env.AUDIT_EXPORT_DATABASE_URL || process.env.DATABASE_URL;
+  if (!dbUrl) {
+    throw new Error("Missing AUDIT_EXPORT_DATABASE_URL (hims_audit_reader connection string)");
+  }
+
+  const outDir = path.resolve(
+    process.cwd(),
+    getArg("--out-dir") || `audit-export-${Date.now()}`
+  );
+  const prevCheckpointPath = getArg("--prev-manifest");
+  const privateKeyFile = getArg("--private-key");
+  const publicKeyFile = getArg("--public-key");
+  const allowNonReader = hasFlag("--allow-non-reader-dev");
+  const ephemeralKeys = hasFlag("--generate-ephemeral-key");
+
+  const prisma = new PrismaClient({
+    datasources: { db: { url: dbUrl } },
+  });
+
+  try {
+    const [{ role_name }] = await prisma.$queryRaw<Array<{ role_name: string }>>`
+      SELECT current_user::text AS role_name
+    `;
+    if (role_name !== "hims_audit_reader" && !allowNonReader) {
+      throw new Error(
+        `Audit exporter must authenticate as 'hims_audit_reader', connected as '${role_name}'`
+      );
+    }
+
+    let chainStartAnchor = AUDIT_GENESIS_PREV_HASH;
+    let startSeq = 0;
+    let sinceIso: string | null = null;
+
+    if (prevCheckpointPath) {
+      const prevManifest = JSON.parse(
+        readFileSync(path.resolve(process.cwd(), prevCheckpointPath), "utf8")
+      ) as AuditExportManifest;
+      if (prevManifest.integrity.lastRecordHash) {
+        chainStartAnchor = prevManifest.integrity.lastRecordHash;
+      }
+      if (prevManifest.integrity.lastSeq !== null) {
+        startSeq = prevManifest.integrity.lastSeq + 1;
+      }
+      sinceIso = prevManifest.metadata.exportedAt;
+    }
+
+    const rows = await prisma.$queryRaw<
+      Array<{
+        id: string;
+        actorUserId: string | null;
+        action: string;
+        entityType: string;
+        entityId: string;
+        details: unknown;
+        createdAt: Date;
+      }>
+    >`
+      SELECT "id", "actorUserId", "action", "entityType", "entityId", "details", "createdAt"
+      FROM "AuditLog"
+      ORDER BY "createdAt" ASC, "id" ASC
+    `;
+
+    // Note: if incremental checkpoint provided and you prefer incremental slice, filter after lastRecordId cleanly
+    let filteredRows = rows;
+    if (prevCheckpointPath) {
+      const prevManifest = JSON.parse(
+        readFileSync(path.resolve(process.cwd(), prevCheckpointPath), "utf8")
+      ) as AuditExportManifest;
+      if (prevManifest.integrity.lastRecordId) {
+        const lastIdx = rows.findIndex((r) => r.id === prevManifest.integrity.lastRecordId);
+        if (lastIdx >= 0) {
+          filteredRows = rows.slice(lastIdx + 1);
+        } else if (sinceIso) {
+          throw new Error(
+            `CHECKPOINT_MISSING_IN_DB: prior lastRecordId '${prevManifest.integrity.lastRecordId}' no longer exists in AuditLog`
+          );
+        }
+      }
+    }
+
+    let signing: AuditSigningConfig;
+    let ephemeralPublicKeyPem: string | null = null;
+
+    const envPriv = process.env.AUDIT_SIGNING_PRIVATE_KEY_PEM;
+    const envPub = process.env.AUDIT_SIGNING_PUBLIC_KEY_PEM;
+    const envHmac = process.env.AUDIT_EXPORT_HMAC_KEY;
+
+    if (privateKeyFile) {
+      const priv = readFileSync(path.resolve(process.cwd(), privateKeyFile), "utf8");
+      const pub = publicKeyFile
+        ? readFileSync(path.resolve(process.cwd(), publicKeyFile), "utf8")
+        : envPub;
+      signing = { mode: "ed25519", privateKeyPem: priv, publicKeyPem: pub };
+    } else if (envPriv) {
+      signing = { mode: "ed25519", privateKeyPem: envPriv, publicKeyPem: envPub };
+    } else if (envHmac) {
+      signing = { mode: "hmac-sha256", secret: envHmac };
+    } else if (ephemeralKeys) {
+      const kp = generateEd25519AuditKeypair();
+      signing = { mode: "ed25519", privateKeyPem: kp.privateKeyPem, publicKeyPem: kp.publicKeyPem, keyId: kp.keyId };
+      ephemeralPublicKeyPem = kp.publicKeyPem;
+    } else {
+      throw new Error(
+        "Missing external signing key (provide --private-key, AUDIT_SIGNING_PRIVATE_KEY_PEM, AUDIT_EXPORT_HMAC_KEY, or --generate-ephemeral-key for verification drills)"
+      );
+    }
+
+    const exportId = `audit-${randomUUID()}`;
+    const bundle = buildAuditExportBundle(filteredRows, {
+      exportId,
+      sourceRole: role_name,
+      chainStartAnchor,
+      startSeq,
+      signing,
+    });
+
+    mkdirSync(outDir, { recursive: true });
+    writeFileSync(path.join(outDir, "records.jsonl"), bundle.jsonlContent, "utf8");
+    writeFileSync(
+      path.join(outDir, "manifest.json"),
+      JSON.stringify(bundle.manifest, null, 2) + "\n",
+      "utf8"
+    );
+    if (ephemeralPublicKeyPem) {
+      writeFileSync(path.join(outDir, "public-key.pem"), ephemeralPublicKeyPem, "utf8");
+    }
+
+    console.log(
+      `AUDIT EXPORT OK: exportId=${exportId} role=${role_name} records=${bundle.manifest.metadata.recordCount} sig=${bundle.manifest.signature.algorithm} keyId=${bundle.manifest.signature.keyId ?? "none"} lastHash=${bundle.manifest.integrity.lastRecordHash ?? "empty"} outDir=${outDir}`
+    );
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

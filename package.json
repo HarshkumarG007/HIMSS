@@ -16,6 +16,8 @@
     "verify:invariants": "tsx scripts/check-invariants.ts",
     "verify:pg-objects": "tsx scripts/verify-pg-objects.ts",
     "verify:privileges": "tsx scripts/verify-privileges.ts",
+    "audit:export": "tsx scripts/export-audit-logs.ts",
+    "audit:verify": "tsx scripts/verify-audit-export.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",

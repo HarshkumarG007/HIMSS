@@ -1,0 +1,264 @@
+import { describe, expect, it } from "vitest";
+import {
+  AUDIT_GENESIS_PREV_HASH,
+  buildAuditExportBundle,
+  canonicalizeJson,
+  computeAuditRecordHash,
+  generateEd25519AuditKeypair,
+  serializeCanonicalAuditPayload,
+  verifyAuditExportBundle,
+  type AuditRecordInput,
+} from "@/lib/audit-export";
+
+function sampleRecords(): AuditRecordInput[] {
+  return [
+    {
+      id: "aud_02",
+      actorUserId: "user_admin_1",
+      action: "USER_CREATED",
+      entityType: "User",
+      entityId: "user_doc_1",
+      details: { b: 2, a: 1, nested: { z: true, y: null } },
+      createdAt: new Date("2026-12-17T06:00:00.125Z"),
+    },
+    {
+      id: "aud_01",
+      actorUserId: null, // tests explicit null handling & identical timestamp tie-breaker id ordering
+      action: "LOGIN_FAILED",
+      entityType: "User",
+      entityId: "unknown@hims.demo",
+      details: { attempts: 1, ipMasked: true },
+      createdAt: new Date("2026-12-17T06:00:00.125Z"),
+    },
+    {
+      id: "aud_03",
+      actorUserId: "user_rec_1",
+      action: "PAYMENT_RECORDED",
+      entityType: "Bill",
+      entityId: "bill_1",
+      details: { amountPaise: 50000, mode: "UPI", idempotencyKey: "pay_001" },
+      createdAt: new Date("2026-12-17T06:01:10.500Z"),
+    },
+  ];
+}
+
+describe("Milestone 03 — Tamper-Evident SHA-256 Hash-Chained Audit Exports", () => {
+  it("serializes JSON deterministically across key orderings, explicit nulls, and identical timestamps", () => {
+    const a = canonicalizeJson({ b: 2, a: 1, x: undefined, n: null, nested: { z: "k", a: 0 } });
+    const b = canonicalizeJson({ nested: { a: -0, z: "k" }, n: null, a: 1, b: 2 });
+    expect(a).toBe(b);
+    expect(a).toBe('{"a":1,"b":2,"n":null,"nested":{"a":0,"z":"k"}}');
+
+    const kp = generateEd25519AuditKeypair();
+    const bundle = buildAuditExportBundle(sampleRecords(), {
+      exportId: "exp_order_1",
+      signing: { mode: "ed25519", privateKeyPem: kp.privateKeyPem, publicKeyPem: kp.publicKeyPem },
+    });
+
+    // Total order must place aud_01 before aud_02 on identical createdAt, followed by aud_03
+    expect(bundle.records.map((r) => r.id)).toEqual(["aud_01", "aud_02", "aud_03"]);
+    expect(bundle.records[0].actorUserId).toBeNull();
+    expect(bundle.records[0].prevHash).toBe(AUDIT_GENESIS_PREV_HASH);
+    expect(bundle.records[1].prevHash).toBe(bundle.records[0].recordHash);
+    expect(bundle.records[2].prevHash).toBe(bundle.records[1].recordHash);
+  });
+
+  it("verifies signed Ed25519 and HMAC-SHA256 export bundles completely offline and rejects unsigned bundles by default", () => {
+    const kp = generateEd25519AuditKeypair();
+    const bundle = buildAuditExportBundle(sampleRecords(), {
+      exportId: "exp_valid_1",
+      signing: { mode: "ed25519", privateKeyPem: kp.privateKeyPem, publicKeyPem: kp.publicKeyPem },
+    });
+
+    const verified = verifyAuditExportBundle({
+      jsonlContent: bundle.jsonlContent,
+      manifest: bundle.manifest,
+      publicKeyPem: kp.publicKeyPem,
+    });
+    expect(verified.valid).toBe(true);
+    expect(verified.errors).toEqual([]);
+    expect(verified.verifiedRecords).toBe(3);
+
+    // Wrong verification key fails cleanly
+    const otherKp = generateEd25519AuditKeypair();
+    const wrongKeyResult = verifyAuditExportBundle({
+      jsonlContent: bundle.jsonlContent,
+      manifest: bundle.manifest,
+      publicKeyPem: otherKp.publicKeyPem,
+    });
+    expect(wrongKeyResult.valid).toBe(false);
+    expect(wrongKeyResult.errors.join(" ")).toContain("SIGNATURE_INVALID");
+
+    // HMAC-SHA256 mode works identically offline
+    const hmacSecret = "super-secret-external-hmac-key-32chars";
+    const hmacBundle = buildAuditExportBundle(sampleRecords(), {
+      exportId: "exp_hmac_1",
+      signing: { mode: "hmac-sha256", secret: hmacSecret },
+    });
+    expect(
+      verifyAuditExportBundle({
+        jsonlContent: hmacBundle.jsonlContent,
+        manifest: hmacBundle.manifest,
+        hmacSecret,
+      }).valid
+    ).toBe(true);
+
+    // Unsigned manifest rejected unless allowUnsigned: true
+    const unsignedBundle = buildAuditExportBundle(sampleRecords(), {
+      exportId: "exp_unsigned_1",
+      signing: { mode: "unsigned" },
+    });
+    expect(
+      verifyAuditExportBundle({
+        jsonlContent: unsignedBundle.jsonlContent,
+        manifest: unsignedBundle.manifest,
+      }).errors.join(" ")
+    ).toContain("UNSIGNED_REJECTED");
+  });
+
+  it("detects record modification, null/timestamp tampering, deletion, insertion, and reordering", () => {
+    const kp = generateEd25519AuditKeypair();
+    const bundle = buildAuditExportBundle(sampleRecords(), {
+      exportId: "exp_tamper_1",
+      signing: { mode: "ed25519", privateKeyPem: kp.privateKeyPem, publicKeyPem: kp.publicKeyPem },
+    });
+
+    const lines = bundle.jsonlContent.trim().split("\n");
+
+    // 1. Modify details field inside line 2
+    const r2 = JSON.parse(lines[1]);
+    r2.details.nested.z = false;
+    const modJsonl = [lines[0], canonicalizeJson(r2), lines[2]].join("\n") + "\n";
+    const modRes = verifyAuditExportBundle({
+      jsonlContent: modJsonl,
+      manifest: bundle.manifest,
+      publicKeyPem: kp.publicKeyPem,
+    });
+    expect(modRes.valid).toBe(false);
+    expect(modRes.errors.join(" ")).toContain("RECORD_HASH_MISMATCH");
+
+    // 2. Tamper actorUserId null -> user string on line 1
+    const r1 = JSON.parse(lines[0]);
+    r1.actorUserId = "spoofed_actor";
+    const nullTamperJsonl = [canonicalizeJson(r1), lines[1], lines[2]].join("\n") + "\n";
+    const nullRes = verifyAuditExportBundle({
+      jsonlContent: nullTamperJsonl,
+      manifest: bundle.manifest,
+      publicKeyPem: kp.publicKeyPem,
+    });
+    expect(nullRes.valid).toBe(false);
+    expect(nullRes.errors.join(" ")).toContain("RECORD_HASH_MISMATCH");
+
+    // 3. Delete middle record (lines[1])
+    const deletedJsonl = [lines[0], lines[2]].join("\n") + "\n";
+    const delRes = verifyAuditExportBundle({
+      jsonlContent: deletedJsonl,
+      manifest: bundle.manifest,
+      publicKeyPem: kp.publicKeyPem,
+    });
+    expect(delRes.valid).toBe(false);
+    expect(delRes.errors.join(" ")).toContain("RECORD_COUNT_MISMATCH");
+    expect(delRes.errors.join(" ")).toContain("SEQ_GAP");
+    expect(delRes.errors.join(" ")).toContain("CHAIN_BREAK");
+
+    // 4. Insert forged record at tail
+    const forgedPayload = serializeCanonicalAuditPayload({
+      id: "aud_forged",
+      actorUserId: null,
+      action: "FORGED",
+      entityType: "Bill",
+      entityId: "b",
+      details: {},
+      createdAt: "2026-12-17T06:02:00.000Z",
+    });
+    const forgedHash = computeAuditRecordHash(3, forgedPayload, bundle.records[2].recordHash);
+    const forgedLine = canonicalizeJson({
+      seq: 3,
+      id: "aud_forged",
+      createdAt: "2026-12-17T06:02:00.000Z",
+      actorUserId: null,
+      action: "FORGED",
+      entityType: "Bill",
+      entityId: "b",
+      details: {},
+      prevHash: bundle.records[2].recordHash,
+      recordHash: forgedHash,
+    });
+    const insertedRes = verifyAuditExportBundle({
+      jsonlContent: bundle.jsonlContent + forgedLine + "\n",
+      manifest: bundle.manifest,
+      publicKeyPem: kp.publicKeyPem,
+    });
+    expect(insertedRes.valid).toBe(false);
+    expect(insertedRes.errors.join(" ")).toContain("RECORD_COUNT_MISMATCH");
+    expect(insertedRes.errors.join(" ")).toContain("TAIL_MISMATCH");
+
+    // 5. Swap aud_01 and aud_02 (same timestamp, swapped id order)
+    const swappedRes = verifyAuditExportBundle({
+      jsonlContent: [lines[1], lines[0], lines[2]].join("\n") + "\n",
+      manifest: bundle.manifest,
+      publicKeyPem: kp.publicKeyPem,
+    });
+    expect(swappedRes.valid).toBe(false);
+    expect(swappedRes.errors.join(" ")).toContain("SORT_ORDER_VIOLATION");
+    expect(swappedRes.errors.join(" ")).toContain("CHAIN_BREAK");
+  });
+
+  it("defeats whole-chain rewrite attack via external Ed25519 signature and checkpoint anchor", () => {
+    const legKp = generateEd25519AuditKeypair();
+    const attackerKp = generateEd25519AuditKeypair();
+
+    const original = buildAuditExportBundle(sampleRecords(), {
+      exportId: "exp_legit",
+      signing: { mode: "ed25519", privateKeyPem: legKp.privateKeyPem, publicKeyPem: legKp.publicKeyPem },
+    });
+
+    // Compromised DB owner alters history & recomputes valid SHA-256 chain signed by attacker key
+    const tamperedRows = sampleRecords().slice(0, 2);
+    const attackerRebuilt = buildAuditExportBundle(tamperedRows, {
+      exportId: "exp_legit",
+      signing: { mode: "ed25519", privateKeyPem: attackerKp.privateKeyPem, publicKeyPem: attackerKp.publicKeyPem },
+    });
+
+    // Verified against trusted public key stored outside Neon -> SIGNATURE_INVALID!
+    const verifyVsTrustedKey = verifyAuditExportBundle({
+      jsonlContent: attackerRebuilt.jsonlContent,
+      manifest: attackerRebuilt.manifest,
+      publicKeyPem: legKp.publicKeyPem,
+    });
+    expect(verifyVsTrustedKey.valid).toBe(false);
+    expect(verifyVsTrustedKey.errors.join(" ")).toContain("SIGNATURE_INVALID");
+
+    // Even incremental checkpoints enforce continuous chainStartAnchor
+    const batch2 = buildAuditExportBundle(
+      [
+        {
+          id: "aud_04",
+          actorUserId: "user_admin_1",
+          action: "DISCHARGE_COMPLETED",
+          entityType: "Discharge",
+          entityId: "dis_1",
+          details: { clean: true },
+          createdAt: "2026-12-17T06:05:00.000Z",
+        },
+      ],
+      {
+        exportId: "exp_batch_2",
+        chainStartAnchor: original.manifest.integrity.lastRecordHash!,
+        startSeq: 3,
+        signing: { mode: "ed25519", privateKeyPem: legKp.privateKeyPem, publicKeyPem: legKp.publicKeyPem },
+      }
+    );
+
+    const checkpointBad = verifyAuditExportBundle({
+      jsonlContent: batch2.jsonlContent,
+      manifest: batch2.manifest,
+      publicKeyPem: legKp.publicKeyPem,
+      checkpoint: {
+        expectedPrevHashBeforeFirst: "f".repeat(64),
+      },
+    });
+    expect(checkpointBad.valid).toBe(false);
+    expect(checkpointBad.errors.join(" ")).toContain("CHECKPOINT_ANCHOR_MISMATCH");
+  });
+});
