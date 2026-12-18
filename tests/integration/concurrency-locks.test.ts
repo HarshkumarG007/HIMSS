@@ -34,8 +34,15 @@ const { lockCalls, txState, txMock, prismaMock } = vi.hoisted(() => {
   const txMock = {
     $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...vals: unknown[]) => {
       const sql = strings.join("?");
-      if (sql.includes("nextval")) {
+      if (
+        sql.includes("nextval") ||
+        sql.includes("next_uhid_seq") ||
+        sql.includes("next_bill_seq")
+      ) {
         return [{ seq: 9 }];
+      }
+      if (sql.includes('INSERT INTO "Admission"')) {
+        return [{ id: String(vals[0] ?? "adm_new") }];
       }
       lockCalls.push(`${sql} :: ${String(vals[0] ?? "")}`);
       const key = `${sql.includes('"Bill"') ? "Bill" : sql.includes('"Admission"') ? "Admission" : "Bed"}:${String(vals[0] ?? "")}`;
@@ -48,6 +55,7 @@ const { lockCalls, txState, txMock, prismaMock } = vi.hoisted(() => {
     admission: {
       findFirst: vi.fn(),
       findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
     },
@@ -74,7 +82,6 @@ const { lockCalls, txState, txMock, prismaMock } = vi.hoisted(() => {
       create: vi.fn(),
     },
     auditLog: { create: vi.fn() },
-    billCounter: { upsert: vi.fn() },
   };
 
   const prismaMock = {
@@ -149,7 +156,14 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
       status: "ADMITTED",
       discharge: null,
       bed: { id: "bed_1", bedNumber: "GW-101" },
-      bill: { id: "bill_1", billNumber: "BILL-2026-00001", balancePaise: 0 },
+      bill: {
+        id: "bill_1",
+        billNumber: "BILL-2026-00001",
+        grandTotalPaise: 10000,
+        amountPaidPaise: 10000,
+        balancePaise: 0,
+        items: [{ id: "bi_1" }],
+      },
     });
     txMock.discharge.create.mockResolvedValueOnce({ id: "dis_1", adminOverrideUsed: false });
     txMock.admission.update.mockResolvedValueOnce({ id: "adm_1", status: "DISCHARGED" });
@@ -256,13 +270,12 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
       }
       return { count: 0 };
     });
-    txMock.admission.create.mockResolvedValue({
+    txMock.admission.findUniqueOrThrow.mockResolvedValue({
       id: "adm_new",
       patient: { id: "pat_1", uhid: "HIMS-2026-00001", fullName: "Patient One" },
       attendingDoctor: { id: "doc_1", name: "Dr. Sharma", department: "General" },
       bed: { id: "bed_1", bedNumber: "GW-101", ward: { name: "General" } },
     });
-    txMock.billCounter.upsert.mockResolvedValue({ year: 2026, lastNumber: 9 });
     txMock.bill.create.mockResolvedValue({
       id: "bill_new",
       billNumber: "BILL-2026-00009",
@@ -270,7 +283,7 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
       grandTotalPaise: 0,
       amountPaidPaise: 0,
       balancePaise: 0,
-      paymentStatus: "UNPAID",
+      paymentStatus: "NO_CHARGE",
     });
 
     const [a1, a2] = await Promise.allSettled([
@@ -341,7 +354,14 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
       status: "ADMITTED",
       discharge: null,
       bed: { id: "bed_1", bedNumber: "GW-101" },
-      bill: { id: "bill_1", billNumber: "BILL-2026-00001", balancePaise: 0 },
+      bill: {
+        id: "bill_1",
+        billNumber: "BILL-2026-00001",
+        grandTotalPaise: 10000,
+        amountPaidPaise: 10000,
+        balancePaise: 0,
+        items: [{ id: "bi_1" }],
+      },
     });
     txMock.discharge.create.mockResolvedValueOnce({ id: "dis_rollback" });
     txMock.admission.update.mockRejectedValueOnce(new Error("Simulated DB failure"));

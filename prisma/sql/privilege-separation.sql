@@ -54,7 +54,7 @@ BEGIN
   EXECUTE 'GRANT USAGE ON SCHEMA public TO "hims_app"';
   EXECUTE 'GRANT USAGE ON SCHEMA public TO "hims_audit_reader"';
 
-  -- 1) hims_app: Read + Insert + Update (NO DELETE, NO TRUNCATE) on operational/clinical/counter tables
+  -- 1) hims_app: Read + Insert + Update (NO DELETE, NO TRUNCATE) on operational/clinical tables
   EXECUTE 'GRANT SELECT, INSERT, UPDATE ON
     "User",
     "Patient",
@@ -63,9 +63,7 @@ BEGIN
     "Ward",
     "Bed",
     "Admission",
-    "Bill",
-    "UhidCounter",
-    "BillCounter"
+    "Bill"
   TO "hims_app"';
 
   -- 2) hims_app: Read + Insert + Update + Delete strictly on pre-discharge line items & rate-limit buckets
@@ -77,6 +75,7 @@ BEGIN
   -- 3) hims_app: Strict append-only (SELECT + INSERT ONLY; ZERO UPDATE/DELETE/TRUNCATE) on financial/clinical/audit ledgers
   EXECUTE 'GRANT SELECT, INSERT ON
     "AuditLog",
+    "AuditExport",
     "Payment",
     "Consultation",
     "PrescriptionItem",
@@ -85,12 +84,38 @@ BEGIN
 
   -- _prisma_migrations stays completely inaccessible (0 grants) to both runtime & audit_reader
 
-  -- 4) hims_app: Lock-free sequence allocation ONLY (USAGE/SELECT for nextval/currval; ZERO UPDATE/setval)
-  IF NOT EXISTS (SELECT 1 FROM pg_sequences WHERE schemaname = 'public' AND sequencename = 'uhid_seq')
-     OR NOT EXISTS (SELECT 1 FROM pg_sequences WHERE schemaname = 'public' AND sequencename = 'bill_seq') THEN
-    RAISE EXCEPTION 'Required sequences ("uhid_seq", "bill_seq") missing; run prisma migrate deploy first';
+  -- 4) hims_app: Lock-free identity & per-year sequence allocation ONLY (USAGE/SELECT; ZERO UPDATE/setval)
+  --    plus SECURITY DEFINER year helpers next_uhid_seq(int) / next_bill_seq(int)
+  IF to_regclass('public."AuditLog_seq_seq"') IS NOT NULL THEN
+    EXECUTE 'GRANT USAGE, SELECT ON SEQUENCE public."AuditLog_seq_seq" TO "hims_app"';
   END IF;
-  EXECUTE 'GRANT USAGE, SELECT ON SEQUENCE "uhid_seq", "bill_seq" TO "hims_app"';
+
+  IF NOT EXISTS (SELECT 1 FROM pg_sequences WHERE schemaname = 'public' AND sequencename = 'uhid_2026_seq')
+     OR NOT EXISTS (SELECT 1 FROM pg_sequences WHERE schemaname = 'public' AND sequencename = 'bill_2026_seq') THEN
+    RAISE EXCEPTION 'Required per-year sequences ("uhid_2026_seq", "bill_2026_seq") missing; run prisma migrate deploy first';
+  END IF;
+
+  DECLARE
+    v_seq record;
+  BEGIN
+    FOR v_seq IN
+      SELECT sequencename
+      FROM pg_sequences
+      WHERE schemaname = 'public'
+        AND (sequencename LIKE 'uhid_%_seq' OR sequencename LIKE 'bill_%_seq')
+    LOOP
+      EXECUTE format('GRANT USAGE, SELECT ON SEQUENCE public.%I TO "hims_app"', v_seq.sequencename);
+    END LOOP;
+  END;
+
+  IF to_regprocedure('public.next_uhid_seq(integer)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.next_uhid_seq(integer) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.next_uhid_seq(integer) TO "hims_app"';
+  END IF;
+  IF to_regprocedure('public.next_bill_seq(integer)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.next_bill_seq(integer) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.next_bill_seq(integer) TO "hims_app"';
+  END IF;
 
   -- 5) hims_audit_reader: Read-only SELECT strictly on AuditLog (0 PII/PHI/credential tables, 0 sequences, 0 mutations)
   EXECUTE 'GRANT SELECT ON "AuditLog" TO "hims_audit_reader"';

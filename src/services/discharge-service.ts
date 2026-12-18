@@ -108,7 +108,11 @@ export async function processDischarge(
       where: { id: input.admissionId },
       include: {
         bed: true,
-        bill: true,
+        bill: {
+          include: {
+            items: { select: { id: true }, take: 1 },
+          },
+        },
         discharge: { select: { id: true } },
       },
     });
@@ -132,16 +136,34 @@ export async function processDischarge(
     }
 
     const bill = admission.bill;
-    const hasUnpaidBalance = !bill || bill.balancePaise > 0;
+    const hasNoBillItems = Boolean(
+      bill && bill.items.length === 0 && bill.grandTotalPaise === 0
+    );
+    const hasUnpaidBalance =
+      !bill || bill.balancePaise > 0 || bill.amountPaidPaise < bill.grandTotalPaise;
+    const dischargeBlocked = !bill || hasNoBillItems || hasUnpaidBalance;
+
     let adminOverrideUsed = false;
     let cleanOverrideReason: string | null = null;
 
-    if (hasUnpaidBalance) {
+    if (dischargeBlocked) {
       if (!input.allowPendingDuesOverride) {
-        const message = !bill
-          ? "Discharge blocked: no final bill has been created for this admission. Generate and settle the bill first, or request an Admin override."
-          : `Discharge blocked: outstanding balance of ${formatPaiseToInr(bill.balancePaise)} remains on ${bill.billNumber}. Settle all dues before discharge.`;
-        throw conflict(message, "OUTSTANDING_DUES_BLOCKED");
+        if (!bill) {
+          throw conflict(
+            "Discharge blocked: no final bill has been created for this admission. Generate and settle the bill first, or request an Admin override.",
+            "OUTSTANDING_DUES_BLOCKED"
+          );
+        }
+        if (hasNoBillItems) {
+          throw conflict(
+            `Discharge blocked: ${bill.billNumber} has no itemized charges recorded. Record at least one bill item or request an Admin override before discharge.`,
+            "NO_BILL_ITEMS"
+          );
+        }
+        throw conflict(
+          `Discharge blocked: outstanding balance of ${formatPaiseToInr(bill.balancePaise)} remains on ${bill.billNumber}. Settle all dues before discharge.`,
+          "OUTSTANDING_DUES_BLOCKED"
+        );
       }
 
       if (!hasPermission(verifiedActor.role, "discharge:override_dues")) {
@@ -201,6 +223,7 @@ export async function processDischarge(
             billId: bill?.id ?? null,
             billNumber: bill?.billNumber ?? null,
             outstandingPaise: bill?.balancePaise ?? null,
+            noBillItemsOverride: hasNoBillItems,
             overrideReason: cleanOverrideReason,
           },
         },

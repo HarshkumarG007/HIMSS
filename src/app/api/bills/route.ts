@@ -12,6 +12,7 @@ export async function GET(request: NextRequest) {
     const sp = request.nextUrl.searchParams;
     const rawStatus = sp.get("paymentStatus");
     const paymentStatus =
+      rawStatus === "NO_CHARGE" ||
       rawStatus === "UNPAID" ||
       rawStatus === "PARTIALLY_PAID" ||
       rawStatus === "PAID"

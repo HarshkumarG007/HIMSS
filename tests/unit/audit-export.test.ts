@@ -76,8 +76,33 @@ describe("Milestone 03 — Tamper-Evident SHA-256 Hash-Chained Audit Exports", (
       publicKeyPem: kp.publicKeyPem,
     });
     expect(verified.valid).toBe(true);
+    expect(verified.level).toBe("signed");
     expect(verified.errors).toEqual([]);
     expect(verified.verifiedRecords).toBe(3);
+
+    const unsignedSeqBundle = buildAuditExportBundle(sampleRecords(), {
+      exportId: "exp_unsigned_1",
+      ordering: "seq ASC",
+      signing: { mode: "unsigned" },
+    });
+    expect(unsignedSeqBundle.manifest.metadata.ordering).toBe("seq ASC");
+    const unsignedAllowed = verifyAuditExportBundle({
+      jsonlContent: unsignedSeqBundle.jsonlContent,
+      manifest: unsignedSeqBundle.manifest,
+      allowUnsigned: true,
+    });
+    expect(unsignedAllowed.valid).toBe(true);
+    expect(unsignedAllowed.level).toBe("hash-chain-only");
+
+    const requireSigRejected = verifyAuditExportBundle({
+      jsonlContent: unsignedSeqBundle.jsonlContent,
+      manifest: unsignedSeqBundle.manifest,
+      allowUnsigned: true,
+      requireSignature: true,
+    });
+    expect(requireSigRejected.valid).toBe(false);
+    expect(requireSigRejected.level).toBe("hash-chain-only");
+    expect(requireSigRejected.errors.join(" ")).toContain("UNSIGNED_REJECTED");
 
     // Wrong verification key fails cleanly
     const otherKp = generateEd25519AuditKeypair();

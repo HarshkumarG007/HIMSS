@@ -10,11 +10,13 @@ export async function GET(request: NextRequest) {
     const actor = await requirePermission("audit:read");
     const rawLimit = request?.nextUrl?.searchParams.get("limit");
     const parsedLimit = rawLimit !== null ? Number(rawLimit) : undefined;
+    const rawCursor = request?.nextUrl?.searchParams.get("cursor") ?? undefined;
     const snapshot = await exportAuditLogsSnapshot(actor, {
       limit:
         parsedLimit !== undefined && Number.isFinite(parsedLimit)
           ? parsedLimit
           : undefined,
+      cursor: rawCursor,
     });
     return ok(snapshot);
   } catch (error) {

@@ -288,8 +288,7 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
       "Bed",
       "Admission",
       "Bill",
-      "UhidCounter",
-      "BillCounter",
+      "AuditExport",
     ];
     for (const table of protectedTables) {
       await expectSqlDenied(
@@ -385,7 +384,7 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
     // 2. Patient registration (advisory lock + lock-free uhid_seq + AuditLog) + permitted Patient UPDATE
     const pat = await execAsApp(async (c) => {
       await c.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(${`priv_pat_${ts}`}, 0))) AS _l`;
-      const seqRows = await c.$queryRaw<Array<{ seq: bigint }>>`SELECT nextval('"uhid_seq"')::bigint AS seq`;
+      const seqRows = await c.$queryRaw<Array<{ seq: bigint }>>`SELECT public.next_uhid_seq(2026)::bigint AS seq`;
       expect(Number(seqRows[0]?.seq ?? 0)).toBeGreaterThan(0);
       const created = await c.patient.create({
         data: {
@@ -501,7 +500,7 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
           createdById: rec.id,
         },
       });
-      const billSeqRows = await c.$queryRaw<Array<{ seq: bigint }>>`SELECT nextval('"bill_seq"')::bigint AS seq`;
+      const billSeqRows = await c.$queryRaw<Array<{ seq: bigint }>>`SELECT public.next_bill_seq(2026)::bigint AS seq`;
       expect(Number(billSeqRows[0]?.seq ?? 0)).toBeGreaterThan(0);
       const b = await c.bill.create({
         data: {
@@ -624,12 +623,24 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
 
     // 8. Migration operator (`ownerPrisma`) retains _prisma_migrations visibility & sequence rewind protection holds for hims_app/audit_reader
     await expectSqlDenied(
-      (c) => c.$executeRawUnsafe(`SELECT setval('"uhid_seq"', 1, false)`),
+      (c) => c.$executeRawUnsafe(`SELECT setval('"uhid_2026_seq"', 1, false)`),
       "app"
     );
     await expectSqlDenied(
-      (c) => c.$executeRawUnsafe(`SELECT nextval('"uhid_seq"')`),
+      (c) => c.$executeRawUnsafe(`SELECT public.next_uhid_seq(2026)`),
       "reader"
+    );
+    await expectSqlDenied(
+      (c) => c.$executeRawUnsafe(`SELECT nextval('"uhid_2026_seq"')`),
+      "reader"
+    );
+    await expectSqlDenied(
+      (c) => c.$executeRawUnsafe(`SELECT count(*) FROM "AuditExport"`),
+      "reader"
+    );
+    await expectSqlDenied(
+      (c) => c.$executeRawUnsafe(`UPDATE "AuditExport" SET "status" = 'VOID' WHERE 1 = 0`),
+      "app"
     );
     const migrationRows = await ownerPrisma.$queryRaw<Array<{ count: number }>>`
       SELECT count(*)::int AS count FROM "_prisma_migrations" WHERE finished_at IS NOT NULL

@@ -1,6 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { Prisma, type AdmissionStatus, type BedStatus, type BedType, type WardType } from "@/generated/prisma/client";
 import { prisma, withTransaction } from "@/lib/prisma";
-import { extractP2002TargetString } from "@/lib/prisma-factory";
 import { lockBedForUpdate, lockBedNowait } from "@/lib/db-locks";
 import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
 import { getDefaultTaxRateBps } from "@/lib/rates";
@@ -205,6 +205,7 @@ export async function listAdmissions(
                 amountPaidPaise: true,
                 balancePaise: true,
                 paymentStatus: true,
+                _count: { select: { items: true } },
               },
             },
           }
@@ -366,47 +367,63 @@ export async function createAdmission(
         );
       }
 
-    let admission;
-    try {
-      admission = await tx.admission.create({
-        data: {
-          patientId: input.patientId,
-          attendingDoctorId: input.attendingDoctorId,
-          bedId: input.bedId,
-          department: input.department,
-          admissionAt,
-          reason: input.reason,
-          status: "ADMITTED",
-          createdById: actorUserId,
-        },
-        include: {
-          patient: { select: { id: true, uhid: true, fullName: true } },
-          attendingDoctor: { select: { id: true, name: true, department: true } },
-          bed: { include: { ward: true } },
-        },
+    const admissionId = `c${randomUUID().replace(/-/g, "").slice(0, 24)}`;
+    const insertedAdmissions = await tx.$queryRaw<Array<{ id: string }>>`
+      INSERT INTO "Admission" (
+        "id",
+        "patientId",
+        "attendingDoctorId",
+        "bedId",
+        "department",
+        "admissionAt",
+        "reason",
+        "status",
+        "createdById",
+        "createdAt",
+        "updatedAt"
+      )
+      VALUES (
+        ${admissionId},
+        ${input.patientId},
+        ${input.attendingDoctorId},
+        ${input.bedId},
+        ${input.department},
+        ${admissionAt}::timestamp(3),
+        ${input.reason},
+        'ADMITTED'::"AdmissionStatus",
+        ${actorUserId},
+        NOW(),
+        NOW()
+      )
+      ON CONFLICT DO NOTHING
+      RETURNING "id"
+    `;
+
+    if (insertedAdmissions.length === 0) {
+      const existingPatientAdm = await tx.admission.findFirst({
+        where: { patientId: input.patientId, status: "ADMITTED" },
+        select: { id: true },
       });
-    } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
-      ) {
-        const target = extractP2002TargetString(error);
-        if (
-          target.includes("patientId") ||
-          target.includes("uniq_active_admission_patient")
-        ) {
-          throw conflict(
-            "This patient already has an active IPD admission",
-            "PATIENT_ALREADY_ADMITTED"
-          );
-        }
+      if (existingPatientAdm) {
         throw conflict(
-          `Bed ${precheckBed.bedNumber} is currently allocated and cannot be assigned`,
-          "BED_NOT_AVAILABLE"
+          "This patient already has an active IPD admission",
+          "PATIENT_ALREADY_ADMITTED"
         );
       }
-      throw error;
+      throw conflict(
+        `Bed ${precheckBed.bedNumber} is currently allocated and cannot be assigned`,
+        "BED_NOT_AVAILABLE"
+      );
     }
+
+    const admission = await tx.admission.findUniqueOrThrow({
+      where: { id: insertedAdmissions[0].id },
+      include: {
+        patient: { select: { id: true, uhid: true, fullName: true } },
+        attendingDoctor: { select: { id: true, name: true, department: true } },
+        bed: { include: { ward: true } },
+      },
+    });
 
     const bill = await createBillInTx(tx, {
       patientId: input.patientId,

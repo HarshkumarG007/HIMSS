@@ -1,15 +1,20 @@
-import { unprocessable } from "./errors";
+import { conflict, unprocessable } from "./errors";
 
 export const MAX_PAISE_INT4 = 2_147_483_647;
 export const MAX_LINE_ITEM_PAISE = 1_000_000_000;
 
-export type ComputedPaymentStatus = "UNPAID" | "PARTIALLY_PAID" | "PAID";
+export type ComputedPaymentStatus =
+  | "NO_CHARGE"
+  | "UNPAID"
+  | "PARTIALLY_PAID"
+  | "PAID";
 
 export interface BillCalculationInput {
   itemTotalsPaise: number[];
   discountPaise: number;
   taxRateBps: number;
   paymentAmountsPaise: number[];
+  onExistingPaidExceedsGrandTotal?: "OVERPAYMENT" | "REFUND_REQUIRED";
 }
 
 export interface BillCalculationResult {
@@ -107,6 +112,13 @@ export function calculateBillTotals(
   }, 0);
 
   if (amountPaidPaise > grandTotalPaise) {
+    if (input.onExistingPaidExceedsGrandTotal === "REFUND_REQUIRED") {
+      const shortfallPaise = amountPaidPaise - grandTotalPaise;
+      throw conflict(
+        `Cannot reduce bill total (${formatPaiseToInr(grandTotalPaise)}) below already collected payments (${formatPaiseToInr(amountPaidPaise)}). Refund ${formatPaiseToInr(shortfallPaise)} first.`,
+        "CREDIT_BALANCE_REQUIRES_REFUND"
+      );
+    }
     throw unprocessable(
       "Total paid amount cannot exceed grand total",
       "OVERPAYMENT_NOT_ALLOWED"
@@ -115,11 +127,13 @@ export function calculateBillTotals(
 
   const balancePaise = grandTotalPaise - amountPaidPaise;
   const paymentStatus: ComputedPaymentStatus =
-    amountPaidPaise === 0
-      ? "UNPAID"
-      : balancePaise === 0
-        ? "PAID"
-        : "PARTIALLY_PAID";
+    grandTotalPaise === 0 && amountPaidPaise === 0
+      ? "NO_CHARGE"
+      : amountPaidPaise === 0
+        ? "UNPAID"
+        : balancePaise === 0
+          ? "PAID"
+          : "PARTIALLY_PAID";
 
   return {
     subtotalPaise,

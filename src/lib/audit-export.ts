@@ -5,6 +5,7 @@ export const AUDIT_GENESIS_PREV_HASH = "0".repeat(64);
 
 export interface AuditRecordInput {
   id: string;
+  dbSeq?: number;
   actorUserId: string | null;
   action: string;
   entityType: string;
@@ -32,13 +33,15 @@ export interface AuditCheckpointExpectation {
   expectedPrevHashBeforeFirst?: string;
 }
 
+export type AuditOrderingMode = "createdAt ASC, id ASC" | "seq ASC";
+
 export interface AuditExportManifest {
   metadata: {
     exportId: string;
     exportedAt: string;
     schemaVersion: typeof AUDIT_EXPORT_SCHEMA_VERSION;
     chainAlgorithm: "SHA-256";
-    ordering: "createdAt ASC, id ASC";
+    ordering: AuditOrderingMode;
     sourceRole: string;
     recordCount: number;
     chainStartAnchor: string;
@@ -62,6 +65,7 @@ export interface AuditExportManifest {
 
 export interface AuditBundleVerificationResult {
   valid: boolean;
+  level: "signed" | "hash-chain-only";
   verifiedRecords: number;
   firstRecordId: string | null;
   lastRecordId: string | null;
@@ -138,6 +142,23 @@ export function sortAuditRecordsDeterministically<T extends AuditRecordInput>(
   });
 }
 
+export function sortAuditRecordsByDbSeq<T extends AuditRecordInput>(
+  records: readonly T[]
+): T[] {
+  return [...records].sort((a, b) => {
+    const seqA = typeof a.dbSeq === "number" ? a.dbSeq : Number.MAX_SAFE_INTEGER;
+    const seqB = typeof b.dbSeq === "number" ? b.dbSeq : Number.MAX_SAFE_INTEGER;
+    if (seqA !== seqB) return seqA - seqB;
+    const isoA = normalizeIsoTimestamp(a.createdAt);
+    const isoB = normalizeIsoTimestamp(b.createdAt);
+    if (isoA < isoB) return -1;
+    if (isoA > isoB) return 1;
+    if (a.id < b.id) return -1;
+    if (a.id > b.id) return 1;
+    return 0;
+  });
+}
+
 export function serializeCanonicalAuditPayload(record: AuditRecordInput): string {
   return canonicalizeJson({
     id: record.id,
@@ -203,6 +224,7 @@ export function buildAuditExportBundle(
     sourceRole?: string;
     chainStartAnchor?: string;
     startSeq?: number;
+    ordering?: AuditOrderingMode;
     signing: AuditSigningConfig;
   }
 ): {
@@ -210,7 +232,11 @@ export function buildAuditExportBundle(
   manifest: AuditExportManifest;
   records: SerializedAuditExportRecord[];
 } {
-  const ordered = sortAuditRecordsDeterministically(inputRecords);
+  const ordering: AuditOrderingMode = options.ordering ?? "createdAt ASC, id ASC";
+  const ordered =
+    ordering === "seq ASC"
+      ? sortAuditRecordsByDbSeq(inputRecords)
+      : sortAuditRecordsDeterministically(inputRecords);
   const startAnchor = options.chainStartAnchor ?? AUDIT_GENESIS_PREV_HASH;
   const startSeq = options.startSeq ?? 0;
 
@@ -254,7 +280,7 @@ export function buildAuditExportBundle(
     exportedAt: normalizeIsoTimestamp(options.exportedAt ?? new Date()),
     schemaVersion: AUDIT_EXPORT_SCHEMA_VERSION,
     chainAlgorithm: "SHA-256",
-    ordering: "createdAt ASC, id ASC",
+    ordering,
     sourceRole: options.sourceRole ?? "hims_audit_reader",
     recordCount: serializedRecords.length,
     chainStartAnchor: startAnchor,
@@ -329,6 +355,7 @@ export function verifyAuditExportBundle(input: {
   publicKeyPem?: string;
   hmacSecret?: string;
   allowUnsigned?: boolean;
+  requireSignature?: boolean;
   checkpoint?: AuditCheckpointExpectation;
 }): AuditBundleVerificationResult {
   const errors: string[] = [];
@@ -393,8 +420,12 @@ export function verifyAuditExportBundle(input: {
     }
     expectedNextSeq = parsed.seq + 1;
 
-    // Enforce monotonic (createdAt ASC, id ASC) total order across records
-    if (prevTimestampIso !== null && prevRecordId !== null) {
+    // Enforce monotonic total order appropriate to manifest ordering mode
+    if (
+      manifest.metadata.ordering !== "seq ASC" &&
+      prevTimestampIso !== null &&
+      prevRecordId !== null
+    ) {
       const outOfOrder =
         parsed.createdAt < prevTimestampIso ||
         (parsed.createdAt === prevTimestampIso && parsed.id <= prevRecordId);
@@ -524,9 +555,18 @@ export function verifyAuditExportBundle(input: {
         errors.push("SIGNATURE_INVALID: HMAC-SHA256 manifest signature verification failed");
       }
     }
-  } else if (!input.allowUnsigned) {
-    errors.push("UNSIGNED_REJECTED: Unsigned export manifest rejected (provide signed export)");
+  } else if (input.requireSignature || !input.allowUnsigned) {
+    errors.push(
+      input.requireSignature
+        ? "UNSIGNED_REJECTED: Signed export manifest required (--require-signature)"
+        : "UNSIGNED_REJECTED: Unsigned export manifest rejected (provide signed export)"
+    );
   }
+
+  const level: "signed" | "hash-chain-only" =
+    sig.algorithm === "ed25519" || sig.algorithm === "hmac-sha256"
+      ? "signed"
+      : "hash-chain-only";
 
   // 6. Optional external transparency checkpoint continuity check
   if (input.checkpoint) {
@@ -550,6 +590,7 @@ export function verifyAuditExportBundle(input: {
 
   return {
     valid: errors.length === 0,
+    level,
     verifiedRecords: verifiedCount,
     firstRecordId,
     lastRecordId,

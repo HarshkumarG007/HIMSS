@@ -19,7 +19,11 @@ const { mockState, prismaMock } = vi.hoisted(() => {
   const prismaMock = {
     $queryRaw: vi.fn(async (strings: TemplateStringsArray) => {
       const sql = Array.isArray(strings) ? strings.join("?") : String(strings);
-      if (sql.includes("nextval")) {
+      if (
+        sql.includes("nextval") ||
+        sql.includes("next_uhid_seq") ||
+        sql.includes("next_bill_seq")
+      ) {
         return [{ seq: 99 }];
       }
       return [{ "?column?": 1 }];
@@ -35,11 +39,14 @@ const { mockState, prismaMock } = vi.hoisted(() => {
       count: vi.fn(),
     },
     auditLog: { create: vi.fn(), findMany: vi.fn(), count: vi.fn(async () => 0) },
+    auditExport: {
+      create: vi.fn(async () => ({ id: "aud_export_1" })),
+      findFirst: vi.fn(async () => null),
+    },
     doctor: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
     ward: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn() },
     bed: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn() },
     bill: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), count: vi.fn() },
-    billCounter: { upsert: vi.fn() },
     billItem: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
     payment: { create: vi.fn() },
     admission: { findMany: vi.fn(), findUnique: vi.fn(), count: vi.fn() },
@@ -563,10 +570,6 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
       "CANNOT_REMOVE_LAST_ADMIN"
     );
 
-    prismaMock.billCounter.upsert.mockResolvedValueOnce({
-      year: 2026,
-      lastNumber: 99,
-    });
     prismaMock.bill.create.mockRejectedValueOnce(
       new Prisma.PrismaClientKnownRequestError("Unique failed", {
         code: "P2002",
@@ -609,7 +612,7 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
     expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
   });
 
-  it("allows ADMIN to export a tamper-evident SHA-256 hash-chained audit snapshot with no-store headers and AUDIT_LOG_EXPORTED trace", async () => {
+  it("allows ADMIN to export a tamper-evident SHA-256 hash-chained audit snapshot without mutating AuditLog (AuditExport metadata only)", async () => {
     mockState.currentUser = {
       id: "admin_1",
       name: "Admin",
@@ -619,10 +622,11 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
     };
 
     const createdAt = new Date("2026-12-17T08:00:00.000Z");
-    prismaMock.auditLog.count.mockResolvedValueOnce(1);
+    prismaMock.auditLog.count.mockResolvedValueOnce(2);
     prismaMock.auditLog.findMany.mockResolvedValueOnce([
       {
         id: "aud_test_1",
+        seq: BigInt(10),
         actorUserId: "admin_1",
         action: "USER_CREATED",
         entityType: "User",
@@ -630,26 +634,40 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
         details: { role: "RECEPTION" },
         createdAt,
       },
+      {
+        id: "aud_test_2",
+        seq: BigInt(11),
+        actorUserId: "admin_1",
+        action: "BILL_CREATED",
+        entityType: "Bill",
+        entityId: "b_1",
+        details: { totalPaise: 50000 },
+        createdAt,
+      },
     ]);
-    prismaMock.auditLog.create.mockResolvedValueOnce({ id: "aud_export_log" });
 
-    const res = await exportAuditLogs(makeReq("/api/audit-logs/export", "GET"));
+    const res = await exportAuditLogs(makeReq("/api/audit-logs/export?limit=1", "GET"));
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toContain("no-store");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
 
     const body = await res.json();
-    expect(body.data.totalRecords).toBe(1);
-    expect(body.data.truncated).toBe(false);
+    expect(body.data.totalRecords).toBe(2);
+    expect(body.data.truncated).toBe(true);
+    expect(body.data.hasMore).toBe(true);
+    expect(body.data.nextCursor).toBe("10");
     expect(body.data.manifest.metadata.recordCount).toBe(1);
     expect(body.data.manifest.integrity.recordsSha256).toMatch(/^[a-f0-9]{64}$/);
     expect(body.data.jsonlContent).toContain('"action":"USER_CREATED"');
-    expect(prismaMock.auditLog.create).toHaveBeenCalledWith(
+    expect(prismaMock.auditLog.create).not.toHaveBeenCalled();
+    expect(prismaMock.auditExport.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           actorUserId: "admin_1",
-          action: "AUDIT_LOG_EXPORTED",
-          entityType: "AuditLog",
+          recordCount: 1,
+          totalRecords: 2,
+          truncated: true,
+          status: "COMPLETE",
         }),
       })
     );

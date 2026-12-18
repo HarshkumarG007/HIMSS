@@ -13,6 +13,10 @@ const { prismaMock } = vi.hoisted(() => {
         findMany: vi.fn(),
         create: vi.fn(),
       },
+      auditExport: {
+        create: vi.fn(async () => ({ id: "aud_export_1" })),
+        findFirst: vi.fn(async () => null),
+      },
     },
   };
 });
@@ -35,6 +39,7 @@ const ADMIN: AuthenticatedUser = {
 const SAMPLE_ROWS = [
   {
     id: "aud_2",
+    seq: BigInt(1),
     actorUserId: "adm_1",
     action: "USER_CREATED",
     entityType: "User",
@@ -44,6 +49,7 @@ const SAMPLE_ROWS = [
   },
   {
     id: "aud_1",
+    seq: BigInt(2),
     actorUserId: null,
     action: "LOGIN_FAILED",
     entityType: "User",
@@ -94,22 +100,24 @@ describe("UI-triggered audit export snapshot service (exportAuditLogsSnapshot)",
     vi.stubEnv("AUDIT_SIGNING_PUBLIC_KEY_PEM", "");
 
     prismaMock.auditLog.count.mockResolvedValueOnce(5);
-    prismaMock.auditLog.findMany.mockResolvedValueOnce(SAMPLE_ROWS.slice(0, 1));
-    prismaMock.auditLog.create.mockResolvedValueOnce({ id: "aud_exp_log_2" });
+    prismaMock.auditLog.findMany.mockResolvedValueOnce(SAMPLE_ROWS);
 
     const snap = await exportAuditLogsSnapshot(ADMIN, { limit: 1 });
 
     expect(prismaMock.auditLog.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        take: 1,
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: 2,
+        orderBy: [{ seq: "asc" }],
       })
     );
+    expect(prismaMock.auditLog.create).not.toHaveBeenCalled();
     expect(snap.keyCustody.runtimeSigned).toBe(true);
     expect(snap.keyCustody.algorithm).toBe("ed25519");
     expect(snap.publicKeyPem).toContain("BEGIN PUBLIC KEY");
     expect(JSON.stringify(snap)).not.toContain("PRIVATE KEY");
     expect(snap.truncated).toBe(true);
+    expect(snap.hasMore).toBe(true);
+    expect(snap.nextCursor).toBe("1");
     expect(snap.totalRecords).toBe(5);
 
     const verified = verifyAuditExportBundle({

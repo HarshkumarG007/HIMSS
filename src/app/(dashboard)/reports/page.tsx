@@ -125,6 +125,7 @@ export default function ReportsPage() {
           className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-600"
         >
           <option value="">All Payment Statuses</option>
+          <option value="NO_CHARGE">No Charge (Empty / ₹0)</option>
           <option value="UNPAID">Unpaid</option>
           <option value="PARTIALLY_PAID">Partially Paid</option>
           <option value="PAID">Paid</option>

@@ -18,7 +18,10 @@ export async function GET(request: NextRequest) {
         : undefined;
 
     const paymentStatus =
-      rawPay === "UNPAID" || rawPay === "PARTIALLY_PAID" || rawPay === "PAID"
+      rawPay === "NO_CHARGE" ||
+      rawPay === "UNPAID" ||
+      rawPay === "PARTIALLY_PAID" ||
+      rawPay === "PAID"
         ? (rawPay as PaymentStatus)
         : undefined;
     const { page, limit } = parseListPagination(sp, 100);

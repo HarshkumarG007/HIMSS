@@ -167,12 +167,20 @@ describe("Milestone 01 — Deterministic P2028 Transaction Timeout Recovery", ()
     ).rejects.toMatchObject({ code: "P2028" });
 
     // Attempt 2 (client retries same key): pre-TX -> null, TX commits cleanly
+    const txQueryRaw = vi.fn(async (strings: TemplateStringsArray) => {
+      const sql = Array.isArray(strings) ? strings.join("?") : String(strings);
+      if (sql.includes('INSERT INTO "Payment"')) {
+        return [{ id: "pay_3" }];
+      }
+      return [{ id: "bill_1" }];
+    });
     const txPaymentCreate = vi.fn().mockResolvedValue({ id: "pay_3" });
     const txAuditCreate = vi.fn().mockResolvedValue({ id: "aud_3" });
     const txBillUpdate = vi.fn().mockResolvedValue({ id: "bill_1" });
     mocks.paymentFindUnique.mockResolvedValueOnce(null);
     mocks.withTransaction.mockImplementationOnce(async (cb) =>
       cb({
+        $queryRaw: txQueryRaw,
         payment: {
           findUnique: vi.fn().mockResolvedValue(null),
           create: txPaymentCreate,
@@ -207,7 +215,8 @@ describe("Milestone 01 — Deterministic P2028 Transaction Timeout Recovery", ()
     );
 
     expect(retryOutcome.replayed).toBe(false);
-    expect(txPaymentCreate).toHaveBeenCalledTimes(1);
+    expect(txQueryRaw).toHaveBeenCalledTimes(2);
+    expect(txPaymentCreate).not.toHaveBeenCalled();
     expect(txBillUpdate).toHaveBeenCalledTimes(1);
     expect(retryOutcome.bill.amountPaidPaise).toBe(50_000);
   });

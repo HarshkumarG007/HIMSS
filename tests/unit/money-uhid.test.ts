@@ -28,29 +28,36 @@ describe("UHID and Bill number formatting", () => {
     expect(formatBillNumber(2026, 7)).toBe("BILL-2026-00007");
   });
 
-  it("rejects non-positive sequence numbers", () => {
+  it("rejects non-positive and >99999 sequence numbers", () => {
     expect(() => formatUhid(2026, 0)).toThrow();
+    expect(() => formatUhid(2026, 100_000)).toThrow(/5-digit/i);
     expect(() => formatBillNumber(2026, -1)).toThrow();
+    expect(() => formatBillNumber(2026, 100_000)).toThrow(/5-digit/i);
   });
 
-  it("reads positive bigint/number sequence values and rejects empty sequence responses", async () => {
+  it("reads positive per-year sequence values and rejects empty/overflow sequence responses", async () => {
     const mockTx = {
       $queryRaw: async (strings: TemplateStringsArray) => {
         const sql = strings.join("?");
-        if (sql.includes("uhid_seq")) return [{ seq: BigInt(107) }];
-        if (sql.includes("bill_seq")) return [{ seq: 24 }];
+        if (sql.includes("next_uhid_seq")) return [{ seq: BigInt(107) }];
+        if (sql.includes("next_bill_seq")) return [{ seq: 24 }];
         return [{ seq: 0 }];
       },
     } as unknown as Prisma.TransactionClient;
 
-    await expect(nextUhidSequence(mockTx)).resolves.toBe(107);
-    await expect(nextBillSequence(mockTx)).resolves.toBe(24);
+    await expect(nextUhidSequence(mockTx, 2026)).resolves.toBe(107);
+    await expect(nextBillSequence(mockTx, 2026)).resolves.toBe(24);
 
     const badTx = {
       $queryRaw: async () => [{ seq: 0 }],
     } as unknown as Prisma.TransactionClient;
-    await expect(nextUhidSequence(badTx)).rejects.toThrow(/positive UHID/);
-    await expect(nextBillSequence(badTx)).rejects.toThrow(/positive Bill/);
+    await expect(nextUhidSequence(badTx, 2026)).rejects.toThrow(/positive UHID/);
+    await expect(nextBillSequence(badTx, 2026)).rejects.toThrow(/positive Bill/);
+
+    const overflowTx = {
+      $queryRaw: async () => [{ seq: 100_000 }],
+    } as unknown as Prisma.TransactionClient;
+    await expect(nextUhidSequence(overflowTx, 2026)).rejects.toThrow(/5-digit/);
   });
 });
 
@@ -93,6 +100,27 @@ describe("Monetary calculations in integer paise", () => {
     });
     expect(paid.paymentStatus).toBe("PAID");
     expect(paid.balancePaise).toBe(0);
+  });
+
+  it("marks zero-total zero-paid bills NO_CHARGE and enforces CREDIT_BALANCE_REQUIRES_REFUND in recalculation mode", () => {
+    const noCharge = calculateBillTotals({
+      itemTotalsPaise: [],
+      discountPaise: 0,
+      taxRateBps: 500,
+      paymentAmountsPaise: [],
+    });
+    expect(noCharge.grandTotalPaise).toBe(0);
+    expect(noCharge.paymentStatus).toBe("NO_CHARGE");
+
+    expect(() =>
+      calculateBillTotals({
+        itemTotalsPaise: [40_000],
+        discountPaise: 0,
+        taxRateBps: 0,
+        paymentAmountsPaise: [60_000],
+        onExistingPaidExceedsGrandTotal: "REFUND_REQUIRED",
+      })
+    ).toThrow(/Refund/);
   });
 
   it("rejects discount exceeding subtotal and overpayment", () => {

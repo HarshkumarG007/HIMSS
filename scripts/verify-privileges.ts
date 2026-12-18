@@ -10,10 +10,10 @@ import { createPgPrismaClient } from "../src/lib/prisma-factory";
 const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   Admission: ["INSERT", "SELECT", "UPDATE"],
   Appointment: ["INSERT", "SELECT", "UPDATE"],
+  AuditExport: ["INSERT", "SELECT"],
   AuditLog: ["INSERT", "SELECT"],
   Bed: ["INSERT", "SELECT", "UPDATE"],
   Bill: ["INSERT", "SELECT", "UPDATE"],
-  BillCounter: ["INSERT", "SELECT", "UPDATE"],
   BillItem: ["DELETE", "INSERT", "SELECT", "UPDATE"],
   Consultation: ["INSERT", "SELECT"],
   Discharge: ["INSERT", "SELECT"],
@@ -22,7 +22,6 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   Patient: ["INSERT", "SELECT", "UPDATE"],
   Payment: ["INSERT", "SELECT"],
   PrescriptionItem: ["INSERT", "SELECT"],
-  UhidCounter: ["INSERT", "SELECT", "UPDATE"],
   User: ["INSERT", "SELECT", "UPDATE"],
   Ward: ["INSERT", "SELECT", "UPDATE"],
   _prisma_migrations: [],
@@ -47,7 +46,7 @@ async function main() {
   const prisma = createPgPrismaClient(url);
 
   try {
-    const [roles, memberships, publicTables, publicFuncs, publicSchema, roleGrants, defaultAcls, triggerFn, sequencePrivs] =
+    const [roles, memberships, publicTables, publicFuncs, appFuncs, readerFuncs, publicSchema, roleGrants, defaultAcls, triggerFn, sequencePrivs] =
       await Promise.all([
         prisma.$queryRaw<
           Array<{
@@ -79,6 +78,20 @@ async function main() {
           SELECT routine_name, privilege_type
           FROM information_schema.routine_privileges
           WHERE routine_schema = 'public' AND grantee = 'PUBLIC'
+        `,
+        prisma.$queryRaw<Array<{ routine_name: string; privilege_type: string }>>`
+          SELECT routine_name, privilege_type
+          FROM information_schema.routine_privileges
+          WHERE routine_schema = 'public'
+            AND grantee = 'hims_app'
+            AND routine_name IN ('next_uhid_seq', 'next_bill_seq')
+          ORDER BY routine_name
+        `,
+        prisma.$queryRaw<Array<{ routine_name: string; privilege_type: string }>>`
+          SELECT routine_name, privilege_type
+          FROM information_schema.routine_privileges
+          WHERE routine_schema = 'public'
+            AND grantee = 'hims_audit_reader'
         `,
         prisma.$queryRaw<
           Array<{
@@ -138,7 +151,11 @@ async function main() {
             has_sequence_privilege('hims_audit_reader', format('%I.%I', schemaname, sequencename), 'SELECT') AS reader_select
           FROM pg_sequences
           WHERE schemaname = 'public'
-            AND sequencename IN ('uhid_seq', 'bill_seq')
+            AND (
+              sequencename = 'AuditLog_seq_seq'
+              OR sequencename LIKE 'uhid\\_%\\_seq' ESCAPE '\\'
+              OR sequencename LIKE 'bill\\_%\\_seq' ESCAPE '\\'
+            )
           ORDER BY sequencename
         `,
       ]);
@@ -151,6 +168,11 @@ async function main() {
     assert(memberships.length === 0, `Restricted roles must not inherit parent roles: ${JSON.stringify(memberships)}`);
     assert(publicTables.length === 0, `PUBLIC still holds table grants: ${JSON.stringify(publicTables)}`);
     assert(publicFuncs.length === 0, `PUBLIC still holds function grants: ${JSON.stringify(publicFuncs)}`);
+    assert(
+      appFuncs.map((f) => f.routine_name).join(",") === "next_bill_seq,next_uhid_seq",
+      `hims_app must hold EXECUTE on next_bill_seq and next_uhid_seq, got ${JSON.stringify(appFuncs)}`
+    );
+    assert(readerFuncs.length === 0, `hims_audit_reader must hold zero function grants: ${JSON.stringify(readerFuncs)}`);
     assert(publicSchema.length === 1, "Failed reading schema privileges");
     assert(!publicSchema[0].public_usage, "PUBLIC must not have USAGE on schema public");
     assert(publicSchema[0].app_usage && !publicSchema[0].app_create, "hims_app must have USAGE only (no CREATE) on public");
@@ -190,7 +212,7 @@ async function main() {
       assert(table in EXPECTED_AUDIT_READER_GRANTS, `Unexpected table grant for hims_audit_reader on "${table}"`);
     }
 
-    assert(sequencePrivs.length === 2, `Expected 2 runtime sequences (uhid_seq, bill_seq), found ${sequencePrivs.length}`);
+    assert(sequencePrivs.length >= 21, `Expected >= 21 runtime sequences (AuditLog_seq_seq + uhid/bill 2026..2035), found ${sequencePrivs.length}`);
     for (const seq of sequencePrivs) {
       assert(!seq.public_usage && !seq.public_update, `PUBLIC must not hold privileges on sequence ${seq.sequencename}`);
       assert(seq.app_usage && seq.app_select, `hims_app must have USAGE + SELECT on sequence ${seq.sequencename}`);
@@ -199,7 +221,7 @@ async function main() {
     }
 
     console.log(
-      `PRIVILEGES OK: hims_app (17 operational tables; 5 append-only; 2 deletable; 2 USAGE-only sequences; 0 _prisma_migrations) & hims_audit_reader (AuditLog SELECT-only) verified.`
+      `PRIVILEGES OK: hims_app (16 operational tables; 6 append-only; 2 deletable; ${sequencePrivs.length} USAGE-only sequences; 2 SECURITY DEFINER sequence helpers; 0 _prisma_migrations) & hims_audit_reader (AuditLog SELECT-only) verified.`
     );
   } finally {
     await prisma.$disconnect();

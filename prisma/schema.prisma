@@ -56,6 +56,7 @@ enum AdmissionStatus {
 }
 
 enum PaymentStatus {
+  NO_CHARGE
   UNPAID
   PARTIALLY_PAID
   PAID
@@ -97,6 +98,7 @@ model User {
   dischargeOverrides  Discharge[]    @relation("DischargeOverrideBy")
   authoredConsultations Consultation[] @relation("ConsultationAuthoredBy")
   auditLogs           AuditLog[]
+  auditExports        AuditExport[]
 
   @@index([role, active])
 }
@@ -148,16 +150,6 @@ model Patient {
   @@index([phone])
   @@index([canonicalName, canonicalPhone])
   @@index([createdAt(sort: Desc)])
-}
-
-model UhidCounter {
-  year       Int @id
-  lastNumber Int @default(0)
-}
-
-model BillCounter {
-  year       Int @id
-  lastNumber Int @default(0)
 }
 
 model Appointment {
@@ -364,6 +356,7 @@ model Discharge {
 
 model AuditLog {
   id          String   @id @default(cuid())
+  seq         BigInt   @unique @default(autoincrement())
   actorUserId String?
   action      String
   entityType  String
@@ -376,6 +369,27 @@ model AuditLog {
   @@index([action, createdAt])
   @@index([entityType, entityId])
   @@index([createdAt(sort: Desc)])
+}
+
+model AuditExport {
+  id             String   @id @default(cuid())
+  actorUserId    String
+  mode           String
+  fromSeq        BigInt?
+  lastSeq        BigInt?
+  recordCount    Int
+  totalRecords   Int
+  truncated      Boolean
+  startSeq       Int      @default(0)
+  lastRecordHash String?
+  status         String   @default("COMPLETE")
+  createdAt      DateTime @default(now())
+
+  actor User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt(sort: Desc)])
+  @@index([actorUserId, createdAt(sort: Desc)])
+  @@index([lastSeq])
 }
 
 model LoginAttempt {

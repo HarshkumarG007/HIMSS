@@ -60,6 +60,7 @@ function main() {
     publicKeyPem,
     hmacSecret,
     allowUnsigned: hasFlag("--allow-unsigned"),
+    requireSignature: hasFlag("--require-signature"),
     checkpoint,
   });
 
@@ -72,7 +73,7 @@ function main() {
   }
 
   console.log(
-    `AUDIT VERIFY OK: exportId=${manifest.metadata.exportId} verifiedRecords=${result.verifiedRecords} firstHash=${result.firstRecordHash ?? "empty"} lastHash=${result.lastRecordHash ?? "empty"} recordsSha256=${result.recordsSha256}`
+    `AUDIT VERIFY OK: exportId=${manifest.metadata.exportId} level=${result.level} verifiedRecords=${result.verifiedRecords} firstHash=${result.firstRecordHash ?? "empty"} lastHash=${result.lastRecordHash ?? "empty"} recordsSha256=${result.recordsSha256}`
   );
 }
 

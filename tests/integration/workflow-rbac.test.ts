@@ -26,6 +26,7 @@ const { mockState, txMock, prismaMock } = vi.hoisted(() => {
     admission: {
       findFirst: vi.fn(),
       findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
     },
@@ -60,9 +61,13 @@ const { mockState, txMock, prismaMock } = vi.hoisted(() => {
     payment: {
       create: vi.fn(),
     },
-    uhidCounter: { upsert: vi.fn() },
-    billCounter: { upsert: vi.fn() },
-    $queryRaw: vi.fn(async () => [{ seq: 12 }]),
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...vals: unknown[]) => {
+      const sql = Array.isArray(strings) ? strings.join("?") : String(strings);
+      if (sql.includes('INSERT INTO "Admission"')) {
+        return [{ id: String(vals[0] ?? "adm_new") }];
+      }
+      return [{ seq: 12 }];
+    }),
   };
 
   const prismaMock = {
@@ -349,7 +354,14 @@ describe("API RBAC and business rule enforcement", () => {
       status: "ADMITTED",
       discharge: null,
       bed: { id: "bed_1", bedNumber: "GW-101" },
-      bill: { id: "bill_1", billNumber: "BILL-2026-00001", balancePaise: 150000 },
+      bill: {
+        id: "bill_1",
+        billNumber: "BILL-2026-00001",
+        grandTotalPaise: 150000,
+        amountPaidPaise: 0,
+        balancePaise: 150000,
+        items: [{ id: "bi_1" }],
+      },
     });
 
     const blockedRes = await createDischarge(
@@ -390,7 +402,14 @@ describe("API RBAC and business rule enforcement", () => {
       status: "ADMITTED",
       discharge: null,
       bed: { id: "bed_1", bedNumber: "GW-101" },
-      bill: { id: "bill_1", billNumber: "BILL-2026-00001", balancePaise: 150000 },
+      bill: {
+        id: "bill_1",
+        billNumber: "BILL-2026-00001",
+        grandTotalPaise: 150000,
+        amountPaidPaise: 0,
+        balancePaise: 150000,
+        items: [{ id: "bi_1" }],
+      },
     });
     txMock.discharge.create.mockResolvedValueOnce({
       id: "dis_1",
@@ -440,7 +459,14 @@ describe("API RBAC and business rule enforcement", () => {
       status: "ADMITTED",
       discharge: null,
       bed: { id: "bed_2", bedNumber: "GW-102" },
-      bill: { id: "bill_2", billNumber: "BILL-2026-00002", balancePaise: 0 },
+      bill: {
+        id: "bill_2",
+        billNumber: "BILL-2026-00002",
+        grandTotalPaise: 50000,
+        amountPaidPaise: 50000,
+        balancePaise: 0,
+        items: [{ id: "bi_2" }],
+      },
     });
     txMock.discharge.create.mockResolvedValueOnce({
       id: "dis_2",
@@ -470,6 +496,34 @@ describe("API RBAC and business rule enforcement", () => {
     expect(json.data.admission.status).toBe("DISCHARGED");
     expect(json.data.bed.status).toBe("AVAILABLE");
     expect(txMock.auditLog.create).not.toHaveBeenCalled();
+
+    // Zero-item empty bill (NO_CHARGE) must be blocked without Admin override
+    txMock.admission.findUnique.mockResolvedValueOnce({
+      id: "adm_empty_bill",
+      bedId: "bed_empty",
+      status: "ADMITTED",
+      discharge: null,
+      bed: { id: "bed_empty", bedNumber: "GW-109" },
+      bill: {
+        id: "bill_empty",
+        billNumber: "BILL-2026-00099",
+        grandTotalPaise: 0,
+        amountPaidPaise: 0,
+        balancePaise: 0,
+        items: [],
+      },
+    });
+    const noItemsRes = await createDischarge(
+      jsonReq("/api/discharges", "POST", {
+        admissionId: "adm_empty_bill",
+        diagnosis: "Observation complete",
+        summary: "No procedures performed",
+        advice: "Rest at home",
+      })
+    );
+    expect(noItemsRes.status).toBe(409);
+    const noItemsJson = await noItemsRes.json();
+    expect(noItemsJson.error.code).toBe("NO_BILL_ITEMS");
   });
 
   it("auto-creates an admission bill atomically when allocating an available bed", async () => {
@@ -490,7 +544,7 @@ describe("API RBAC and business rule enforcement", () => {
       bedNumber: "GW-101",
     });
     txMock.bed.updateMany.mockResolvedValueOnce({ count: 1 });
-    txMock.admission.create.mockResolvedValueOnce({
+    txMock.admission.findUniqueOrThrow.mockResolvedValueOnce({
       id: "adm_new",
       patientId: "p1",
       bedId: "bed_1",
@@ -499,7 +553,6 @@ describe("API RBAC and business rule enforcement", () => {
       attendingDoctor: { id: "doc_1", name: "Dr. Sharma", department: "General" },
       bed: { bedNumber: "GW-101", ward: { name: "General Ward A" } },
     });
-    txMock.billCounter.upsert.mockResolvedValueOnce({ year: 2026, lastNumber: 12 });
     txMock.bill.create.mockResolvedValueOnce({
       id: "bill_auto",
       billNumber: "BILL-2026-00012",
@@ -507,7 +560,7 @@ describe("API RBAC and business rule enforcement", () => {
       grandTotalPaise: 0,
       amountPaidPaise: 0,
       balancePaise: 0,
-      paymentStatus: "UNPAID",
+      paymentStatus: "NO_CHARGE",
     });
 
     const res = await createAdmission(

@@ -65,6 +65,8 @@ interface AuditExportSnapshot {
   };
   totalRecords: number;
   truncated: boolean;
+  hasMore: boolean;
+  nextCursor: string | null;
 }
 
 interface BrowserChainCheck {
@@ -204,12 +206,13 @@ export default function AuditLogsPage() {
     };
   }, []);
 
-  async function handleGenerateExport() {
+  async function handleGenerateExport(cursor?: string | null) {
     setExporting(true);
     setExportError(null);
     try {
+      const qs = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
       const result = await apiFetch<AuditExportSnapshot>(
-        "/api/audit-logs/export"
+        `/api/audit-logs/export${qs}`
       );
       setSnapshot(result);
       if (typeof window !== "undefined" && window.crypto?.subtle) {
@@ -290,8 +293,8 @@ export default function AuditLogsPage() {
               <p className="text-xs text-slate-600">{snapshot.keyCustody.note}</p>
               {snapshot.truncated && (
                 <p className="text-xs font-medium text-amber-800">
-                  Showing oldest {snapshot.manifest.metadata.recordCount} of{" "}
-                  {snapshot.totalRecords} total records (UI export cap). Use CLI{" "}
+                  Batch contains {snapshot.manifest.metadata.recordCount} records out of{" "}
+                  {snapshot.totalRecords} total records (UI export cap). Use &quot;Export Next Batch&quot; or CLI{" "}
                   <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">
                     npm run audit:export
                   </code>{" "}
@@ -388,6 +391,17 @@ export default function AuditLogsPage() {
               >
                 <KeyRound className="h-3.5 w-3.5" />
                 <span>Download public-key.pem</span>
+              </button>
+            )}
+            {snapshot.nextCursor && (
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => void handleGenerateExport(snapshot.nextCursor)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-900 shadow-sm hover:bg-teal-100 disabled:opacity-60"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Export Next Batch (after #{snapshot.nextCursor})</span>
               </button>
             )}
           </div>

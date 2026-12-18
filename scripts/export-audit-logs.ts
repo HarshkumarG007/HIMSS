@@ -78,6 +78,7 @@ async function main() {
     const rows = await prisma.$queryRaw<
       Array<{
         id: string;
+        seq: bigint | number;
         actorUserId: string | null;
         action: string;
         entityType: string;
@@ -86,9 +87,9 @@ async function main() {
         createdAt: Date;
       }>
     >`
-      SELECT "id", "actorUserId", "action", "entityType", "entityId", "details", "createdAt"
+      SELECT "id", "seq", "actorUserId", "action", "entityType", "entityId", "details", "createdAt"
       FROM "AuditLog"
-      ORDER BY "createdAt" ASC, "id" ASC
+      ORDER BY "seq" ASC
     `;
 
     // Note: if incremental checkpoint provided and you prefer incremental slice, filter after lastRecordId cleanly
@@ -137,13 +138,20 @@ async function main() {
     }
 
     const exportId = `audit-${randomUUID()}`;
-    const bundle = buildAuditExportBundle(filteredRows, {
-      exportId,
-      sourceRole: role_name,
-      chainStartAnchor,
-      startSeq,
-      signing,
-    });
+    const bundle = buildAuditExportBundle(
+      filteredRows.map((r) => ({
+        ...r,
+        dbSeq: Number(r.seq),
+      })),
+      {
+        exportId,
+        sourceRole: role_name,
+        chainStartAnchor,
+        startSeq,
+        ordering: "seq ASC",
+        signing,
+      }
+    );
 
     mkdirSync(outDir, { recursive: true });
     writeFileSync(path.join(outDir, "records.jsonl"), bundle.jsonlContent, "utf8");

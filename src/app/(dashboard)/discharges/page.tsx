@@ -31,6 +31,7 @@ interface ActiveAdmissionOption {
     amountPaidPaise: number;
     balancePaise: number;
     paymentStatus: string;
+    _count?: { items: number };
   } | null;
 }
 
@@ -120,8 +121,16 @@ function DischargesContent() {
   const reloadAll = useCallback(() => setRefreshTick((n) => n + 1), []);
 
   const selectedAdm = activeAdmissions.find((a) => a.id === admissionId);
-  const hasOutstandingDues =
-    !selectedAdm?.bill || selectedAdm.bill.balancePaise > 0;
+  const hasNoBillItems = Boolean(
+    selectedAdm?.bill &&
+      selectedAdm.bill._count?.items === 0 &&
+      selectedAdm.bill.grandTotalPaise === 0
+  );
+  const hasOutstandingDues = Boolean(
+    !selectedAdm?.bill ||
+      hasNoBillItems ||
+      selectedAdm.bill.balancePaise > 0
+  );
 
   async function executeDischarge() {
     if (!selectedAdm) return;
@@ -258,9 +267,13 @@ function DischargesContent() {
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold">
-                    {hasOutstandingDues
-                      ? "Discharge Gate: BLOCKED (Pending Dues)"
-                      : "Discharge Gate: OPEN (Settled)"}
+                    {!selectedAdm.bill
+                      ? "Discharge Gate: BLOCKED (No Bill Generated)"
+                      : hasNoBillItems
+                        ? "Discharge Gate: BLOCKED (No Bill Items)"
+                        : hasOutstandingDues
+                          ? "Discharge Gate: BLOCKED (Pending Dues)"
+                          : "Discharge Gate: OPEN (Settled)"}
                   </span>
                   {selectedAdm.bill ? (
                     <StatusBadge status={selectedAdm.bill.paymentStatus} />

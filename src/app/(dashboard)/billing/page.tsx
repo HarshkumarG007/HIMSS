@@ -242,7 +242,7 @@ function BillingListContent() {
       {/* Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
-          {["", "UNPAID", "PARTIALLY_PAID", "PAID"].map((st) => (
+          {["", "NO_CHARGE", "UNPAID", "PARTIALLY_PAID", "PAID"].map((st) => (
             <button
               key={st || "ALL"}
               type="button"

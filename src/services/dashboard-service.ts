@@ -1,9 +1,11 @@
 import { createPublicKey, randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
+import { badRequest } from "@/lib/errors";
 import { getIstDayRange } from "@/lib/ist";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 import { normalizePagination } from "@/validators/common";
 import {
+  AUDIT_GENESIS_PREV_HASH,
   buildAuditExportBundle,
   type AuditSigningConfig,
 } from "@/lib/audit-export";
@@ -192,14 +194,37 @@ export async function listAuditLogs(
   return prisma.auditLog.findMany({
     take: limit,
     skip,
-    orderBy: { createdAt: "desc" },
-    include: {
+    orderBy: [{ createdAt: "desc" }, { seq: "desc" }],
+    select: {
+      id: true,
+      actorUserId: true,
+      action: true,
+      entityType: true,
+      entityId: true,
+      details: true,
+      createdAt: true,
       actor: { select: { id: true, name: true, email: true, role: true } },
     },
   });
 }
 
-const MAX_UI_AUDIT_EXPORT_LIMIT = 10000;
+const DEFAULT_UI_AUDIT_EXPORT_LIMIT = 2000;
+const MAX_UI_AUDIT_EXPORT_LIMIT = 5000;
+
+function parseAuditExportCursor(rawCursor?: string): bigint | null {
+  if (rawCursor === undefined) {
+    return null;
+  }
+  const trimmed = rawCursor.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (!/^[0-9]+$/.test(trimmed)) {
+    throw badRequest("Invalid audit export cursor; expected positive integer sequence");
+  }
+  const parsed = BigInt(trimmed);
+  return parsed > BigInt(0) ? parsed : null;
+}
 
 function normalizePemEnv(raw?: string): string | undefined {
   const trimmed = raw?.trim();
@@ -242,22 +267,25 @@ function resolveRuntimeAuditSigning(): {
 
 export async function exportAuditLogsSnapshot(
   actor: AuthenticatedUser,
-  params?: { limit?: number }
+  params?: { limit?: number; cursor?: string }
 ) {
   const verifiedActor = assertPermission(actor, "audit:read");
   const rawLimit = params?.limit;
   const limit =
     typeof rawLimit === "number" && Number.isFinite(rawLimit) && rawLimit >= 1
       ? Math.min(MAX_UI_AUDIT_EXPORT_LIMIT, Math.floor(rawLimit))
-      : MAX_UI_AUDIT_EXPORT_LIMIT;
+      : DEFAULT_UI_AUDIT_EXPORT_LIMIT;
+  const fromSeq = parseAuditExportCursor(params?.cursor);
 
-  const [totalRecords, records] = await Promise.all([
+  const [totalRecords, fetchedRows, prevCheckpoint] = await Promise.all([
     prisma.auditLog.count(),
     prisma.auditLog.findMany({
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      take: limit,
+      where: fromSeq !== null ? { seq: { gt: fromSeq } } : {},
+      orderBy: [{ seq: "asc" }],
+      take: limit + 1,
       select: {
         id: true,
+        seq: true,
         actorUserId: true,
         action: true,
         entityType: true,
@@ -266,33 +294,77 @@ export async function exportAuditLogsSnapshot(
         createdAt: true,
       },
     }),
+    fromSeq !== null
+      ? prisma.auditExport.findFirst({
+          where: { lastSeq: fromSeq, status: "COMPLETE" },
+          orderBy: { createdAt: "desc" },
+          select: {
+            lastRecordHash: true,
+            startSeq: true,
+            recordCount: true,
+          },
+        })
+      : Promise.resolve(null),
   ]);
+
+  const hasMore = fetchedRows.length > limit;
+  const records = hasMore ? fetchedRows.slice(0, limit) : fetchedRows;
+  const lastDbSeq =
+    records.length > 0 && records[records.length - 1].seq !== undefined
+      ? BigInt(records[records.length - 1].seq)
+      : null;
+  const nextCursor = hasMore && lastDbSeq !== null ? lastDbSeq.toString() : null;
+
+  const chainStartAnchor =
+    fromSeq !== null && prevCheckpoint?.lastRecordHash
+      ? prevCheckpoint.lastRecordHash
+      : AUDIT_GENESIS_PREV_HASH;
+  const startSeq =
+    fromSeq !== null && prevCheckpoint
+      ? prevCheckpoint.startSeq + prevCheckpoint.recordCount
+      : 0;
 
   const exportId = `exp_${randomUUID()}`;
   const { signing, publicKeyPem } = resolveRuntimeAuditSigning();
-  const bundle = buildAuditExportBundle(records, {
-    exportId,
-    sourceRole: "hims_app",
-    signing,
-  });
+  const bundle = buildAuditExportBundle(
+    records.map((r, idx) => ({
+      id: r.id,
+      dbSeq: r.seq !== undefined ? Number(r.seq) : idx,
+      actorUserId: r.actorUserId,
+      action: r.action,
+      entityType: r.entityType,
+      entityId: r.entityId,
+      details: r.details,
+      createdAt: r.createdAt,
+    })),
+    {
+      exportId,
+      sourceRole: "hims_app",
+      chainStartAnchor,
+      startSeq,
+      ordering: "seq ASC",
+      signing,
+    }
+  );
 
-  await prisma.auditLog.create({
-    data: {
-      actorUserId: verifiedActor.id,
-      action: "AUDIT_LOG_EXPORTED",
-      entityType: "AuditLog",
-      entityId: exportId,
-      details: {
-        exportedCount: bundle.manifest.metadata.recordCount,
+  try {
+    await prisma.auditExport.create({
+      data: {
+        actorUserId: verifiedActor.id,
+        mode: bundle.manifest.signature.algorithm,
+        fromSeq,
+        lastSeq: lastDbSeq,
+        recordCount: bundle.records.length,
         totalRecords,
-        truncated: totalRecords > bundle.records.length,
-        algorithm: bundle.manifest.signature.algorithm,
+        truncated: hasMore,
+        startSeq,
         lastRecordHash: bundle.manifest.integrity.lastRecordHash,
-        recordsSha256: bundle.manifest.integrity.recordsSha256,
-        manifestSha256: bundle.manifest.integrity.manifestSha256,
+        status: "COMPLETE",
       },
-    },
-  });
+    });
+  } catch (err) {
+    console.error("[audit-export] Failed to record AuditExport metadata:", err);
+  }
 
   return {
     exportId,
@@ -305,12 +377,14 @@ export async function exportAuditLogsSnapshot(
       algorithm: bundle.manifest.signature.algorithm,
       note:
         bundle.manifest.signature.algorithm === "ed25519"
-          ? "Signed with server-configured Ed25519 private key. Verify offline with npm run audit:verify and public-key.pem."
+          ? "Signed with server-configured Ed25519 private key. Verify offline with npm run audit:verify -- --require-signature and public-key.pem."
           : bundle.manifest.signature.algorithm === "hmac-sha256"
             ? "Signed with server-configured HMAC-SHA256 secret. Verify offline with AUDIT_EXPORT_HMAC_KEY."
-            : "Runtime connects as restricted hims_app without external signing private keys (Milestone 03 key separation). Snapshot is deterministically SHA-256 hash-chained; run npm run audit:verify -- --allow-unsigned or execute npm run audit:export outside Neon with an Ed25519 key.",
+            : "Runtime connects as restricted hims_app without external signing private keys (Milestone 03 key separation). Snapshot is deterministically SHA-256 hash-chained (level: hash-chain-only); run npm run audit:verify -- --allow-unsigned or execute npm run audit:export outside Neon with an Ed25519 key.",
     },
     totalRecords,
-    truncated: totalRecords > bundle.records.length,
+    truncated: hasMore,
+    hasMore,
+    nextCursor,
   };
 }

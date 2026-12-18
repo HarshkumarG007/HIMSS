@@ -34,6 +34,13 @@ const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [
   "Payment_billId_idempotencyKey_key",
 ] as const;
 
+const REQUIRED_BATCH1_INDEXES = [
+  "AuditLog_seq_key",
+  "AuditExport_createdAt_idx",
+  "AuditExport_actorUserId_createdAt_idx",
+  "AuditExport_lastSeq_idx",
+] as const;
+
 const REQUIRED_CHECK_CONSTRAINTS = [
   "BillItem_quantity_positive",
   "BillItem_unit_price_nonneg",
@@ -51,10 +58,16 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "Discharge_override_reason_required",
 ] as const;
 
-const REQUIRED_SEQUENCES = ["uhid_seq", "bill_seq"] as const;
+const REQUIRED_SEQUENCES = [
+  "AuditLog_seq_seq",
+  ...Array.from({ length: 10 }, (_, i) => `uhid_${2026 + i}_seq`),
+  ...Array.from({ length: 10 }, (_, i) => `bill_${2026 + i}_seq`),
+] as const;
+
+const REQUIRED_FUNCTIONS = ["next_uhid_seq", "next_bill_seq"] as const;
 
 async function main() {
-  const [indexes, checks, triggers, fks, triggerFns, sequences] = await Promise.all([
+  const [indexes, checks, triggers, fks, triggerFns, seqHelpers, sequences] = await Promise.all([
     prisma.$queryRaw<Array<{ indexname: string }>>`
       SELECT "indexname"
       FROM pg_indexes
@@ -74,13 +87,23 @@ async function main() {
     prisma.$queryRaw<Array<{ conname: string; confdeltype: string }>>`
       SELECT conname, confdeltype::text AS confdeltype
       FROM pg_constraint
-      WHERE conname IN ('AuditLog_actorUserId_fkey', 'Consultation_authoredByUserId_fkey')
+      WHERE conname IN (
+        'AuditLog_actorUserId_fkey',
+        'Consultation_authoredByUserId_fkey',
+        'AuditExport_actorUserId_fkey'
+      )
     `,
     prisma.$queryRaw<Array<{ prosrc: string }>>`
       SELECT p.prosrc
       FROM pg_proc p
       JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE n.nspname = 'public' AND p.proname = 'prevent_audit_log_mutation'
+    `,
+    prisma.$queryRaw<Array<{ proname: string; prosecdef: boolean; proconfig: string[] | null }>>`
+      SELECT p.proname::text AS proname, p.prosecdef, p.proconfig
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.proname IN ('next_uhid_seq', 'next_bill_seq')
     `,
     prisma.$queryRaw<Array<{ sequencename: string }>>`
       SELECT sequencename::text AS sequencename
@@ -105,11 +128,27 @@ async function main() {
     throw new Error("AuditLog trigger function missing owner role verification (pg_has_role)");
   }
 
+  const helperMap = new Map(seqHelpers.map((r) => [r.proname, r]));
+  for (const fnName of REQUIRED_FUNCTIONS) {
+    const fn = helperMap.get(fnName);
+    if (!fn) {
+      throw new Error(`MISSING POSTGRES FUNCTION: ${fnName}`);
+    }
+    if (!fn.prosecdef) {
+      throw new Error(`Sequence helper ${fnName} must be SECURITY DEFINER`);
+    }
+    const hasPinnedPath = (fn.proconfig ?? []).some((c) => c.startsWith("search_path=public"));
+    if (!hasPinnedPath) {
+      throw new Error(`Sequence helper ${fnName} missing pinned search_path`);
+    }
+  }
+
   for (const idx of [
     ...REQUIRED_PARTIAL_INDEXES,
     ...REQUIRED_E1_INDEXES,
     ...REQUIRED_GATE3_INDEXES,
     ...REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES,
+    ...REQUIRED_BATCH1_INDEXES,
   ]) {
     if (!indexSet.has(idx)) {
       throw new Error(`MISSING POSTGRES INDEX: ${idx}`);
@@ -136,9 +175,14 @@ async function main() {
       `Consultation_authoredByUserId_fkey expected ON DELETE SET NULL ('n'), got '${fkMap.get("Consultation_authoredByUserId_fkey") ?? "missing"}'`
     );
   }
+  if (fkMap.get("AuditExport_actorUserId_fkey") !== "r") {
+    throw new Error(
+      `AuditExport_actorUserId_fkey expected ON DELETE RESTRICT ('r'), got '${fkMap.get("AuditExport_actorUserId_fkey") ?? "missing"}'`
+    );
+  }
 
   console.log(
-    `PG_OBJECTS OK: ${REQUIRED_PARTIAL_INDEXES.length} partial unique indexes, ${REQUIRED_E1_INDEXES.length} security/identity indexes, ${REQUIRED_GATE3_INDEXES.length} Gate 3 performance indexes, ${REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES.length} payment idempotency unique index, ${REQUIRED_CHECK_CONSTRAINTS.length} CHECK constraints, ${REQUIRED_SEQUENCES.length} sequences, AuditLog immutability trigger, and nullable ON DELETE SET NULL FKs verified.`
+    `PG_OBJECTS OK: ${REQUIRED_PARTIAL_INDEXES.length} partial unique indexes, ${REQUIRED_E1_INDEXES.length} security/identity indexes, ${REQUIRED_GATE3_INDEXES.length} Gate 3 performance indexes, ${REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES.length} payment idempotency unique index, ${REQUIRED_CHECK_CONSTRAINTS.length} CHECK constraints, ${REQUIRED_SEQUENCES.length} sequences, ${REQUIRED_FUNCTIONS.length} SECURITY DEFINER helpers, AuditLog immutability trigger, and nullable ON DELETE SET NULL FKs verified.`
   );
 }
 

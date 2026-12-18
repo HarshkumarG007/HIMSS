@@ -32,6 +32,7 @@ async function main() {
     async (tx) => {
       await tx.$executeRaw`SET LOCAL hims.allow_audit_purge = 'on'`;
       await tx.auditLog.deleteMany();
+      await tx.auditExport.deleteMany();
       await tx.loginAttempt.deleteMany();
       await tx.discharge.deleteMany();
       await tx.payment.deleteMany();
@@ -46,10 +47,14 @@ async function main() {
       await tx.patient.deleteMany();
       await tx.doctor.deleteMany();
       await tx.user.deleteMany();
-      await tx.uhidCounter.deleteMany();
-      await tx.billCounter.deleteMany();
-      await tx.$executeRaw`SELECT setval('"uhid_seq"', 1, false)`;
-      await tx.$executeRaw`SELECT setval('"bill_seq"', 1, false)`;
+      for (let year = 2026; year <= 2035; year++) {
+        await tx.$executeRawUnsafe(
+          `SELECT setval('public."uhid_${year}_seq"', 1, false)`
+        );
+        await tx.$executeRawUnsafe(
+          `SELECT setval('public."bill_${year}_seq"', 1, false)`
+        );
+      }
 
       await seedDemoDatabase(tx);
     },

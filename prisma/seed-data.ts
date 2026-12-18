@@ -259,18 +259,12 @@ export async function seedDemoDatabase(
   const currentYear = getIstYear();
   const existingPatients = await prisma.patient.count();
   if (existingPatients === 0) {
-    await prisma.uhidCounter.upsert({
-      where: { year: currentYear },
-      update: { lastNumber: 4 },
-      create: { year: currentYear, lastNumber: 4 },
-    });
-    await prisma.billCounter.upsert({
-      where: { year: currentYear },
-      update: { lastNumber: 1 },
-      create: { year: currentYear, lastNumber: 1 },
-    });
-    await prisma.$executeRaw`SELECT setval('"uhid_seq"', 4, true)`;
-    await prisma.$executeRaw`SELECT setval('"bill_seq"', 1, true)`;
+    await prisma.$executeRawUnsafe(
+      `SELECT setval(format('public."uhid_%s_seq"', ${currentYear}), 4, true)`
+    );
+    await prisma.$executeRawUnsafe(
+      `SELECT setval(format('public."bill_%s_seq"', ${currentYear}), 1, true)`
+    );
 
     const p1 = await prisma.patient.create({
       data: {

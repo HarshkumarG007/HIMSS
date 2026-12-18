@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { prisma, withTransaction } from "@/lib/prisma";
 import { extractP2002TargetString } from "@/lib/prisma-factory";
 import { lockBillForUpdate } from "@/lib/db-locks";
@@ -126,6 +126,7 @@ async function recalculateBillInTx(
     discountPaise: overrides?.discountPaise ?? bill.discountPaise,
     taxRateBps: overrides?.taxRateBps ?? bill.taxRateBps,
     paymentAmountsPaise: bill.payments.map((p) => p.amountPaise),
+    onExistingPaidExceedsGrandTotal: "REFUND_REQUIRED",
   });
 
   return tx.bill.update({
@@ -285,7 +286,7 @@ export async function createBillInTx(
   });
 
   const year = getIstYear();
-  const seqNum = await nextBillSequence(tx);
+  const seqNum = await nextBillSequence(tx, year);
   const billNumber = formatBillNumber(year, seqNum);
 
   try {
@@ -657,26 +658,38 @@ export async function recordPaymentWithStatus(
 
       const cleanReference = input.reference?.trim() || null;
 
-      try {
-        await tx.payment.create({
-          data: {
-            billId,
-            amountPaise: input.amountPaise,
-            mode: input.mode,
-            reference: cleanReference,
-            ...(cleanIdempotencyKey
-              ? { idempotencyKey: cleanIdempotencyKey, requestHash }
-              : {}),
-            paidAt,
-            recordedById: actorUserId,
-          },
-        });
-      } catch (error) {
-        if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          error.code === "P2002" &&
-          cleanIdempotencyKey
-        ) {
+      if (cleanIdempotencyKey) {
+        const paymentId = `c${randomUUID().replace(/-/g, "").slice(0, 24)}`;
+        const inserted = await tx.$queryRaw<Array<{ id: string }>>`
+          INSERT INTO "Payment" (
+            "id",
+            "billId",
+            "amountPaise",
+            "mode",
+            "reference",
+            "idempotencyKey",
+            "requestHash",
+            "paidAt",
+            "recordedById",
+            "createdAt"
+          )
+          VALUES (
+            ${paymentId},
+            ${billId},
+            ${input.amountPaise}::integer,
+            ${input.mode}::"PaymentMode",
+            ${cleanReference}::text,
+            ${cleanIdempotencyKey}::varchar(128),
+            ${requestHash}::varchar(64),
+            ${paidAt}::timestamp(3),
+            ${actorUserId},
+            NOW()
+          )
+          ON CONFLICT ("billId", "idempotencyKey") DO NOTHING
+          RETURNING "id"
+        `;
+
+        if (inserted.length === 0) {
           const racedExisting = await findIdempotentPayment(
             tx,
             billId,
@@ -686,8 +699,22 @@ export async function recordPaymentWithStatus(
             assertMatchingRequestHash(racedExisting.requestHash, requestHash);
             return { replayed: true as const };
           }
+          throw conflict(
+            "Duplicate payment idempotency key conflict occurred",
+            "IDEMPOTENCY_CONFLICT"
+          );
         }
-        throw error;
+      } else {
+        await tx.payment.create({
+          data: {
+            billId,
+            amountPaise: input.amountPaise,
+            mode: input.mode,
+            reference: cleanReference,
+            paidAt,
+            recordedById: actorUserId,
+          },
+        });
       }
 
       const computed = calculateBillTotals({

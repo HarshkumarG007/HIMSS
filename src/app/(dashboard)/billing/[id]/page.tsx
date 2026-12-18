@@ -29,7 +29,7 @@ interface BillDetail {
   grandTotalPaise: number;
   amountPaidPaise: number;
   balancePaise: number;
-  paymentStatus: "UNPAID" | "PARTIALLY_PAID" | "PAID";
+  paymentStatus: "NO_CHARGE" | "UNPAID" | "PARTIALLY_PAID" | "PAID";
   patient: { id: string; uhid: string; fullName: string; phone: string };
   admission: {
     id: string;

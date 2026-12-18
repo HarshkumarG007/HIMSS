@@ -137,7 +137,7 @@ export async function createPatient(
     }
 
     const year = getIstYear();
-    const seqNum = await nextUhidSequence(tx);
+    const seqNum = await nextUhidSequence(tx, year);
     const uhid = formatUhid(year, seqNum);
 
     const patient = await tx.patient.create({
