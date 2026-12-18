@@ -960,6 +960,85 @@ export async function transitionQueueToken(
   });
 }
 
+export async function listQueueSessions(
+  params: { date?: string },
+  actor: AuthenticatedUser
+) {
+  const verified = assertPermission(actor, "queue:read");
+  const tenant = requireTenantContext(verified);
+
+  return withTenantRead(tenant, async (tx) => {
+    const fac = await tx.facility.findUniqueOrThrow({
+      where: { id: tenant.facilityId },
+      select: { timezone: true, code: true, name: true },
+    });
+    const tz = assertIanaTimezone(fac.timezone);
+    const serviceDateLocal =
+      params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date.trim())
+        ? params.date.trim()
+        : getLocalDateKey(new Date(), tz);
+
+    const sessions = await tx.queueSession.findMany({
+      where: {
+        serviceDateLocal,
+        ...(verified.role === "DOCTOR"
+          ? { doctorId: verified.doctorId ?? "__unlinked_doctor__" }
+          : {}),
+      },
+      orderBy: [{ department: { name: "asc" } }, { doctor: { name: "asc" } }],
+      include: {
+        department: { select: { id: true, code: true, name: true } },
+        doctor: { select: { id: true, name: true, speciality: true } },
+        room: { select: { id: true, code: true, name: true } },
+      },
+    });
+
+    const sessionIds = sessions.map((s) => s.id);
+    const statusRows =
+      sessionIds.length > 0
+        ? await tx.queueToken.findMany({
+            where: { queueSessionId: { in: sessionIds } },
+            select: { queueSessionId: true, status: true, isEmergency: true },
+          })
+        : [];
+
+    const items = sessions.map((s) => {
+      const mine = statusRows.filter((r) => r.queueSessionId === s.id);
+      return {
+        id: s.id,
+        serviceDateLocal: s.serviceDateLocal,
+        timezone: s.timezone,
+        status: s.status,
+        tokenPrefix: s.tokenPrefix,
+        lastTokenSeq: s.lastTokenSeq,
+        avgConsultSeconds: s.avgConsultSeconds,
+        delayMinutes: s.delayMinutes,
+        consecutiveOnsiteServed: s.consecutiveOnsiteServed,
+        version: s.version,
+        department: s.department,
+        doctor: s.doctor,
+        room: s.room,
+        counts: {
+          issued: mine.filter((r) => r.status === "ISSUED").length,
+          waiting: mine.filter((r) => r.status === "WAITING").length,
+          onHold: mine.filter((r) => r.status === "ON_HOLD").length,
+          active: mine.filter((r) => r.status === "CALLED" || r.status === "IN_CONSULTATION").length,
+          completed: mine.filter((r) => r.status === "COMPLETED").length,
+          emergencyWaiting: mine.filter((r) => r.status === "WAITING" && r.isEmergency).length,
+        },
+      };
+    });
+
+    return {
+      facilityCode: fac.code,
+      facilityName: fac.name,
+      timezone: tz,
+      serviceDateLocal,
+      sessions: items,
+    };
+  });
+}
+
 export async function getQueueSessionSnapshot(
   queueSessionId: string,
   actor: AuthenticatedUser
@@ -1057,6 +1136,31 @@ export async function getQueueSessionSnapshot(
         patient: t.patient,
         eta: etaByTokenId[t.id],
       })),
+      issuedTokens: tokens
+        .filter((t) => t.status === "ISSUED" || t.status === "CHECKED_IN")
+        .map((t) => ({
+          id: t.id,
+          tokenSeq: t.tokenSeq,
+          tokenDisplay: t.tokenDisplay,
+          status: t.status,
+          channel: t.channel,
+          visitType: t.visitType,
+          priorityBand: t.priorityBand,
+          patient: t.patient,
+        })),
+      onHoldTokens: tokens
+        .filter((t) => t.status === "ON_HOLD")
+        .map((t) => ({
+          id: t.id,
+          tokenSeq: t.tokenSeq,
+          tokenDisplay: t.tokenDisplay,
+          status: t.status,
+          channel: t.channel,
+          visitType: t.visitType,
+          priorityBand: t.priorityBand,
+          isEmergency: t.isEmergency,
+          patient: t.patient,
+        })),
       counts: {
         issued: tokens.filter((t) => t.status === "ISSUED").length,
         waiting: waiting.length,
@@ -1109,30 +1213,28 @@ export async function getPublicTokenTrackerByCode(rawCode: string) {
 
   const tenant = { organizationId: row.organization_id, facilityId: row.facility_id };
   return withTenantRead(tenant, async (tx) => {
-    const [session, currentTok, waitingRows, maxConsecutiveOnsite] = await Promise.all([
-      tx.queueSession.findUnique({
-        where: { id: row.queue_session_id },
-        select: { consecutiveOnsiteServed: true, version: true },
-      }),
-      row.current_token_id
-        ? tx.queueToken.findUnique({
-            where: { id: row.current_token_id },
-            select: { tokenDisplay: true },
-          })
-        : Promise.resolve(null),
-      tx.queueToken.findMany({
-        where: { queueSessionId: row.queue_session_id, status: "WAITING" },
-        select: {
-          id: true,
-          tokenSeq: true,
-          priorityBand: true,
-          isEmergency: true,
-          checkedInAt: true,
-          createdAt: true,
-        },
-      }),
-      resolveMaxConsecutiveOnsite(tx, row.department_id),
-    ]);
+    const session = await tx.queueSession.findUnique({
+      where: { id: row.queue_session_id },
+      select: { consecutiveOnsiteServed: true, version: true },
+    });
+    const currentTok = row.current_token_id
+      ? await tx.queueToken.findUnique({
+          where: { id: row.current_token_id },
+          select: { tokenDisplay: true },
+        })
+      : null;
+    const waitingRows = await tx.queueToken.findMany({
+      where: { queueSessionId: row.queue_session_id, status: "WAITING" },
+      select: {
+        id: true,
+        tokenSeq: true,
+        priorityBand: true,
+        isEmergency: true,
+        checkedInAt: true,
+        createdAt: true,
+      },
+    });
+    const maxConsecutiveOnsite = await resolveMaxConsecutiveOnsite(tx, row.department_id);
 
     const ordered = rankWaitingQueue(
       waitingRows,

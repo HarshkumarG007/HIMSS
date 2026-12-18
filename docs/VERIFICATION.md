@@ -211,7 +211,29 @@ This document records **exact executed commands, CI runs, database migration sta
 
 ---
 
-## 8. Open Deferred Items (Human / Non-Code Sign-Offs)
+## 8. Phase 17 Slice C — Doctor & Reception Queue Command Centers + Kiosk Device Admin (`himss2-dev` ONLY)
+
+> **Isolation Note:** Strictly UI, read-helper, and navigation layer on `feat/himss-2-clinical-foundation` — **zero DDL/migrations added** (`19` migrations remain current on `himss2-dev`). Zero changes to `main`, tag `v0.1.0-rc.1`, Vercel production, or Neon `production`.
+
+### Implemented Changes
+- **Query Serialization & Read API (`src/services/queue-service.ts`, `src/app/api/queue/sessions/route.ts`):**
+  - Resolved the Slice B `pg@8` pipelining deprecation warning inside `getPublicTokenTrackerByCode` by serializing queries within `withTenantRead`.
+  - Added `listQueueSessions` (`GET /api/queue/sessions?date=YYYY-MM-DD`, doctor-scoped for `DOCTOR`, facility-wide for `ADMIN`/`RECEPTION`) and exposed `issuedTokens` / `onHoldTokens` inside `getQueueSessionSnapshot` (preserving `!isDoctor ? { phone: true } : {}` privacy).
+- **Queue Command Center (`src/components/QueueCommandCenter.tsx`, `src/app/(dashboard)/queue/page.tsx`):**
+  - Role-aware 3-tab interface: `Queue Console` (`Now Serving`, `Call Next`, `Recall`, `Start Consult`, `Complete`, `Hold`, `Resume`, `No-Show`, `Cancel`, assisted `Check In`, and clinical-only `Escalate` dialog requiring >= 5-char reason), `Issue Token` (`ADMIN`/`RECEPTION`, per-attempt `crypto.randomUUID()` idempotency key, one-time opaque tracking link), and `Kiosk Devices` (`ADMIN` only, register revocable device showing `plainTokenOnce` once, revoke).
+  - Smart **`ETag` / `304 Not Modified` polling** (`4s` active, paused automatically when `document.hidden === true` via `visibilitychange`).
+  - Zero inline `style={{}}` (`ADR-028` strict CSP compatible); wired `/queue` into `src/proxy.ts`, `src/components/AppShell.tsx` (`Queue Center`), and `src/components/StatusBadge.tsx`.
+
+### Verified Checks
+- **`npm run typecheck && npm run lint && npm run build:webpack`:** Exit `0` (`0` errors, `0` warnings; `/queue` and `/api/queue/sessions` built cleanly).
+- **`npx vitest run`:** **`32` files / `161` tests passed** (`2.48s`), incl. expanded **`75`-handler** `tests/integration/authz-matrix.test.ts` (`100%` filesystem parity).
+- **Playwright Chromium 3-Role Verification (`hims_app` on Neon `-pooler`, `task-9946`):**
+  - **`SLICE C QUEUE UI OK: 3 roles RBAC verified, 375/768/1280 overflow=0, CSP=0, errors=0, 304_hits=0`** (`ADMIN` sees all `3` tabs; `RECEPTION` sees `Queue Console` + `Issue Token` with zero `Kiosk Devices` or `Escalate`; `DOCTOR` sees `Queue Console` only).
+  - _Honest Note:_ `304_hits=0` in the empty default-facility UI run because no `QueueSession` existed for `2026-12-19` on `org_default`/`fac_default`; live HTTP `ETag`/`304` negotiation was proven in Slice B `task-9901` and full live E2E populated-queue polling will execute in Slice D alongside `/kiosk`, `/book`, `/queue/[code]`, and `/display/[facilityCode]`.
+
+---
+
+## 9. Open Deferred Items (Human / Non-Code Sign-Offs)
 - **Optional Voiceover Narration:** Silent captioned `1m54s` MP4 walkthrough is recorded in `docs/walkthrough/`; record personal voiceover/upload URL into `docs/submission.md` when ready.
 - **Dev-Only Transitive Advisory:** `effect <=3.22.0` (`GHSA-7589-6fvf-x4pw`) under `prisma -> @prisma/config` (allowlisted until `2027-03-31`; never bundled into runtime).
 - **Pre-Production Clinical/Compliance Sign-Off:** See [docs/compliance/ENTERPRISE_READINESS_CHECKLIST.md](compliance/ENTERPRISE_READINESS_CHECKLIST.md) (manual NVDA/VoiceOver/TalkBack review, external `180`-day CERT-In SIEM log archival, scheduled automated DR drills, private Vercel/Neon IAM review, and formal `DPDP Act 2023` governance).

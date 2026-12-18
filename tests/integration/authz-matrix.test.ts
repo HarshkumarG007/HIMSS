@@ -90,6 +90,7 @@ import * as kioskRevokeRoute from "@/app/api/kiosks/[id]/revoke/route";
 import * as tokensIssueRoute from "@/app/api/tokens/issue/route";
 import * as tokenCheckInRoute from "@/app/api/tokens/[id]/check-in/route";
 import * as tokenTransitionRoute from "@/app/api/tokens/[id]/transition/route";
+import * as queueSessionsRoute from "@/app/api/queue/sessions/route";
 import * as queueSessionIdRoute from "@/app/api/queue/sessions/[id]/route";
 import * as queueSessionCallNextRoute from "@/app/api/queue/sessions/[id]/call-next/route";
 import * as publicQueueCodeRoute from "@/app/api/public/queue/[code]/route";
@@ -182,6 +183,7 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "tokens/issue/route.ts", method: "POST", access: "appointments:write", call: () => tokensIssueRoute.POST(makeReq("/api/tokens/issue", "POST", {})) },
   { file: "tokens/[id]/check-in/route.ts", method: "POST", access: "queue:operate", call: () => tokenCheckInRoute.POST(makeReq("/api/tokens/test_id/check-in", "POST"), idCtx()) },
   { file: "tokens/[id]/transition/route.ts", method: "POST", access: "queue:operate", call: () => tokenTransitionRoute.POST(makeReq("/api/tokens/test_id/transition", "POST", {}), idCtx()) },
+  { file: "queue/sessions/route.ts", method: "GET", access: "queue:read", call: () => queueSessionsRoute.GET(makeReq("/api/queue/sessions", "GET")) },
   { file: "queue/sessions/[id]/route.ts", method: "GET", access: "queue:read", call: () => queueSessionIdRoute.GET(makeReq("/api/queue/sessions/test_id", "GET"), idCtx()) },
   { file: "queue/sessions/[id]/call-next/route.ts", method: "POST", access: "queue:operate", call: () => queueSessionCallNextRoute.POST(makeReq("/api/queue/sessions/test_id/call-next", "POST"), idCtx()) },
   { file: "public/queue/[code]/route.ts", method: "GET", access: "PUBLIC", call: () => publicQueueCodeRoute.GET(makeReq("/api/public/queue/abcdefghijklmnop1234", "GET"), { params: Promise.resolve({ code: "abcdefghijklmnop1234" }) }) },
@@ -247,6 +249,7 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "tokens/issue/route.ts": tokensIssueRoute,
   "tokens/[id]/check-in/route.ts": tokenCheckInRoute,
   "tokens/[id]/transition/route.ts": tokenTransitionRoute,
+  "queue/sessions/route.ts": queueSessionsRoute,
   "queue/sessions/[id]/route.ts": queueSessionIdRoute,
   "queue/sessions/[id]/call-next/route.ts": queueSessionCallNextRoute,
   "public/queue/[code]/route.ts": publicQueueCodeRoute,
@@ -344,7 +347,7 @@ const ROLE_ACTORS: Record<"ADMIN" | "RECEPTION" | "DOCTOR", AuthenticatedUser> =
   },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (74 HTTP handlers × Unauth / 3 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (75 HTTP handlers × Unauth / 3 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -371,7 +374,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (74 HTTP handlers × 
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(74);
+    expect(matrixPairs).toHaveLength(75);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",
