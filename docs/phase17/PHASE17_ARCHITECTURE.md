@@ -1,7 +1,7 @@
 # HIMSS 2.0 — Phase 17 Architecture Specification (`PHASE17_ARCHITECTURE.md`)
 
 **Branch:** `feat/himss-2-clinical-foundation` (branched off immutable `v0.1.0-rc.1` / `06c03ca`)  
-**Status:** `LOCKED DESIGN — READY FOR IMPLEMENTATION ON ISOLATED himss2-dev DB`  
+**Status:** `STEP 2 MULTI-TENANT RLS FOUNDATION VERIFIED ON himss2-dev — READY FOR STEP 3 REVIEW`  
 **Deployment Target:** Cloud SaaS first (Vercel + Neon PostgreSQL 18), separate `himss2-dev` database branch — **zero real patient PHI permitted** until legal, security, and clinical sign-offs complete.
 
 ---
@@ -73,10 +73,16 @@ model FacilityMembership {
 ### Tenant Columns & Composite Uniqueness Migration
 - Every tenant-owned table (`Doctor`, `Patient`, `PatientAllergy`, `PatientVital`, `Appointment`, `Consultation`, `ConsultationAmendment`, `PrescriptionItem`, `Ward`, `Bed`, `Admission`, `Bill`, `BillItem`, `Payment`, `Discharge`, `AuditLog`, `AuditExport`) carries NOT NULL `organizationId` and `facilityId` columns plus composite indexes leading with `(organizationId, facilityId, ...)`.
 - Global uniqueness moves to tenant scope:
+  - `Doctor.userId`: `@@unique([facilityId, userId])` (`User.doctorProfiles Doctor[]` so one doctor can hold profiles across multiple facilities)
   - `Patient.uhid`: `@@unique([organizationId, uhid])`
   - `Bill.billNumber`: `@@unique([facilityId, billNumber])`
   - `Ward.name`: `@@unique([facilityId, name])`
-- Backfill strategy for v0.1 synthetic data: deterministic default tenant (`org_default`, `fac_default`, `dep_general`) seeded atomically during migration before setting `NOT NULL`.
+  - Long composite index on `Patient` explicitly mapped to `Patient_org_fac_canon_name_phone_idx` (36 chars) to avoid PostgreSQL's 63-byte `NAMEDATALEN - 1` identifier truncation.
+- Backfill strategy for v0.1 synthetic data: deterministic default tenant (`org_default`, `fac_default`, `dep_general`) seeded atomically during migration before setting `NOT NULL` (strictly **no implicit DB `DEFAULT`** retained on tenant columns post-backfill, and **no runtime fallback** inside `requireTenantContext`).
+- **Known deferred hardening / honest boundaries:**
+  - **Neon `neondb_owner` holds `rolbypassrls = true`** (empirically verified on `himss2-dev`). Even with `ENABLE` + `FORCE ROW LEVEL SECURITY`, owner connections natively bypass RLS. Runtime connections **must** authenticate exclusively as `hims_app` (`rolbypassrls = false`), audit export scripts as `hims_audit_reader` (`rolbypassrls = false`), and adversarial RLS suites must execute under those restricted roles.
+  - Per-year sequences (`uhid_<year>_seq`, `bill_<year>_seq`) and `AuditLog.seq` / `AuditChainState` remain globally monotonic across tenants; per-tenant opaque numbering (to hide cross-tenant aggregate volume) is deferred to a future hardening step.
+  - Cross-tenant FK integrity on domain tables currently relies on service-layer RLS-scoped validation inside `withTenantTransaction` (PostgreSQL FK checks execute as table owner bypassing RLS); composite `(organizationId, facilityId, <fk>)` FKs are a documented future defense-in-depth upgrade.
 
 ### Fail-Closed RLS Policy Pattern (PgBouncer Transaction-Pool Safe)
 Neon's `-pooler` runs PgBouncer in **transaction mode**. Session-level `SET` would leak tenant context across pooled connections. Therefore:
@@ -102,10 +108,15 @@ Neon's `-pooler` runs PgBouncer in **transaction mode**. Session-level `SET` wou
      );
    ```
    If either GUC is missing or empty, `NULLIF('', '')` yields `NULL` and **zero rows are readable or writable** (fail-closed).
-4. **Pre-authentication login lookup (zero blanket `USING (true)` policy):**
-   `POST /api/auth/login` invokes a narrow `SECURITY DEFINER` function `lookup_user_for_login(p_email text)` returning only auth verification columns (`id`, `name`, `email`, `passwordHash`, `active`, `sessionVersion`) plus active `FacilityMembership` rows. `LoginAttempt` remains intentionally global (keyed by IP + email).
-5. **Audit chain compatibility:**
-   `AuditChainState` remains inaccessible (`0` grants) to `hims_app`; `trg_audit_log_seal_chain` (`SECURITY DEFINER`) continues sealing a global linear hash chain while RLS ensures `hims_app` reads/inserts only rows belonging to the active `(organizationId, facilityId)`.
+4. **Pre-authentication login lookup, session verification, anonymous audit & user onboarding (zero blanket `USING (true)` policies):**
+   Four narrow `SECURITY DEFINER` RPCs (`search_path = public, pg_temp`, `EXECUTE` granted strictly to `hims_app`, revoked from `PUBLIC` and `hims_audit_reader`):
+   - `lookup_user_for_login(p_email text)`
+   - `load_session_user_context(p_user_id text, p_org_id text, p_facility_id text)`
+   - `record_anonymous_login_failure(...)` (allows `LOGIN_FAILED` / `LOGIN_FAILED_DISABLED` with `NULL` tenant IDs under `AuditLog_tenant_or_anon_login` `CHECK`, invisible to tenant sessions)
+   - `create_user_with_membership(...)` (solves `User` `INSERT ... RETURNING` RLS chicken-and-egg atomically and verifies active `Department` belongs to `(v_org_id, v_fac_id)`)
+   `LoginAttempt` remains intentionally global (keyed by IP + email).
+5. **Audit chain & row-count isolation:**
+   `AuditChainState` remains inaccessible (`0` grants) to `hims_app`; `trg_audit_log_seal_chain` (`SECURITY DEFINER`, owned by `neondb_owner` with `BYPASSRLS`) seals a global linear v1 hash chain (preserving all historical v0.1 SHA-256 hashes unchanged since v1 preimage omits tenant columns), while RLS ensures `hims_app` and `hims_audit_reader` read only rows belonging to the active `(organizationId, facilityId)`. The earlier cross-tenant `pg_class.reltuples` estimate helper in `dashboard-service.ts` has been removed in favor of RLS-scoped `tx.auditLog.count()`.
 
 ---
 
@@ -138,8 +149,8 @@ During `saveConsultation` / prescription entry:
 ---
 
 ## 5. Rollout Sequence
-1. **Step 1 (Current):** Lock spec (`PHASE17_ARCHITECTURE.md`, `ADR-029`), publish 3 executable governance docs, provision isolated Neon branch `himss2-dev`.
-2. **Step 2:** Additive tenant schema + RLS migration (`20261220000000_multi_tenant_rls_foundation`) + `withTenantTransaction` + `lookup_user_for_login` + `tenant-rls.pg.test.ts` (green on `himss2-dev` before any clinical feature code).
-3. **Step 3:** Auth/session facility scoping + `DashboardAuthProvider` active-facility badge + full regression of existing `36` test suites.
+1. **Step 1 (Complete — `a69489d`):** Lock spec (`PHASE17_ARCHITECTURE.md`, `ADR-029`), publish 3 executable governance docs, provision isolated Neon branch `himss2-dev`.
+2. **Step 2 (Complete & Verified on `himss2-dev`):** Additive tenant schema + RLS migration (`20261220000000_multi_tenant_rls_foundation`), rollback drill (`prisma/sql/rollback-multi-tenant-rls.sql`), `withTenantTransaction` / `withTenantRead`, 4 `SECURITY DEFINER` tenant helpers, `tests/unit/tenant.test.ts`, `tests/pg/tenant-rls.pg.test.ts` (`8/8` under `hims_app` / `hims_audit_reader`), full `9/9` PG suites (`59/59`), `29/29` Vitest (`149/149`), and Playwright Chromium E2E under `hims_app` (`-pooler`).
+3. **Step 3 (Next):** Auth/session facility switcher UX (for dual-facility doctors/admins) + `DashboardAuthProvider` active-facility badge.
 4. **Step 4:** OPD clinical safety schema (`PatientAllergy`, `PatientVital`, `ConsultationAmendment`, `Patient` merge) + services + UI identity banner & allergy warning + automated safety tests.
 5. **Step 5:** Practicing clinician review & sign-off pass against synthetic records before updating any hazard status from `UNVALIDATED` -> `VALIDATED`.

@@ -12,6 +12,8 @@ const SAFE_PG_TEST_HOSTS = new Set([
   "postgres",
   "ep-curly-heart-avdlu9j0-pooler.c-11.us-east-1.aws.neon.tech",
   "ep-curly-heart-avdlu9j0.c-11.us-east-1.aws.neon.tech",
+  "ep-aged-grass-aveynaz0-pooler.c-11.us-east-1.aws.neon.tech",
+  "ep-aged-grass-aveynaz0.c-11.us-east-1.aws.neon.tech",
 ]);
 
 export function assertSafePgTestDatabaseUrl(): string {

@@ -11,6 +11,8 @@ const { mockState, txMock, prismaMock } = vi.hoisted(() => {
       role: "ADMIN" | "RECEPTION" | "DOCTOR";
       active: boolean;
       doctorId?: string | null;
+      organizationId?: string;
+      facilityId?: string;
     },
   };
 
@@ -37,6 +39,9 @@ const { mockState, txMock, prismaMock } = vi.hoisted(() => {
     },
     appointment: {
       findUnique: vi.fn(),
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
       update: vi.fn(),
       updateMany: vi.fn(),
     },
@@ -109,6 +114,13 @@ vi.mock("@/lib/auth", async (importOriginal) => {
 vi.mock("@/lib/prisma", () => ({
   prisma: prismaMock,
   withTransaction: prismaMock.$transaction,
+  withTenantRead: vi.fn(async (_tenant: unknown, cb: (tx: typeof txMock) => Promise<unknown>) =>
+    cb(txMock)
+  ),
+  withTenantTransaction: vi.fn(
+    async (_tenant: unknown, cb: (tx: typeof txMock) => Promise<unknown>) =>
+      prismaMock.$transaction(cb)
+  ),
 }));
 
 import { GET as getUsers, POST as createUser } from "@/app/api/users/route";
@@ -154,6 +166,8 @@ describe("API RBAC and business rule enforcement", () => {
       email: "reception@hims.demo",
       role: "RECEPTION",
       active: true,
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
 
     const userRes = await createUser(
@@ -190,6 +204,8 @@ describe("API RBAC and business rule enforcement", () => {
       role: "DOCTOR",
       active: true,
       doctorId: "doc_1",
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
 
     const patRes = await createPatient(
@@ -229,6 +245,8 @@ describe("API RBAC and business rule enforcement", () => {
       role: "DOCTOR",
       active: true,
       doctorId: "doc_1",
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
 
     txMock.appointment.findUnique.mockResolvedValueOnce({
@@ -259,15 +277,17 @@ describe("API RBAC and business rule enforcement", () => {
       email: "reception@hims.demo",
       role: "RECEPTION",
       active: true,
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
 
-    prismaMock.patient.findUnique.mockResolvedValueOnce({ id: "p1" });
-    prismaMock.doctor.findUnique.mockResolvedValueOnce({
+    txMock.patient.findUnique.mockResolvedValueOnce({ id: "p1" });
+    txMock.doctor.findUnique.mockResolvedValueOnce({
       id: "doc_1",
       active: true,
       department: "Cardiology",
     });
-    prismaMock.appointment.findFirst.mockResolvedValueOnce({ id: "existing_appt" });
+    txMock.appointment.findFirst.mockResolvedValueOnce({ id: "existing_appt" });
 
     const futureIso = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
     const res = await createAppointment(
@@ -307,6 +327,8 @@ describe("API RBAC and business rule enforcement", () => {
       email: "reception@hims.demo",
       role: "RECEPTION",
       active: true,
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
 
     prismaMock.patient.findUnique.mockResolvedValueOnce({ id: "p1" });
@@ -361,6 +383,8 @@ describe("API RBAC and business rule enforcement", () => {
       email: "reception@hims.demo",
       role: "RECEPTION",
       active: true,
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
 
     txMock.admission.findUnique.mockResolvedValue({
@@ -409,6 +433,8 @@ describe("API RBAC and business rule enforcement", () => {
       email: "admin@hims.demo",
       role: "ADMIN",
       active: true,
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
 
     txMock.admission.findUnique.mockResolvedValueOnce({
@@ -466,6 +492,8 @@ describe("API RBAC and business rule enforcement", () => {
       email: "reception@hims.demo",
       role: "RECEPTION",
       active: true,
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
 
     txMock.admission.findUnique.mockResolvedValueOnce({
@@ -567,6 +595,8 @@ describe("API RBAC and business rule enforcement", () => {
       email: "admin@hims.demo",
       role: "ADMIN",
       active: true,
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
     txMock.admission.findUnique.mockResolvedValueOnce({
       id: "adm_override_9",
@@ -646,6 +676,8 @@ describe("API RBAC and business rule enforcement", () => {
       email: "reception@hims.demo",
       role: "RECEPTION",
       active: true,
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
 
     prismaMock.patient.findUnique.mockResolvedValueOnce({ id: "p1" });
@@ -700,6 +732,8 @@ describe("API RBAC and business rule enforcement", () => {
       role: "DOCTOR",
       active: true,
       doctorId: "doc_1",
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
 
     txMock.appointment.findUnique.mockResolvedValueOnce({
@@ -728,6 +762,8 @@ describe("API RBAC and business rule enforcement", () => {
       email: "reception@hims.demo",
       role: "RECEPTION",
       active: true,
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
 
     prismaMock.patient.findUnique.mockResolvedValueOnce({
@@ -776,6 +812,8 @@ describe("API RBAC and business rule enforcement", () => {
       email: "reception@hims.demo",
       role: "RECEPTION",
       active: true,
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
 
     const bedRes = await patchBedStatus(

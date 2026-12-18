@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { Prisma, type AdmissionStatus, type BedStatus, type BedType, type WardType } from "@/generated/prisma/client";
-import { prisma, withTransaction } from "@/lib/prisma";
+import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { lockBedForUpdate, lockBedNowait } from "@/lib/db-locks";
 import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
 import { getDefaultTaxRateBps } from "@/lib/rates";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { requireTenantContext } from "@/lib/tenant";
 import { normalizePagination } from "@/validators/common";
 import { createBillInTx } from "./billing-service";
 
@@ -13,11 +14,13 @@ export async function listWardsWithBeds(
   params?: { page?: number; limit?: number }
 ) {
   const verifiedActor = assertPermission(actor, "wards:read");
+  const tenant = requireTenantContext(verifiedActor);
   const { limit, skip } = normalizePagination(params, 100);
   const isDoctor = verifiedActor.role === "DOCTOR";
   const doctorId = verifiedActor.doctorId ?? "__unlinked_doctor__";
 
-  return prisma.ward.findMany({
+  return withTenantRead(tenant, (tx) =>
+    tx.ward.findMany({
     include: {
       beds: {
         orderBy: { bedNumber: "asc" },
@@ -38,7 +41,8 @@ export async function listWardsWithBeds(
     take: limit,
     skip,
     orderBy: { name: "asc" },
-  });
+  })
+  );
 }
 
 export async function createWard(
@@ -50,15 +54,20 @@ export async function createWard(
   },
   actor: AuthenticatedUser
 ) {
-  assertPermission(actor, "wards:manage");
-  return prisma.ward.create({
-    data: {
-      name: input.name,
-      type: input.type,
-      description: input.description ?? null,
-      dailyRatePaise: input.dailyRatePaise,
-    },
-  });
+  const verifiedActor = assertPermission(actor, "wards:manage");
+  const tenant = requireTenantContext(verifiedActor);
+  return withTenantTransaction(tenant, (tx) =>
+    tx.ward.create({
+      data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        name: input.name,
+        type: input.type,
+        description: input.description ?? null,
+        dailyRatePaise: input.dailyRatePaise,
+      },
+    })
+  );
 }
 
 export async function createBed(
@@ -71,24 +80,29 @@ export async function createBed(
   },
   actor: AuthenticatedUser
 ) {
-  assertPermission(actor, "wards:manage");
-  const ward = await prisma.ward.findUnique({
-    where: { id: input.wardId },
-    select: { id: true },
-  });
-  if (!ward) {
-    throw notFound("Selected ward not found");
-  }
+  const verifiedActor = assertPermission(actor, "wards:manage");
+  const tenant = requireTenantContext(verifiedActor);
+  return withTenantTransaction(tenant, async (tx) => {
+    const ward = await tx.ward.findUnique({
+      where: { id: input.wardId },
+      select: { id: true },
+    });
+    if (!ward) {
+      throw notFound("Selected ward not found");
+    }
 
-  return prisma.bed.create({
-    data: {
-      wardId: input.wardId,
-      roomNumber: input.roomNumber,
-      bedNumber: input.bedNumber,
-      type: input.type,
-      status: "AVAILABLE",
-      dailyRatePaise: input.dailyRatePaise,
-    },
+    return tx.bed.create({
+      data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        wardId: input.wardId,
+        roomNumber: input.roomNumber,
+        bedNumber: input.bedNumber,
+        type: input.type,
+        status: "AVAILABLE",
+        dailyRatePaise: input.dailyRatePaise,
+      },
+    });
   });
 }
 
@@ -98,8 +112,9 @@ export async function updateBedStatus(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "beds:status_manage");
+  const tenant = requireTenantContext(verifiedActor);
   const actorUserId = verifiedActor.id;
-  return withTransaction(async (tx) => {
+  return withTenantTransaction(tenant, async (tx) => {
     await lockBedForUpdate(tx, bedId);
 
     const bed = await tx.bed.findUnique({
@@ -131,6 +146,8 @@ export async function updateBedStatus(
     if (actorUserId && bed.status !== nextStatus) {
       await tx.auditLog.create({
         data: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
           actorUserId,
           action: "BED_STATUS_CHANGED",
           entityType: "Bed",
@@ -158,12 +175,14 @@ export async function listAdmissions(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "admissions:read");
+  const tenant = requireTenantContext(verifiedActor);
   const q = (params.q ?? "").trim();
   const isDoctor = verifiedActor.role === "DOCTOR";
   const doctorId = verifiedActor.doctorId ?? "__unlinked_doctor__";
   const { limit, skip } = normalizePagination(params, 100);
 
-  return prisma.admission.findMany({
+  return withTenantRead(tenant, (tx) =>
+    tx.admission.findMany({
     where: {
       ...(params.status ? { status: params.status } : {}),
       ...(isDoctor ? { attendingDoctorId: doctorId } : {}),
@@ -215,14 +234,17 @@ export async function listAdmissions(
     take: limit,
     skip,
     orderBy: { admissionAt: "desc" },
-  });
+  })
+  );
 }
 
 export async function getAdmissionById(id: string, actor: AuthenticatedUser) {
   const verifiedActor = assertPermission(actor, "admissions:read");
+  const tenant = requireTenantContext(verifiedActor);
   const isDoctor = verifiedActor.role === "DOCTOR";
 
-  const admission = await prisma.admission.findUnique({
+  const admission = await withTenantRead(tenant, (tx) =>
+    tx.admission.findUnique({
     where: { id },
     include: {
       patient: {
@@ -264,7 +286,8 @@ export async function getAdmissionById(id: string, actor: AuthenticatedUser) {
         },
       },
     },
-  });
+  })
+  );
 
   if (!admission) {
     throw notFound("Admission record not found");
@@ -289,6 +312,7 @@ export async function createAdmission(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "admissions:write");
+  const tenant = requireTenantContext(verifiedActor);
   const actorUserId = verifiedActor.id;
   const admissionAt = input.admissionAt ? new Date(input.admissionAt) : new Date();
   if (Number.isNaN(admissionAt.getTime())) {
@@ -301,39 +325,39 @@ export async function createAdmission(
     );
   }
 
-  const [patient, doctor, precheckBed] = await Promise.all([
-    prisma.patient.findUnique({ where: { id: input.patientId }, select: { id: true } }),
-    prisma.doctor.findUnique({
-      where: { id: input.attendingDoctorId },
-      select: { id: true, active: true },
-    }),
-    prisma.bed.findUnique({
-      where: { id: input.bedId },
-      select: { id: true, status: true, bedNumber: true },
-    }),
-  ]);
-
-  if (!patient) {
-    throw notFound("Selected patient not found");
-  }
-  if (!doctor) {
-    throw notFound("Selected attending doctor not found");
-  }
-  if (!doctor.active) {
-    throw unprocessable("Attending doctor profile is inactive");
-  }
-  if (!precheckBed) {
-    throw notFound("Selected bed not found");
-  }
-  if (precheckBed.status !== "AVAILABLE") {
-    throw conflict(
-      `Bed ${precheckBed.bedNumber} is currently ${precheckBed.status} and cannot be allocated`,
-      "BED_NOT_AVAILABLE"
-    );
-  }
-
+  let bedNumberForError = input.bedId;
   try {
-    return await withTransaction(async (tx) => {
+    return await withTenantTransaction(tenant, async (tx) => {
+      const patient = await tx.patient.findUnique({ where: { id: input.patientId }, select: { id: true } });
+      const doctor = await tx.doctor.findUnique({
+        where: { id: input.attendingDoctorId },
+        select: { id: true, active: true },
+      });
+      const precheckBed = await tx.bed.findUnique({
+        where: { id: input.bedId },
+        select: { id: true, status: true, bedNumber: true },
+      });
+
+      if (!patient) {
+        throw notFound("Selected patient not found");
+      }
+      if (!doctor) {
+        throw notFound("Selected attending doctor not found");
+      }
+      if (!doctor.active) {
+        throw unprocessable("Attending doctor profile is inactive");
+      }
+      if (!precheckBed) {
+        throw notFound("Selected bed not found");
+      }
+      bedNumberForError = precheckBed.bedNumber;
+      if (precheckBed.status !== "AVAILABLE") {
+        throw conflict(
+          `Bed ${precheckBed.bedNumber} is currently ${precheckBed.status} and cannot be allocated`,
+          "BED_NOT_AVAILABLE"
+        );
+      }
+
       const acquired = await lockBedNowait(tx, input.bedId);
       if (!acquired) {
         throw conflict(
@@ -367,97 +391,107 @@ export async function createAdmission(
         );
       }
 
-    const admissionId = `c${randomUUID().replace(/-/g, "").slice(0, 24)}`;
-    const insertedAdmissions = await tx.$queryRaw<Array<{ id: string }>>`
-      INSERT INTO "Admission" (
-        "id",
-        "patientId",
-        "attendingDoctorId",
-        "bedId",
-        "department",
-        "admissionAt",
-        "reason",
-        "status",
-        "createdById",
-        "createdAt",
-        "updatedAt"
-      )
-      VALUES (
-        ${admissionId},
-        ${input.patientId},
-        ${input.attendingDoctorId},
-        ${input.bedId},
-        ${input.department},
-        ${admissionAt}::timestamp(3),
-        ${input.reason},
-        'ADMITTED'::"AdmissionStatus",
-        ${actorUserId},
-        NOW(),
-        NOW()
-      )
-      ON CONFLICT DO NOTHING
-      RETURNING "id"
-    `;
+      const admissionId = `c${randomUUID().replace(/-/g, "").slice(0, 24)}`;
+      const insertedAdmissions = await tx.$queryRaw<Array<{ id: string }>>`
+        INSERT INTO "Admission" (
+          "id",
+          "organizationId",
+          "facilityId",
+          "patientId",
+          "attendingDoctorId",
+          "bedId",
+          "department",
+          "admissionAt",
+          "reason",
+          "status",
+          "createdById",
+          "createdAt",
+          "updatedAt"
+        )
+        VALUES (
+          ${admissionId},
+          ${tenant.organizationId},
+          ${tenant.facilityId},
+          ${input.patientId},
+          ${input.attendingDoctorId},
+          ${input.bedId},
+          ${input.department},
+          ${admissionAt}::timestamp(3),
+          ${input.reason},
+          'ADMITTED'::"AdmissionStatus",
+          ${actorUserId},
+          NOW(),
+          NOW()
+        )
+        ON CONFLICT DO NOTHING
+        RETURNING "id"
+      `;
 
-    if (insertedAdmissions.length === 0) {
-      const existingPatientAdm = await tx.admission.findFirst({
-        where: { patientId: input.patientId, status: "ADMITTED" },
-        select: { id: true },
-      });
-      if (existingPatientAdm) {
+      if (insertedAdmissions.length === 0) {
+        const existingPatientAdm = await tx.admission.findFirst({
+          where: { patientId: input.patientId, status: "ADMITTED" },
+          select: { id: true },
+        });
+        if (existingPatientAdm) {
+          throw conflict(
+            "This patient already has an active IPD admission",
+            "PATIENT_ALREADY_ADMITTED"
+          );
+        }
         throw conflict(
-          "This patient already has an active IPD admission",
-          "PATIENT_ALREADY_ADMITTED"
+          `Bed ${precheckBed.bedNumber} is currently allocated and cannot be assigned`,
+          "BED_NOT_AVAILABLE"
         );
       }
-      throw conflict(
-        `Bed ${precheckBed.bedNumber} is currently allocated and cannot be assigned`,
-        "BED_NOT_AVAILABLE"
-      );
-    }
 
-    const admission = await tx.admission.findUniqueOrThrow({
-      where: { id: insertedAdmissions[0].id },
-      include: {
-        patient: { select: { id: true, uhid: true, fullName: true } },
-        attendingDoctor: { select: { id: true, name: true, department: true } },
-        bed: { include: { ward: true } },
-      },
-    });
-
-    const bill = await createBillInTx(tx, {
-      patientId: input.patientId,
-      admissionId: admission.id,
-      taxRateBps: getDefaultTaxRateBps(),
-      items: [],
-    });
-
-    await tx.auditLog.create({
-      data: {
-        actorUserId,
-        action: "ADMISSION_CREATED",
-        entityType: "Admission",
-        entityId: admission.id,
-        details: {
-          patientId: input.patientId,
-          bedId: input.bedId,
-          attendingDoctorId: input.attendingDoctorId,
+      const admission = await tx.admission.findUniqueOrThrow({
+        where: { id: insertedAdmissions[0].id },
+        include: {
+          patient: { select: { id: true, uhid: true, fullName: true } },
+          attendingDoctor: { select: { id: true, name: true, department: true } },
+          bed: { include: { ward: true } },
         },
-      },
-    });
+      });
 
-    return {
-      ...admission,
-      bill: {
-        id: bill.id,
-        billNumber: bill.billNumber,
-        taxRateBps: bill.taxRateBps,
-        grandTotalPaise: bill.grandTotalPaise,
-        amountPaidPaise: bill.amountPaidPaise,
-        balancePaise: bill.balancePaise,
-        paymentStatus: bill.paymentStatus,
-      },
-    };
+      const bill = await createBillInTx(
+        tx,
+        {
+          patientId: input.patientId,
+          admissionId: admission.id,
+          taxRateBps: getDefaultTaxRateBps(),
+          items: [],
+        },
+        tenant
+      );
+
+      await tx.auditLog.create({
+        data: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+          actorUserId,
+          action: "ADMISSION_CREATED",
+          entityType: "Admission",
+          entityId: admission.id,
+          details: {
+            patientId: input.patientId,
+            bedId: input.bedId,
+            attendingDoctorId: input.attendingDoctorId,
+          },
+        },
+      });
+
+      return {
+        ...admission,
+        bill: {
+          id: bill.id,
+          billNumber: bill.billNumber,
+          taxRateBps: bill.taxRateBps,
+          grandTotalPaise: bill.grandTotalPaise,
+          amountPaidPaise: bill.amountPaidPaise,
+          balancePaise: bill.balancePaise,
+          paymentStatus: bill.paymentStatus,
+        },
+      };
     });
   } catch (error) {
     if (
@@ -465,7 +499,7 @@ export async function createAdmission(
       error.code === "P2028"
     ) {
       throw conflict(
-        `Bed ${precheckBed.bedNumber} is experiencing concurrent allocation contention; please retry`,
+        `Bed ${bedNumberForError} is experiencing concurrent allocation contention; please retry`,
         "BED_NOT_AVAILABLE"
       );
     }

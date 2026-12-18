@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AuthenticatedUser } from "@/lib/rbac";
+import { DEFAULT_FACILITY_ID, DEFAULT_ORG_ID } from "@/lib/tenant";
 import { MAX_BOOKING_HORIZON_DAYS } from "@/validators/appointment";
 import { listDoctors } from "@/services/doctor-service";
 import { addBillItem, getBillById, listBills, recordPayment } from "@/services/billing-service";
@@ -36,13 +37,16 @@ describe("Gate 3 — Real PostgreSQL DTO Projection & Bounded Pagination", () =>
       prisma.user.findUniqueOrThrow({ where: { email: "reception@hims.demo" } }),
       prisma.user.findUniqueOrThrow({
         where: { email: "dr.sharma@hims.demo" },
-        include: { doctorProfile: true },
+        include: { doctorProfiles: { where: { facilityId: DEFAULT_FACILITY_ID } } },
       }),
       prisma.user.findUniqueOrThrow({
         where: { email: "dr.iyer@hims.demo" },
-        include: { doctorProfile: true },
+        include: { doctorProfiles: { where: { facilityId: DEFAULT_FACILITY_ID } } },
       }),
     ]);
+
+    const sharmaProfile = docSharma.doctorProfiles[0]!;
+    const iyerProfile = docIyer.doctorProfiles[0]!;
 
     adminActor = {
       id: adm.id,
@@ -50,6 +54,8 @@ describe("Gate 3 — Real PostgreSQL DTO Projection & Bounded Pagination", () =>
       email: adm.email,
       role: "ADMIN",
       active: true,
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
     };
     receptionActor = {
       id: rec.id,
@@ -57,6 +63,8 @@ describe("Gate 3 — Real PostgreSQL DTO Projection & Bounded Pagination", () =>
       email: rec.email,
       role: "RECEPTION",
       active: true,
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
     };
     doctorSharmaActor = {
       id: docSharma.id,
@@ -64,7 +72,9 @@ describe("Gate 3 — Real PostgreSQL DTO Projection & Bounded Pagination", () =>
       email: docSharma.email,
       role: "DOCTOR",
       active: true,
-      doctorId: docSharma.doctorProfile!.id,
+      doctorId: sharmaProfile.id,
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
     };
     doctorIyerActor = {
       id: docIyer.id,
@@ -72,7 +82,9 @@ describe("Gate 3 — Real PostgreSQL DTO Projection & Bounded Pagination", () =>
       email: docIyer.email,
       role: "DOCTOR",
       active: true,
-      doctorId: docIyer.doctorProfile!.id,
+      doctorId: iyerProfile.id,
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
     };
 
     const ts = Date.now();
@@ -144,7 +156,7 @@ describe("Gate 3 — Real PostgreSQL DTO Projection & Bounded Pagination", () =>
       {
         patientId: sharedPatientId,
         doctorId: doctorSharmaActor.doctorId!,
-        department: docSharma.doctorProfile!.department,
+        department: docSharma.doctorProfiles[0]!.department,
         scheduledAt: new Date(slotBase).toISOString(),
         reason: "Gate3 Sharma consultation",
       },
@@ -154,7 +166,7 @@ describe("Gate 3 — Real PostgreSQL DTO Projection & Bounded Pagination", () =>
       {
         patientId: sharedPatientId,
         doctorId: doctorIyerActor.doctorId!,
-        department: docIyer.doctorProfile!.department,
+        department: docIyer.doctorProfiles[0]!.department,
         scheduledAt: new Date(slotBase + 15 * 60 * 1000).toISOString(),
         reason: "Gate3 Iyer private consultation",
       },
@@ -164,7 +176,7 @@ describe("Gate 3 — Real PostgreSQL DTO Projection & Bounded Pagination", () =>
       {
         patientId: iyerOnlyPatientId,
         doctorId: doctorIyerActor.doctorId!,
-        department: docIyer.doctorProfile!.department,
+        department: docIyer.doctorProfiles[0]!.department,
         scheduledAt: new Date(slotBase + 30 * 60 * 1000).toISOString(),
         reason: "Gate3 Iyer exclusive patient",
       },
@@ -205,6 +217,8 @@ describe("Gate 3 — Real PostgreSQL DTO Projection & Bounded Pagination", () =>
 
     const ward = await prisma.ward.create({
       data: {
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
         name: `Gate3 Test Ward ${ts}-${uniq}`,
         type: "GENERAL",
         dailyRatePaise: 100000,
@@ -212,6 +226,8 @@ describe("Gate 3 — Real PostgreSQL DTO Projection & Bounded Pagination", () =>
     });
     const bed = await prisma.bed.create({
       data: {
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
         wardId: ward.id,
         roomNumber: "G3-1",
         bedNumber: `G3-${uniq}`,
@@ -226,7 +242,7 @@ describe("Gate 3 — Real PostgreSQL DTO Projection & Bounded Pagination", () =>
         patientId: sharedPatientId,
         attendingDoctorId: doctorSharmaActor.doctorId!,
         bedId: bed.id,
-        department: docSharma.doctorProfile!.department,
+        department: docSharma.doctorProfiles[0]!.department,
         reason: "Gate3 discharge DTO check",
       },
       receptionActor

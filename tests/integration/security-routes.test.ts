@@ -13,11 +13,13 @@ const { mockState, prismaMock } = vi.hoisted(() => {
       role: "ADMIN" | "RECEPTION" | "DOCTOR";
       active: boolean;
       doctorId?: string | null;
+      organizationId?: string;
+      facilityId?: string;
     },
   };
 
   const prismaMock = {
-    $queryRaw: vi.fn(async (strings: TemplateStringsArray) => {
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...vals: unknown[]) => {
       const sql = Array.isArray(strings) ? strings.join("?") : String(strings);
       if (
         sql.includes("nextval") ||
@@ -25,6 +27,43 @@ const { mockState, prismaMock } = vi.hoisted(() => {
         sql.includes("next_bill_seq")
       ) {
         return [{ seq: 99 }];
+      }
+      if (sql.includes("lookup_user_for_login")) {
+        const u = await prismaMock.user.findUnique({ where: { email: String(vals[0] ?? "") } });
+        if (!u) return [];
+        return [
+          {
+            user_id: u.id,
+            name: u.name,
+            email: u.email,
+            password_hash: u.passwordHash,
+            role: u.role,
+            active: u.active,
+            session_version: u.sessionVersion ?? 1,
+            memberships: [
+              {
+                organizationId: "org_default",
+                facilityId: "fac_default",
+                departmentId: "dep_general",
+                role: u.role,
+                doctorId: null,
+              },
+            ],
+          },
+        ];
+      }
+      if (sql.includes("create_user_with_membership")) {
+        const created = await prismaMock.user.create({
+          data: {
+            id: vals[0],
+            name: vals[2],
+            email: vals[3],
+            passwordHash: vals[4],
+            role: vals[5],
+            active: vals[6],
+          },
+        });
+        return [created];
       }
       return [{ "?column?": 1 }];
     }),
@@ -97,6 +136,13 @@ vi.mock("@/lib/auth", async (importOriginal) => {
 vi.mock("@/lib/prisma", () => ({
   prisma: prismaMock,
   withTransaction: prismaMock.$transaction,
+  withTenantRead: vi.fn(async (_tenant: unknown, cb: (tx: typeof prismaMock) => Promise<unknown>) =>
+    cb(prismaMock)
+  ),
+  withTenantTransaction: vi.fn(
+    async (_tenant: unknown, cb: (tx: typeof prismaMock) => Promise<unknown>) =>
+      prismaMock.$transaction(cb)
+  ),
 }));
 
 import { hashPassword } from "@/lib/password";
@@ -272,6 +318,8 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
       role: "DOCTOR",
       active: true,
       doctorId: "doc_1",
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
 
     const docForbidden = await Promise.all([
@@ -302,6 +350,8 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
       email: "reception@hims.demo",
       role: "RECEPTION",
       active: true,
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
 
     const recForbidden = await Promise.all([
@@ -333,6 +383,8 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
       email: "admin@hims.demo",
       role: "ADMIN",
       active: true,
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
 
     const injectedResponses = await Promise.all([
@@ -497,6 +549,8 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
       email: "admin@hims.demo",
       role: "ADMIN",
       active: true,
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
 
     prismaMock.user.findUnique.mockResolvedValueOnce(null);
@@ -544,6 +598,8 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
       email: "admin@hims.demo",
       role: "ADMIN",
       active: true,
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
 
     const consultRes = await saveConsultation(
@@ -649,6 +705,8 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
       email: "admin@hims.demo",
       role: "ADMIN",
       active: true,
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
 
     const createdAt = new Date("2026-12-17T08:00:00.000Z");
@@ -740,6 +798,8 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
       email: "reception@hims.demo",
       role: "RECEPTION",
       active: true,
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
     const hugeBody = JSON.stringify({ fullName: "x".repeat(70_000) });
     const streamReq = new NextRequest("http://localhost:3000/api/patients", {
@@ -790,6 +850,8 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
       email: "admin.rl@hims.demo",
       role: "ADMIN",
       active: true,
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
     const buckets = new Map<
       string,

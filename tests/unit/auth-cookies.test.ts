@@ -31,6 +31,9 @@ vi.mock("next/headers", () => ({
 
 vi.mock("@/lib/prisma", () => ({
   prisma: prismaMock,
+  withTenantTransaction: vi.fn(
+    async (_tenant: unknown, cb: (tx: typeof prismaMock) => Promise<unknown>) => cb(prismaMock)
+  ),
 }));
 
 import {
@@ -120,6 +123,8 @@ describe("Traps 6 & 7 — Protocol-gated __Host- cookies, dual-name reads, condi
       role: "ADMIN",
       name: "Admin",
       ver: 1,
+      orgId: "org_default",
+      facId: "fac_default",
     });
 
     // 1. Proxy accepts legacy hims_session AND __Host-hims_session
@@ -161,12 +166,14 @@ describe("Traps 6 & 7 — Protocol-gated __Host- cookies, dual-name reads, condi
     expect(cookieSetCalls.map((c) => c.name)).toContain(SESSION_COOKIE_NAME);
   });
 
-  it("omits doctorProfile join for ADMIN/RECEPTION while including it strictly for DOCTOR and rejecting role drift", async () => {
+  it("omits doctorProfiles join for ADMIN/RECEPTION while including it strictly for DOCTOR and rejecting role drift", async () => {
     const adminToken = await signSessionToken({
       sub: "u_adm_1",
       role: "ADMIN",
       name: "System Admin",
       ver: 1,
+      orgId: "org_default",
+      facId: "fac_default",
     });
     cookieStore.set(HOST_SESSION_COOKIE_NAME, adminToken);
     prismaMock.user.findUnique.mockResolvedValueOnce({
@@ -186,16 +193,21 @@ describe("Traps 6 & 7 — Protocol-gated __Host- cookies, dual-name reads, condi
       role: "ADMIN",
       active: true,
       doctorId: null,
+      organizationId: "org_default",
+      facilityId: "fac_default",
+      departmentId: null,
     });
     const adminSelect = prismaMock.user.findUnique.mock.calls[0]?.[0]?.select;
-    expect(adminSelect).not.toHaveProperty("doctorProfile");
+    expect(adminSelect).not.toHaveProperty("doctorProfiles");
 
-    // DOCTOR includes doctorProfile relation
+    // DOCTOR includes facility-scoped doctorProfiles relation
     const docToken = await signSessionToken({
       sub: "u_doc_1",
       role: "DOCTOR",
       name: "Dr Sharma",
       ver: 1,
+      orgId: "org_default",
+      facId: "fac_default",
     });
     cookieStore.clear();
     cookieStore.set(SESSION_COOKIE_NAME, docToken);
@@ -206,13 +218,15 @@ describe("Traps 6 & 7 — Protocol-gated __Host- cookies, dual-name reads, condi
       role: "DOCTOR",
       active: true,
       sessionVersion: 1,
-      doctorProfile: { id: "doc_prof_1" },
+      doctorProfiles: [{ id: "doc_prof_1" }],
     });
 
     const docUser = await getCurrentUser();
     expect(docUser?.doctorId).toBe("doc_prof_1");
+    expect(docUser?.organizationId).toBe("org_default");
+    expect(docUser?.facilityId).toBe("fac_default");
     const docSelect = prismaMock.user.findUnique.mock.calls[1]?.[0]?.select;
-    expect(docSelect).toHaveProperty("doctorProfile");
+    expect(docSelect).toHaveProperty("doctorProfiles");
 
     // Role drift between JWT payload and DB row fails closed (returns null)
     prismaMock.user.findUnique.mockResolvedValueOnce({
@@ -222,7 +236,7 @@ describe("Traps 6 & 7 — Protocol-gated __Host- cookies, dual-name reads, condi
       role: "RECEPTION",
       active: true,
       sessionVersion: 1,
-      doctorProfile: null,
+      doctorProfiles: [],
     });
     await expect(getCurrentUser()).resolves.toBeNull();
   });

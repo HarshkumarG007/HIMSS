@@ -1,34 +1,41 @@
+import { randomUUID } from "node:crypto";
 import { Prisma, type UserRole } from "@/generated/prisma/client";
-import { prisma, withTransaction } from "@/lib/prisma";
+import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
 import { lockActiveAdminsForUpdate } from "@/lib/db-locks";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { requireTenantContext } from "@/lib/tenant";
 import { normalizePagination } from "@/validators/common";
 
 export async function listUsers(
   actor: AuthenticatedUser,
   params?: { page?: number; limit?: number }
 ) {
-  assertPermission(actor, "users:manage");
+  const verifiedActor = assertPermission(actor, "users:manage");
+  const tenant = requireTenantContext(verifiedActor);
   const { limit, skip } = normalizePagination(params, 100);
-  return prisma.user.findMany({
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      role: true,
-      active: true,
-      createdAt: true,
-      updatedAt: true,
-      doctorProfile: {
-        select: { id: true, department: true, speciality: true },
+  return withTenantRead(tenant, (tx) =>
+    tx.user.findMany({
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        active: true,
+        createdAt: true,
+        updatedAt: true,
+        doctorProfiles: {
+          where: { facilityId: tenant.facilityId },
+          select: { id: true, department: true, speciality: true },
+          take: 1,
+        },
       },
-    },
-    take: limit,
-    skip,
-    orderBy: { createdAt: "desc" },
-  });
+      take: limit,
+      skip,
+      orderBy: { createdAt: "desc" },
+    })
+  );
 }
 
 export async function createUser(
@@ -37,47 +44,88 @@ export async function createUser(
     email: string;
     password: string;
     role: UserRole;
+    departmentId?: string;
     active?: boolean;
   },
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "users:manage");
+  const tenant = requireTenantContext(verifiedActor);
   const actorUserId = verifiedActor.id;
-
-  const existing = await prisma.user.findUnique({
-    where: { email: input.email },
-    select: { id: true },
-  });
-  if (existing) {
-    throw conflict("A user with this email already exists", "EMAIL_EXISTS");
-  }
-
+  const active = input.active ?? true;
   const passwordHash = await hashPassword(input.password);
 
-  return withTransaction(async (tx) => {
-    let user;
+  return withTenantTransaction(tenant, async (tx) => {
+    const existing = await tx.user.findUnique({
+      where: { email: input.email },
+      select: { id: true },
+    });
+    if (existing) {
+      throw conflict("A user with this email already exists", "EMAIL_EXISTS");
+    }
+
+    let user: {
+      id: string;
+      name: string;
+      email: string;
+      role: UserRole;
+      active: boolean;
+      createdAt: Date;
+    };
+
     try {
-      user = await tx.user.create({
-        data: {
-          name: input.name,
-          email: input.email,
-          passwordHash,
-          role: input.role,
-          active: input.active ?? true,
-        },
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          role: true,
-          active: true,
-          createdAt: true,
-        },
-      });
+      if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
+        const userId = `c${randomUUID().replace(/-/g, "").slice(0, 24)}`;
+        const membershipId = `fm_${userId}`;
+        const rows = await tx.$queryRaw<
+          Array<{
+            id: string;
+            name: string;
+            email: string;
+            role: UserRole;
+            active: boolean;
+            createdAt: Date;
+          }>
+        >`
+          SELECT id, name, email, role, active, "createdAt"
+          FROM public.create_user_with_membership(
+            ${userId},
+            ${membershipId},
+            ${input.name},
+            ${input.email},
+            ${passwordHash},
+            ${input.role}::"UserRole",
+            ${active},
+            ${input.departmentId ?? null}
+          )
+        `;
+        user = rows[0];
+      } else {
+        user = await tx.user.create({
+          data: {
+            name: input.name,
+            email: input.email,
+            passwordHash,
+            role: input.role,
+            active,
+          },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            active: true,
+            createdAt: true,
+          },
+        });
+      }
     } catch (error) {
+      const msg = error instanceof Error ? error.message : "";
       if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
+        (error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === "P2002") ||
+        msg.includes("User_email_key") ||
+        msg.includes("duplicate key")
       ) {
         throw conflict("A user with this email already exists", "EMAIL_EXISTS");
       }
@@ -86,6 +134,8 @@ export async function createUser(
 
     await tx.auditLog.create({
       data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
         actorUserId,
         action: "USER_CREATED",
         entityType: "User",
@@ -109,6 +159,7 @@ export async function updateUser(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "users:manage");
+  const tenant = requireTenantContext(verifiedActor);
   const actorUserId = verifiedActor.id;
 
   if (id === actorUserId && input.active === false) {
@@ -122,7 +173,7 @@ export async function updateUser(
     ? await hashPassword(input.password)
     : undefined;
 
-  return withTransaction(async (tx) => {
+  return withTenantTransaction(tenant, async (tx) => {
     let existing = await tx.user.findUnique({
       where: { id },
       select: { id: true, role: true, active: true, email: true },
@@ -190,8 +241,27 @@ export async function updateUser(
       },
     });
 
+    if (
+      (input.role !== undefined || input.active !== undefined) &&
+      typeof (tx as { facilityMembership?: { updateMany?: unknown } }).facilityMembership?.updateMany === "function"
+    ) {
+      await tx.facilityMembership.updateMany({
+        where: {
+          userId: id,
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+        },
+        data: {
+          ...(input.role !== undefined ? { role: input.role } : {}),
+          ...(input.active !== undefined ? { active: input.active } : {}),
+        },
+      });
+    }
+
     await tx.auditLog.create({
       data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
         actorUserId,
         action:
           input.active !== undefined && input.active !== existing.active

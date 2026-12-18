@@ -1,6 +1,11 @@
 import type { Prisma, PrismaClient } from "../src/generated/prisma/client";
 import bcrypt from "bcryptjs";
 import { getIstDateKey, getIstYear, istDateTimeToIso } from "../src/lib/ist";
+import {
+  DEFAULT_DEPARTMENT_ID,
+  DEFAULT_FACILITY_ID,
+  DEFAULT_ORG_ID,
+} from "../src/lib/tenant";
 
 /**
  * Populates the database with an idempotent baseline of synthetic demo records.
@@ -10,6 +15,43 @@ export async function seedDemoDatabase(
   prisma: PrismaClient | Prisma.TransactionClient
 ): Promise<void> {
   console.log("Seeding HIMSS Portal synthetic demo data...");
+
+  await prisma.organization.upsert({
+    where: { id: DEFAULT_ORG_ID },
+    update: {},
+    create: {
+      id: DEFAULT_ORG_ID,
+      slug: "default-hospital",
+      name: "HIMSS Evaluation Hospital Network",
+      active: true,
+    },
+  });
+
+  await prisma.facility.upsert({
+    where: { id: DEFAULT_FACILITY_ID },
+    update: {},
+    create: {
+      id: DEFAULT_FACILITY_ID,
+      organizationId: DEFAULT_ORG_ID,
+      code: "MAIN",
+      name: "Main Evaluation Facility",
+      timezone: "Asia/Kolkata",
+      active: true,
+    },
+  });
+
+  await prisma.department.upsert({
+    where: { id: DEFAULT_DEPARTMENT_ID },
+    update: {},
+    create: {
+      id: DEFAULT_DEPARTMENT_ID,
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
+      code: "GENERAL",
+      name: "General Medicine",
+      active: true,
+    },
+  });
 
   const [adminPasswordHash, receptionPasswordHash, doctorPasswordHash] =
     await Promise.all([
@@ -66,10 +108,37 @@ export async function seedDemoDatabase(
     },
   });
 
+  for (const user of [adminUser, receptionUser, doctorUser, doctor2User]) {
+    await prisma.facilityMembership.upsert({
+      where: {
+        userId_facilityId: {
+          userId: user.id,
+          facilityId: DEFAULT_FACILITY_ID,
+        },
+      },
+      update: {},
+      create: {
+        userId: user.id,
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
+        departmentId: DEFAULT_DEPARTMENT_ID,
+        role: user.role,
+        active: user.active,
+      },
+    });
+  }
+
   const drSharma = await prisma.doctor.upsert({
-    where: { userId: doctorUser.id },
+    where: {
+      facilityId_userId: {
+        facilityId: DEFAULT_FACILITY_ID,
+        userId: doctorUser.id,
+      },
+    },
     update: {},
     create: {
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
       userId: doctorUser.id,
       name: "Dr. Aarav Sharma",
       department: "General Medicine",
@@ -82,7 +151,9 @@ export async function seedDemoDatabase(
     },
   });
 
-  const existingDoctors = await prisma.doctor.count();
+  const existingDoctors = await prisma.doctor.count({
+    where: { organizationId: DEFAULT_ORG_ID, facilityId: DEFAULT_FACILITY_ID },
+  });
   if (existingDoctors < 4) {
     const extraDoctors = [
       {
@@ -115,15 +186,32 @@ export async function seedDemoDatabase(
     ];
 
     for (const doc of extraDoctors) {
-      const found = await prisma.doctor.findFirst({ where: { email: doc.email } });
+      const found = await prisma.doctor.findFirst({
+        where: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
+          email: doc.email,
+        },
+      });
       if (!found) {
-        await prisma.doctor.create({ data: { ...doc, active: true } });
+        await prisma.doctor.create({
+          data: {
+            ...doc,
+            organizationId: DEFAULT_ORG_ID,
+            facilityId: DEFAULT_FACILITY_ID,
+            active: true,
+          },
+        });
       }
     }
   }
 
   const drIyer = await prisma.doctor.findFirst({
-    where: { email: "dr.iyer@hims.demo" },
+    where: {
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
+      email: "dr.iyer@hims.demo",
+    },
   });
   if (drIyer && !drIyer.userId) {
     await prisma.doctor.update({
@@ -133,9 +221,16 @@ export async function seedDemoDatabase(
   }
 
   const generalWard = await prisma.ward.upsert({
-    where: { name: "General Ward A" },
+    where: {
+      facilityId_name: {
+        facilityId: DEFAULT_FACILITY_ID,
+        name: "General Ward A",
+      },
+    },
     update: {},
     create: {
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
       name: "General Ward A",
       type: "GENERAL",
       description: "Multi-bed inpatient general care ward",
@@ -144,9 +239,16 @@ export async function seedDemoDatabase(
   });
 
   const semiPrivateWard = await prisma.ward.upsert({
-    where: { name: "Semi-Private Ward B" },
+    where: {
+      facilityId_name: {
+        facilityId: DEFAULT_FACILITY_ID,
+        name: "Semi-Private Ward B",
+      },
+    },
     update: {},
     create: {
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
       name: "Semi-Private Ward B",
       type: "SEMI_PRIVATE",
       description: "Twin-sharing inpatient rooms",
@@ -155,9 +257,16 @@ export async function seedDemoDatabase(
   });
 
   const icuWard = await prisma.ward.upsert({
-    where: { name: "Intensive Care Unit (ICU)" },
+    where: {
+      facilityId_name: {
+        facilityId: DEFAULT_FACILITY_ID,
+        name: "Intensive Care Unit (ICU)",
+      },
+    },
     update: {},
     create: {
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
       name: "Intensive Care Unit (ICU)",
       type: "ICU",
       description: "Critical care monitored beds",
@@ -252,12 +361,18 @@ export async function seedDemoDatabase(
     await prisma.bed.upsert({
       where: { wardId_bedNumber: { wardId: b.wardId, bedNumber: b.bedNumber } },
       update: {},
-      create: b,
+      create: {
+        ...b,
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
+      },
     });
   }
 
   const currentYear = getIstYear();
-  const existingPatients = await prisma.patient.count();
+  const existingPatients = await prisma.patient.count({
+    where: { organizationId: DEFAULT_ORG_ID, facilityId: DEFAULT_FACILITY_ID },
+  });
   if (existingPatients === 0) {
     await prisma.$executeRawUnsafe(
       `SELECT setval(format('public."uhid_%s_seq"', ${currentYear}), 4, true)`
@@ -268,6 +383,8 @@ export async function seedDemoDatabase(
 
     const p1 = await prisma.patient.create({
       data: {
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
         uhid: `HIMS-${currentYear}-00001`,
         fullName: "Vikramaditya Rao",
         ageYears: 45,
@@ -281,6 +398,8 @@ export async function seedDemoDatabase(
 
     const p2 = await prisma.patient.create({
       data: {
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
         uhid: `HIMS-${currentYear}-00002`,
         fullName: "Sneha Deshmukh",
         ageYears: 32,
@@ -294,6 +413,8 @@ export async function seedDemoDatabase(
 
     const p3 = await prisma.patient.create({
       data: {
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
         uhid: `HIMS-${currentYear}-00003`,
         fullName: "Arjun Malhotra",
         ageYears: 58,
@@ -307,6 +428,8 @@ export async function seedDemoDatabase(
 
     await prisma.patient.create({
       data: {
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
         uhid: `HIMS-${currentYear}-00004`,
         fullName: "Lakshmi Narayanan",
         ageYears: 27,
@@ -324,6 +447,8 @@ export async function seedDemoDatabase(
 
     await prisma.appointment.create({
       data: {
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
         patientId: p2.id,
         doctorId: drSharma.id,
         department: drSharma.department,
@@ -336,6 +461,8 @@ export async function seedDemoDatabase(
 
     await prisma.appointment.create({
       data: {
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
         patientId: p3.id,
         doctorId: drSharma.id,
         department: drSharma.department,
@@ -347,12 +474,18 @@ export async function seedDemoDatabase(
     });
 
     const occupiedBed = await prisma.bed.findFirst({
-      where: { bedNumber: "GW-103" },
+      where: {
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
+        bedNumber: "GW-103",
+      },
     });
 
     if (occupiedBed) {
       const admission = await prisma.admission.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           patientId: p1.id,
           attendingDoctorId: drSharma.id,
           bedId: occupiedBed.id,
@@ -366,6 +499,8 @@ export async function seedDemoDatabase(
 
       const bill = await prisma.bill.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           billNumber: `BILL-${currentYear}-00001`,
           patientId: p1.id,
           admissionId: admission.id,
@@ -380,6 +515,8 @@ export async function seedDemoDatabase(
           items: {
             create: [
               {
+                organizationId: DEFAULT_ORG_ID,
+                facilityId: DEFAULT_FACILITY_ID,
                 category: "ROOM_BED",
                 description: "General Ward A - GW-103 (1 day)",
                 quantity: 1,
@@ -387,6 +524,8 @@ export async function seedDemoDatabase(
                 totalPaise: 150000,
               },
               {
+                organizationId: DEFAULT_ORG_ID,
+                facilityId: DEFAULT_FACILITY_ID,
                 category: "CONSULTATION",
                 description: "Attending Physician Visit",
                 quantity: 1,
@@ -394,6 +533,8 @@ export async function seedDemoDatabase(
                 totalPaise: 50000,
               },
               {
+                organizationId: DEFAULT_ORG_ID,
+                facilityId: DEFAULT_FACILITY_ID,
                 category: "LABORATORY",
                 description: "CBC & Fever Panel (Synthetic Demo)",
                 quantity: 1,
@@ -407,6 +548,8 @@ export async function seedDemoDatabase(
 
       await prisma.payment.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           billId: bill.id,
           amountPaise: 100000,
           mode: "UPI",

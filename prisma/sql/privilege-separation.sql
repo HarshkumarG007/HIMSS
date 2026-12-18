@@ -54,8 +54,12 @@ BEGIN
   EXECUTE 'GRANT USAGE ON SCHEMA public TO "hims_app"';
   EXECUTE 'GRANT USAGE ON SCHEMA public TO "hims_audit_reader"';
 
-  -- 1) hims_app: Read + Insert + Update (NO DELETE, NO TRUNCATE) on operational/clinical tables
+  -- 1) hims_app: Read + Insert + Update (NO DELETE, NO TRUNCATE) on operational/clinical & tenant tables
   EXECUTE 'GRANT SELECT, INSERT, UPDATE ON
+    "Organization",
+    "Facility",
+    "Department",
+    "FacilityMembership",
     "User",
     "Patient",
     "Doctor",
@@ -125,6 +129,24 @@ BEGIN
   IF to_regprocedure('public.next_bill_seq(integer)') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.next_bill_seq(integer) FROM PUBLIC, "hims_audit_reader"';
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.next_bill_seq(integer) TO "hims_app"';
+  END IF;
+
+  -- Phase 17 Step 2: SECURITY DEFINER tenant-boundary auth & user-onboarding helpers (hims_app ONLY)
+  IF to_regprocedure('public.lookup_user_for_login(text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.lookup_user_for_login(text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.lookup_user_for_login(text) TO "hims_app"';
+  END IF;
+  IF to_regprocedure('public.load_session_user_context(text,text,text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.load_session_user_context(text,text,text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.load_session_user_context(text,text,text) TO "hims_app"';
+  END IF;
+  IF to_regprocedure('public.record_anonymous_login_failure(text,text,text,text,text,text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.record_anonymous_login_failure(text,text,text,text,text,text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.record_anonymous_login_failure(text,text,text,text,text,text) TO "hims_app"';
+  END IF;
+  IF to_regprocedure('public.create_user_with_membership(text,text,text,text,text,"UserRole",boolean,text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.create_user_with_membership(text,text,text,text,text,"UserRole",boolean,text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.create_user_with_membership(text,text,text,text,text,"UserRole",boolean,text) TO "hims_app"';
   END IF;
 
   -- 5) hims_audit_reader: Read-only SELECT strictly on AuditLog & AuditExport (0 PII/PHI/credential tables, 0 sequences, 0 mutations)

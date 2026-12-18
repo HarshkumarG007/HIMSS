@@ -104,7 +104,42 @@ This document records **exact executed commands, CI runs, database migration sta
 
 ---
 
-## 5. Open Deferred Items (Human / Non-Code Sign-Offs)
+## 5. Phase 17 Step 2 — Multi-Tenant RLS Foundation (`feat/himss-2-clinical-foundation` · `himss2-dev` ONLY)
+
+> **Isolation Note:** Zero changes were made to `main`, tag `v0.1.0-rc.1` (`06c03ca`), Vercel production, Neon `production` (`br-snowy-mountain-avv99u0g`), `audit-staging` (`br-wild-block-av7xfwnw`), or frozen backup `pre-increment2-20261219` (`br-nameless-term-avvzptk9`).
+
+### Schema, Migration & Rollback Drill (`br-lucky-queen-avvzdh6e`, PG 18)
+- **Migration:** `20261220000000_multi_tenant_rls_foundation` (`17` migrations total on `himss2-dev`): creates `Organization`, `Facility`, `Department`, `FacilityMembership`; deterministically backfills v0.1 synthetic data into `org_default` / `fac_default` / `dep_general` (removing implicit defaults before `NOT NULL`); replaces global uniques with tenant-scoped uniques (`Doctor[facilityId, userId]`, `Patient[organizationId, uhid]`, `Bill[facilityId, billNumber]`, `Ward[facilityId, name]`); enables `ENABLE` + `FORCE ROW LEVEL SECURITY` on all `19` tables; adds `AuditLog_tenant_or_anon_login` `CHECK`; provisions `4` narrow `SECURITY DEFINER` RPCs (`lookup_user_for_login`, `load_session_user_context`, `record_anonymous_login_failure`, `create_user_with_membership`) granted strictly to `hims_app`.
+- **Empirical Schema-Drift Fix:** First deploy caught PostgreSQL truncating the 66-character index name `Patient_organizationId_facilityId_canonicalName_canonicalPhone_idx` at 63 bytes (`NAMEDATALEN - 1`); shortened cleanly to `Patient_org_fac_canon_name_phone_idx` across `prisma/schema.prisma`, `migration.sql`, `rollback-multi-tenant-rls.sql`, and `verify-pg-objects.ts`.
+- **Rollback Drill (`prisma/sql/rollback-multi-tenant-rls.sql`):** Verified `ROLLBACK DRILL OK: {"tenantTablesLeft":0,"rlsTablesLeft":0,"patientTenantColsLeft":0,"canonIdxLeft":0,"restoredSingleTenantUniques":["Bill_billNumber_key","Doctor_userId_key","Patient_uhid_key","Ward_name_key"]}`, then cleanly re-deployed `20261220000000_multi_tenant_rls_foundation`.
+- **Post-Re-Deploy Catalog & Drift Verification:**
+  - `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code`: **`No difference detected.`**
+  - `npx tsx scripts/apply-privilege-separation.ts`: **`PRIVILEGES APPLIED`**.
+  - `npm run verify:pg-objects`: **`PG_OBJECTS OK`** (`3` partial unique, `4` security/identity, `7` Gate 3 perf, `11` tenant unique/composite indexes, **`19` `ENABLE+FORCE RLS` tables with policies**, `2` payment idempotency indexes, `20` CHECK constraints, `21` sequences through `2035`, `8` `SECURITY DEFINER` helpers).
+  - `npm run verify:privileges`: **`PRIVILEGES OK`** (`hims_app`: `20` operational/tenant tables, `6` append-only, `2` deletable, `21` USAGE-only sequences, `6` `SECURITY DEFINER` helpers, `0` `_prisma_migrations`; `hims_audit_reader`: `AuditLog` + `AuditExport` SELECT-only, `0` functions).
+
+### Automated Verification Matrix (`38` Suites / `208` Tests + Browser E2E)
+- **`npm run typecheck && npm run lint && npm run build:webpack`:** Exit `0` (`0` errors).
+- **`npx vitest run`:** **`29` files / `149` tests passed** (`2.04s`), incl. new `tests/unit/tenant.test.ts` (`4` tests).
+- **`tests/pg/tenant-rls.pg.test.ts` (real `hims_app` & `hims_audit_reader`):** **`8/8` passed** (`50.09s`) — unset GUC fail-closed (`0` rows / `42501`), invalid org ID deny, cross-tenant `SELECT` / `UPDATE` / `DELETE` deny, single-connection (`max: 1`) pool-reuse & rollback zero-leak, dual-facility doctor isolation + immediate `FacilityMembership` revocation, tenant-scoped `AuditLog`/`AuditExport`/`hims_audit_reader` + hidden anonymous `LOGIN_FAILED` + RPC insert, `create_user_with_membership` cross-tenant department rejection & duplicate-email isolation, and explicit owner `rolbypassrls = true` honesty check.
+- **Remaining `8` Real PostgreSQL Suites on `himss2-dev`:**
+  - First full `test:pg` run (`task-9449`): `54/59` passed (`privilege-separation` `6/6`, `audit-export` `1/1`, `gate3-dto-pagination` `3/3`, `tenant-rls` `8/8` green; `5` failures were test-only raw SQL inserts missing `NOT NULL` tenant columns, `1` inline actor missing tenant IDs, and `1` old index-name assertion).
+  - Re-run of the `5` updated suites (`task-9484`): **`41/41` passed** (`payment-idempotency` `8/8`, `batch1-correctness` `5/5`, `e1-remediation` `17/17`, `gate2-concurrency` `8/8`, `increment2` `3/3`).
+  - **Total verified PG matrix:** **`9/9` suites / `59/59` tests passed**.
+- **Playwright Chromium E2E (`verify_browser_e2e.py` under `hims_app` on Neon PgBouncer `-pooler`):**
+  - `PASS: Complete browser E2E, CSP nonce, AXTree, WCAG, responsive (375/768/1280), and Increment 2 refund flow succeeded (UHID=HIMS-2026-00121).`
+  - Post-run cleanup: `[cleanup-browser-e2e] Cleaned 1 synthetic [PW-E2E] patient flow(s): HIMS-2026-00121`.
+- **Post-E2E Consistency Checks on `himss2-dev` (`task-9499`):**
+  - `npm run verify:invariants`: **`INVARIANTS OK: 5 occupied bed(s) == 5 active admission(s); 17 bill(s) and 96 AuditLog trigger hash(es) verified cleanly.`**
+  - `npm run audit:verify:exports` (as `hims_audit_reader`, `EXPORT_ORG_ID=org_default`, `EXPORT_FACILITY_ID=fac_default`): **`AUDIT EXPORTS RECONCILED OK: verified 9 COMPLETE export checkpoint(s).`**
+
+### Honest Multi-Tenant Boundaries
+- **Neon Owner `BYPASSRLS`:** `neondb_owner` holds `rolbypassrls = true` on Neon PG 18; `FORCE ROW LEVEL SECURITY` confines `hims_app` and `hims_audit_reader` (`rolbypassrls = false`), NOT owner connections. Runtime must strictly connect as `hims_app`.
+- **Deferred Hardening:** Global per-year `uhid`/`bill` sequences and `AuditLog.seq` (cross-tenant count visibility), and composite `(organizationId, facilityId, <fk>)` foreign keys (currently enforced in-tx under RLS).
+
+---
+
+## 6. Open Deferred Items (Human / Non-Code Sign-Offs)
 - **Optional Voiceover Narration:** Silent captioned `1m54s` MP4 walkthrough is recorded in `docs/walkthrough/`; record personal voiceover/upload URL into `docs/submission.md` when ready.
 - **Dev-Only Transitive Advisory:** `effect <=3.22.0` (`GHSA-7589-6fvf-x4pw`) under `prisma -> @prisma/config` (allowlisted until `2027-03-31`; never bundled into runtime).
 - **Pre-Production Clinical/Compliance Sign-Off:** See [docs/compliance/ENTERPRISE_READINESS_CHECKLIST.md](compliance/ENTERPRISE_READINESS_CHECKLIST.md) (manual NVDA/VoiceOver/TalkBack review, external `180`-day CERT-In SIEM log archival, scheduled automated DR drills, private Vercel/Neon IAM review, and formal `DPDP Act 2023` governance).

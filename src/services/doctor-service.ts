@@ -1,6 +1,7 @@
-import { prisma } from "@/lib/prisma";
+import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { requireTenantContext } from "@/lib/tenant";
 import { normalizePagination } from "@/validators/common";
 
 export async function listDoctors(
@@ -13,6 +14,7 @@ export async function listDoctors(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "doctors:read");
+  const tenant = requireTenantContext(verifiedActor);
   const { limit, skip } = normalizePagination(params, 100);
   const where = {
     ...(params?.department
@@ -21,32 +23,34 @@ export async function listDoctors(
     ...(params?.active !== undefined ? { active: params.active } : {}),
   };
 
-  if (verifiedActor.role === "ADMIN") {
-    return prisma.doctor.findMany({
+  return withTenantRead(tenant, async (tx) => {
+    if (verifiedActor.role === "ADMIN") {
+      return tx.doctor.findMany({
+        where,
+        include: {
+          user: { select: { id: true, email: true, role: true, active: true } },
+        },
+        take: limit,
+        skip,
+        orderBy: [{ active: "desc" }, { name: "asc" }],
+      });
+    }
+
+    return tx.doctor.findMany({
       where,
-      include: {
-        user: { select: { id: true, email: true, role: true, active: true } },
+      select: {
+        id: true,
+        name: true,
+        department: true,
+        speciality: true,
+        availability: true,
+        consultationFeePaise: true,
+        active: true,
       },
       take: limit,
       skip,
       orderBy: [{ active: "desc" }, { name: "asc" }],
     });
-  }
-
-  return prisma.doctor.findMany({
-    where,
-    select: {
-      id: true,
-      name: true,
-      department: true,
-      speciality: true,
-      availability: true,
-      consultationFeePaise: true,
-      active: true,
-    },
-    take: limit,
-    skip,
-    orderBy: [{ active: "desc" }, { name: "asc" }],
   });
 }
 
@@ -64,35 +68,46 @@ export async function createDoctor(
   },
   actor: AuthenticatedUser
 ) {
-  assertPermission(actor, "doctors:manage");
-  if (input.userId) {
-    const user = await prisma.user.findUnique({
-      where: { id: input.userId },
-      include: { doctorProfile: { select: { id: true } } },
-    });
-    if (!user) {
-      throw notFound("Linked user account not found");
+  const verifiedActor = assertPermission(actor, "doctors:manage");
+  const tenant = requireTenantContext(verifiedActor);
+  return withTenantTransaction(tenant, async (tx) => {
+    if (input.userId) {
+      const user = await tx.user.findUnique({
+        where: { id: input.userId },
+        include: {
+          doctorProfiles: {
+            where: { facilityId: tenant.facilityId },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      });
+      if (!user) {
+        throw notFound("Linked user account not found");
+      }
+      if (user.role !== "DOCTOR") {
+        throw unprocessable("Linked user account must have the DOCTOR role");
+      }
+      if (user.doctorProfiles.length > 0) {
+        throw conflict("This user account is already linked to a doctor profile in this facility");
+      }
     }
-    if (user.role !== "DOCTOR") {
-      throw unprocessable("Linked user account must have the DOCTOR role");
-    }
-    if (user.doctorProfile) {
-      throw conflict("This user account is already linked to a doctor profile");
-    }
-  }
 
-  return prisma.doctor.create({
-    data: {
-      userId: input.userId || null,
-      name: input.name,
-      department: input.department,
-      speciality: input.speciality,
-      phone: input.phone,
-      email: input.email,
-      availability: input.availability,
-      consultationFeePaise: input.consultationFeePaise,
-      active: input.active ?? true,
-    },
+    return tx.doctor.create({
+      data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        userId: input.userId || null,
+        name: input.name,
+        department: input.department,
+        speciality: input.speciality,
+        phone: input.phone,
+        email: input.email,
+        availability: input.availability,
+        consultationFeePaise: input.consultationFeePaise,
+        active: input.active ?? true,
+      },
+    });
   });
 }
 
@@ -111,45 +126,55 @@ export async function updateDoctor(
   }>,
   actor: AuthenticatedUser
 ) {
-  assertPermission(actor, "doctors:manage");
-  const existing = await prisma.doctor.findUnique({
-    where: { id },
-    select: { id: true },
-  });
-  if (!existing) {
-    throw notFound("Doctor profile not found");
-  }
-
-  if (input.userId) {
-    const user = await prisma.user.findUnique({
-      where: { id: input.userId },
-      include: { doctorProfile: { select: { id: true } } },
+  const verifiedActor = assertPermission(actor, "doctors:manage");
+  const tenant = requireTenantContext(verifiedActor);
+  return withTenantTransaction(tenant, async (tx) => {
+    const existing = await tx.doctor.findUnique({
+      where: { id },
+      select: { id: true },
     });
-    if (!user) {
-      throw notFound("Linked user account not found");
+    if (!existing) {
+      throw notFound("Doctor profile not found");
     }
-    if (user.role !== "DOCTOR") {
-      throw unprocessable("Linked user account must have the DOCTOR role");
-    }
-    if (user.doctorProfile && user.doctorProfile.id !== id) {
-      throw conflict("This user account is already linked to another doctor");
-    }
-  }
 
-  return prisma.doctor.update({
-    where: { id },
-    data: {
-      ...(input.userId !== undefined ? { userId: input.userId || null } : {}),
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.department !== undefined ? { department: input.department } : {}),
-      ...(input.speciality !== undefined ? { speciality: input.speciality } : {}),
-      ...(input.phone !== undefined ? { phone: input.phone } : {}),
-      ...(input.email !== undefined ? { email: input.email } : {}),
-      ...(input.availability !== undefined ? { availability: input.availability } : {}),
-      ...(input.consultationFeePaise !== undefined
-        ? { consultationFeePaise: input.consultationFeePaise }
-        : {}),
-      ...(input.active !== undefined ? { active: input.active } : {}),
-    },
+    if (input.userId) {
+      const user = await tx.user.findUnique({
+        where: { id: input.userId },
+        include: {
+          doctorProfiles: {
+            where: { facilityId: tenant.facilityId },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      });
+      if (!user) {
+        throw notFound("Linked user account not found");
+      }
+      if (user.role !== "DOCTOR") {
+        throw unprocessable("Linked user account must have the DOCTOR role");
+      }
+      const linked = user.doctorProfiles[0];
+      if (linked && linked.id !== id) {
+        throw conflict("This user account is already linked to another doctor in this facility");
+      }
+    }
+
+    return tx.doctor.update({
+      where: { id },
+      data: {
+        ...(input.userId !== undefined ? { userId: input.userId || null } : {}),
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.department !== undefined ? { department: input.department } : {}),
+        ...(input.speciality !== undefined ? { speciality: input.speciality } : {}),
+        ...(input.phone !== undefined ? { phone: input.phone } : {}),
+        ...(input.email !== undefined ? { email: input.email } : {}),
+        ...(input.availability !== undefined ? { availability: input.availability } : {}),
+        ...(input.consultationFeePaise !== undefined
+          ? { consultationFeePaise: input.consultationFeePaise }
+          : {}),
+        ...(input.active !== undefined ? { active: input.active } : {}),
+      },
+    });
   });
 }

@@ -1,8 +1,9 @@
 import { Prisma } from "@/generated/prisma/client";
-import { prisma, withTransaction } from "@/lib/prisma";
+import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { conflict, forbidden, notFound } from "@/lib/errors";
 import { lockAppointmentForUpdate } from "@/lib/db-locks";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { requireTenantContext } from "@/lib/tenant";
 import { normalizePagination } from "@/validators/common";
 
 export async function listConsultations(
@@ -10,24 +11,27 @@ export async function listConsultations(
   params?: { page?: number; limit?: number }
 ) {
   const verifiedActor = assertPermission(actor, "consultations:read");
+  const tenant = requireTenantContext(verifiedActor);
   const { limit, skip } = normalizePagination(params, 100);
   const doctorScope =
     verifiedActor.role === "DOCTOR"
       ? { doctorId: verifiedActor.doctorId ?? "__unlinked_doctor__" }
       : {};
 
-  return prisma.consultation.findMany({
-    where: doctorScope,
-    include: {
-      patient: { select: { id: true, uhid: true, fullName: true, ageYears: true, gender: true } },
-      doctor: { select: { id: true, name: true, department: true } },
-      appointment: { select: { id: true, scheduledAt: true, status: true, reason: true } },
-      prescriptions: true,
-    },
-    take: limit,
-    skip,
-    orderBy: { createdAt: "desc" },
-  });
+  return withTenantRead(tenant, (tx) =>
+    tx.consultation.findMany({
+      where: doctorScope,
+      include: {
+        patient: { select: { id: true, uhid: true, fullName: true, ageYears: true, gender: true } },
+        doctor: { select: { id: true, name: true, department: true } },
+        appointment: { select: { id: true, scheduledAt: true, status: true, reason: true } },
+        prescriptions: true,
+      },
+      take: limit,
+      skip,
+      orderBy: { createdAt: "desc" },
+    })
+  );
 }
 
 export async function saveConsultation(
@@ -48,13 +52,14 @@ export async function saveConsultation(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "consultations:write");
+  const tenant = requireTenantContext(verifiedActor);
   if (verifiedActor.role !== "DOCTOR" || !verifiedActor.doctorId) {
     throw forbidden(
       "Only an authenticated doctor linked to the appointment may complete consultations"
     );
   }
 
-  return withTransaction(async (tx) => {
+  return withTenantTransaction(tenant, async (tx) => {
     await lockAppointmentForUpdate(tx, input.appointmentId);
 
     const appointment = await tx.appointment.findUnique({
@@ -100,16 +105,20 @@ export async function saveConsultation(
     try {
       consultation = await tx.consultation.create({
         data: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
           appointmentId: appointment.id,
           patientId: appointment.patientId,
           doctorId: appointment.doctorId,
-          authoredByUserId: actor.id,
+          authoredByUserId: verifiedActor.id,
           symptoms: input.symptoms,
           diagnosis: input.diagnosis,
           notes: input.notes,
           advice: input.advice,
           prescriptions: {
             create: input.prescriptions.map((p) => ({
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
               medicineName: p.medicineName,
               dosage: p.dosage,
               frequency: p.frequency,
@@ -135,7 +144,9 @@ export async function saveConsultation(
 
     await tx.auditLog.create({
       data: {
-        actorUserId: actor.id,
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        actorUserId: verifiedActor.id,
         action: "CONSULTATION_COMPLETED",
         entityType: "Consultation",
         entityId: consultation.id,
@@ -143,7 +154,7 @@ export async function saveConsultation(
           appointmentId: appointment.id,
           patientId: appointment.patientId,
           doctorId: appointment.doctorId,
-          authoredByUserId: actor.id,
+          authoredByUserId: verifiedActor.id,
         },
       },
     });

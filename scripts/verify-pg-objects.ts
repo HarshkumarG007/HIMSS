@@ -16,18 +16,54 @@ const REQUIRED_PARTIAL_INDEXES = [
 const REQUIRED_E1_INDEXES = [
   "LoginAttempt_lockedUntil_idx",
   "LoginAttempt_updatedAt_idx",
-  "Patient_canonicalName_canonicalPhone_idx",
+  "Patient_org_fac_canon_name_phone_idx",
   "Consultation_authoredByUserId_idx",
 ] as const;
 
 const REQUIRED_GATE3_INDEXES = [
-  "Patient_createdAt_idx",
-  "Appointment_scheduledAt_idx",
+  "Patient_organizationId_facilityId_createdAt_idx",
+  "Appointment_organizationId_facilityId_scheduledAt_idx",
   "Admission_attendingDoctorId_admissionAt_idx",
-  "Bill_createdAt_idx",
+  "Bill_organizationId_facilityId_createdAt_idx",
   "idx_bill_open_balance",
   "Discharge_dischargeAt_idx",
   "AuditLog_createdAt_idx",
+] as const;
+
+const REQUIRED_TENANT_INDEXES = [
+  "Organization_slug_key",
+  "Facility_organizationId_code_key",
+  "Department_facilityId_code_key",
+  "FacilityMembership_userId_facilityId_key",
+  "Doctor_facilityId_userId_key",
+  "Doctor_organizationId_facilityId_department_active_idx",
+  "Patient_organizationId_uhid_key",
+  "Ward_facilityId_name_key",
+  "Bill_facilityId_billNumber_key",
+  "AuditLog_organizationId_facilityId_createdAt_idx",
+  "AuditExport_organizationId_facilityId_createdAt_idx",
+] as const;
+
+const REQUIRED_RLS_TABLES = [
+  "Organization",
+  "Facility",
+  "Department",
+  "FacilityMembership",
+  "User",
+  "Doctor",
+  "Patient",
+  "Appointment",
+  "Consultation",
+  "PrescriptionItem",
+  "Ward",
+  "Bed",
+  "Admission",
+  "Bill",
+  "BillItem",
+  "Payment",
+  "Discharge",
+  "AuditLog",
+  "AuditExport",
 ] as const;
 
 const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [
@@ -62,6 +98,7 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "AuditChainState_hash_hex",
   "AuditLog_prev_hash_hex",
   "AuditLog_record_hash_hex",
+  "AuditLog_tenant_or_anon_login",
 ] as const;
 
 const REQUIRED_SEQUENCES = [
@@ -75,10 +112,14 @@ const REQUIRED_FUNCTIONS = [
   "next_bill_seq",
   "audit_log_seal_chain",
   "audit_log_purge_sync",
+  "lookup_user_for_login",
+  "load_session_user_context",
+  "record_anonymous_login_failure",
+  "create_user_with_membership",
 ] as const;
 
 async function main() {
-  const [indexes, checks, triggers, fks, triggerFns, seqHelpers, sequences] = await Promise.all([
+  const [indexes, checks, triggers, fks, triggerFns, seqHelpers, sequences, rlsTables, rlsPolicies] = await Promise.all([
     prisma.$queryRaw<Array<{ indexname: string }>>`
       SELECT "indexname"
       FROM pg_indexes
@@ -115,11 +156,32 @@ async function main() {
       FROM pg_proc p
       JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE n.nspname = 'public'
-        AND p.proname IN ('next_uhid_seq', 'next_bill_seq', 'audit_log_seal_chain', 'audit_log_purge_sync')
+        AND p.proname IN (
+          'next_uhid_seq',
+          'next_bill_seq',
+          'audit_log_seal_chain',
+          'audit_log_purge_sync',
+          'lookup_user_for_login',
+          'load_session_user_context',
+          'record_anonymous_login_failure',
+          'create_user_with_membership'
+        )
     `,
     prisma.$queryRaw<Array<{ sequencename: string }>>`
       SELECT sequencename::text AS sequencename
       FROM pg_sequences
+      WHERE schemaname = 'public'
+    `,
+    prisma.$queryRaw<Array<{ relname: string; relrowsecurity: boolean; relforcerowsecurity: boolean }>>`
+      SELECT c.relname::text AS relname, c.relrowsecurity, c.relforcerowsecurity
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public'
+        AND c.relkind = 'r'
+    `,
+    prisma.$queryRaw<Array<{ tablename: string; policyname: string }>>`
+      SELECT tablename::text AS tablename, policyname::text AS policyname
+      FROM pg_policies
       WHERE schemaname = 'public'
     `,
   ]);
@@ -161,9 +223,27 @@ async function main() {
     ...REQUIRED_GATE3_INDEXES,
     ...REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES,
     ...REQUIRED_BATCH1_INDEXES,
+    ...REQUIRED_TENANT_INDEXES,
   ]) {
     if (!indexSet.has(idx)) {
       throw new Error(`MISSING POSTGRES INDEX: ${idx}`);
+    }
+  }
+
+  const rlsTableMap = new Map(rlsTables.map((r) => [r.relname, r]));
+  const policiesByTable = new Map<string, number>();
+  for (const p of rlsPolicies) {
+    policiesByTable.set(p.tablename, (policiesByTable.get(p.tablename) ?? 0) + 1);
+  }
+  for (const tbl of REQUIRED_RLS_TABLES) {
+    const row = rlsTableMap.get(tbl);
+    if (!row || !row.relrowsecurity || !row.relforcerowsecurity) {
+      throw new Error(
+        `RLS VIOLATION on "${tbl}": relrowsecurity=${row?.relrowsecurity ?? "missing"}, relforcerowsecurity=${row?.relforcerowsecurity ?? "missing"}`
+      );
+    }
+    if ((policiesByTable.get(tbl) ?? 0) < 1) {
+      throw new Error(`RLS VIOLATION on "${tbl}": zero policies in pg_policies`);
     }
   }
 
@@ -235,7 +315,7 @@ async function main() {
   }
 
   console.log(
-    `PG_OBJECTS OK: ${REQUIRED_PARTIAL_INDEXES.length} partial unique indexes, ${REQUIRED_E1_INDEXES.length} security/identity indexes, ${REQUIRED_GATE3_INDEXES.length} Gate 3 performance indexes, ${REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES.length} payment idempotency unique index, ${REQUIRED_CHECK_CONSTRAINTS.length} CHECK constraints, ${REQUIRED_SEQUENCES.length} sequences (headroom through ${Math.min(maxUhidYear, maxBillYear)}), ${REQUIRED_FUNCTIONS.length} SECURITY DEFINER helpers, AuditLog immutability trigger, AuditExport append-only grant check, and nullable ON DELETE SET NULL FKs verified.`
+    `PG_OBJECTS OK: ${REQUIRED_PARTIAL_INDEXES.length} partial unique indexes, ${REQUIRED_E1_INDEXES.length} security/identity indexes, ${REQUIRED_GATE3_INDEXES.length} Gate 3 performance indexes, ${REQUIRED_TENANT_INDEXES.length} tenant unique/composite indexes, ${REQUIRED_RLS_TABLES.length} ENABLE+FORCE RLS tables with policies, ${REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES.length} payment idempotency indexes, ${REQUIRED_CHECK_CONSTRAINTS.length} CHECK constraints, ${REQUIRED_SEQUENCES.length} sequences (headroom through ${Math.min(maxUhidYear, maxBillYear)}), ${REQUIRED_FUNCTIONS.length} SECURITY DEFINER helpers, AuditLog immutability trigger, AuditExport append-only grant check, and nullable ON DELETE SET NULL FKs verified.`
   );
 }
 

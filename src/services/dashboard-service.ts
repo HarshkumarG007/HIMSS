@@ -1,9 +1,10 @@
 import { createPublicKey, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
+import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { badRequest } from "@/lib/errors";
 import { getIstDayRange } from "@/lib/ist";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { requireTenantContext } from "@/lib/tenant";
 import { normalizePagination } from "@/validators/common";
 import {
   AUDIT_GENESIS_PREV_HASH,
@@ -14,6 +15,7 @@ import type { AdmissionStatus, PaymentStatus } from "@/generated/prisma/client";
 
 export async function getDashboardSummary(actor: AuthenticatedUser) {
   const verifiedActor = assertPermission(actor, "dashboard:read");
+  const tenant = requireTenantContext(verifiedActor);
   const { gte: startOfDay, lte: endOfDay } = getIstDayRange();
   const isDoctor = verifiedActor.role === "DOCTOR";
   const doctorId = verifiedActor.doctorId ?? "__unlinked_doctor__";
@@ -38,30 +40,30 @@ export async function getDashboardSummary(actor: AuthenticatedUser) {
     pendingBillsAgg,
     recentAppointments,
     activeInpatients,
-  ] = await Promise.all([
-    prisma.patient.count({ where: doctorPatientScope }),
-    prisma.appointment.count({
+  ] = await withTenantRead(tenant, async (tx) => {
+    const tPatients = await tx.patient.count({ where: doctorPatientScope });
+    const tAppts = await tx.appointment.count({
       where: {
         ...doctorAppointmentScope,
         scheduledAt: { gte: startOfDay, lte: endOfDay },
         status: { not: "CANCELLED" },
       },
-    }),
-    prisma.bed.groupBy({
+    });
+    const bGroups = await tx.bed.groupBy({
       by: ["status"],
       _count: { _all: true },
-    }),
-    prisma.admission.count({
+    });
+    const actAdms = await tx.admission.count({
       where: { status: "ADMITTED", ...doctorAdmissionScope },
-    }),
-    isDoctor
-      ? Promise.resolve(null)
-      : prisma.bill.aggregate({
+    });
+    const pendAgg = isDoctor
+      ? null
+      : await tx.bill.aggregate({
           where: { balancePaise: { gt: 0 } },
           _sum: { balancePaise: true },
           _count: { _all: true },
-        }),
-    prisma.appointment.findMany({
+        });
+    const recAppts = await tx.appointment.findMany({
       where: doctorAppointmentScope,
       take: 6,
       orderBy: { scheduledAt: "desc" },
@@ -69,8 +71,8 @@ export async function getDashboardSummary(actor: AuthenticatedUser) {
         patient: { select: { id: true, uhid: true, fullName: true } },
         doctor: { select: { id: true, name: true, department: true } },
       },
-    }),
-    prisma.admission.findMany({
+    });
+    const actInp = await tx.admission.findMany({
       where: { status: "ADMITTED", ...doctorAdmissionScope },
       take: 6,
       orderBy: { admissionAt: "desc" },
@@ -91,8 +93,9 @@ export async function getDashboardSummary(actor: AuthenticatedUser) {
             }
           : {}),
       },
-    }),
-  ]);
+    });
+    return [tPatients, tAppts, bGroups, actAdms, pendAgg, recAppts, actInp] as const;
+  });
 
   const bedCounts = {
     AVAILABLE: 0,
@@ -136,11 +139,13 @@ export async function getOperationsReport(
   },
   actor: AuthenticatedUser
 ) {
-  assertPermission(actor, "reports:read");
+  const verifiedActor = assertPermission(actor, "reports:read");
+  const tenant = requireTenantContext(verifiedActor);
   const q = (params.q ?? "").trim();
   const { limit, skip } = normalizePagination(params, 100);
 
-  return prisma.admission.findMany({
+  return withTenantRead(tenant, (tx) =>
+    tx.admission.findMany({
     where: {
       ...(params.admissionStatus ? { status: params.admissionStatus } : {}),
       ...(params.paymentStatus
@@ -183,30 +188,34 @@ export async function getOperationsReport(
     take: limit,
     skip,
     orderBy: { admissionAt: "desc" },
-  });
+  })
+  );
 }
 
 export async function listAuditLogs(
   actor: AuthenticatedUser,
   params?: { page?: number; limit?: number }
 ) {
-  assertPermission(actor, "audit:read");
+  const verifiedActor = assertPermission(actor, "audit:read");
+  const tenant = requireTenantContext(verifiedActor);
   const { limit, skip } = normalizePagination(params, 100);
-  return prisma.auditLog.findMany({
-    take: limit,
-    skip,
-    orderBy: [{ createdAt: "desc" }, { seq: "desc" }],
-    select: {
-      id: true,
-      actorUserId: true,
-      action: true,
-      entityType: true,
-      entityId: true,
-      details: true,
-      createdAt: true,
-      actor: { select: { id: true, name: true, email: true, role: true } },
-    },
-  });
+  return withTenantRead(tenant, (tx) =>
+    tx.auditLog.findMany({
+      take: limit,
+      skip,
+      orderBy: [{ createdAt: "desc" }, { seq: "desc" }],
+      select: {
+        id: true,
+        actorUserId: true,
+        action: true,
+        entityType: true,
+        entityId: true,
+        details: true,
+        createdAt: true,
+        actor: { select: { id: true, name: true, email: true, role: true } },
+      },
+    })
+  );
 }
 
 const DEFAULT_UI_AUDIT_EXPORT_LIMIT = 2000;
@@ -239,31 +248,6 @@ function parseAuditExportCursor(rawCursor?: string): bigint | null {
     );
   }
   return parsed.data;
-}
-
-async function approxAuditLogRowCount(fallbackCount: number): Promise<number> {
-  if (typeof (prisma as { $queryRaw?: unknown }).$queryRaw !== "function") {
-    return fallbackCount;
-  }
-  try {
-    const rows = await prisma.$queryRaw<Array<{ est: bigint | number | null }>>`
-      SELECT CASE
-        WHEN c.reltuples < 0 THEN -1::bigint
-        ELSE c.reltuples::bigint
-      END AS est
-      FROM pg_class c
-      JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = 'public' AND c.relname = 'AuditLog'
-      LIMIT 1
-    `;
-    const raw = rows[0]?.est;
-    const est = raw !== null && raw !== undefined ? Number(raw) : -1;
-    return Number.isFinite(est) && est >= 0
-      ? Math.max(est, fallbackCount)
-      : fallbackCount;
-  } catch {
-    return fallbackCount;
-  }
 }
 
 function normalizePemEnv(raw?: string): string | undefined {
@@ -310,6 +294,7 @@ export async function exportAuditLogsSnapshot(
   params?: { limit?: number; cursor?: string }
 ) {
   const verifiedActor = assertPermission(actor, "audit:read");
+  const tenant = requireTenantContext(verifiedActor);
   const rawLimit = params?.limit;
   const limit =
     typeof rawLimit === "number" && Number.isFinite(rawLimit) && rawLimit >= 1
@@ -317,8 +302,8 @@ export async function exportAuditLogsSnapshot(
       : DEFAULT_UI_AUDIT_EXPORT_LIMIT;
   const fromSeq = parseAuditExportCursor(params?.cursor);
 
-  const [fetchedRows, prevCheckpoint] = await Promise.all([
-    prisma.auditLog.findMany({
+  return withTenantTransaction(tenant, async (tx) => {
+    const fetchedRows = await tx.auditLog.findMany({
       where: fromSeq !== null ? { seq: { gt: fromSeq } } : {},
       orderBy: [{ seq: "asc" }],
       take: limit + 1,
@@ -332,129 +317,124 @@ export async function exportAuditLogsSnapshot(
         details: true,
         createdAt: true,
       },
-    }),
-    fromSeq !== null
-      ? prisma.auditExport.findFirst({
-          where: { lastSeq: fromSeq, status: "COMPLETE" },
-          orderBy: { createdAt: "desc" },
-          select: {
-            lastRecordHash: true,
-            startSeq: true,
-            recordCount: true,
-          },
+    });
+    const prevCheckpoint =
+      fromSeq !== null
+        ? await tx.auditExport.findFirst({
+            where: { lastSeq: fromSeq, status: "COMPLETE" },
+            orderBy: { createdAt: "desc" },
+            select: {
+              lastRecordHash: true,
+              startSeq: true,
+              recordCount: true,
+            },
+          })
+        : null;
+
+    const hasMore = fetchedRows.length > limit;
+    const records = hasMore ? fetchedRows.slice(0, limit) : fetchedRows;
+    const nextBoundaryRow = hasMore ? fetchedRows[limit] : null;
+    const lastDbSeq =
+      records.length > 0 && records[records.length - 1].seq !== undefined
+        ? BigInt(records[records.length - 1].seq)
+        : null;
+    const nextCursor = hasMore && lastDbSeq !== null ? lastDbSeq.toString() : null;
+
+    const chainStartAnchor =
+      fromSeq !== null && prevCheckpoint?.lastRecordHash
+        ? prevCheckpoint.lastRecordHash
+        : AUDIT_GENESIS_PREV_HASH;
+    const startSeq =
+      fromSeq !== null && prevCheckpoint
+        ? prevCheckpoint.startSeq + prevCheckpoint.recordCount
+        : 0;
+
+    // Never leak cross-tenant pg_class.reltuples estimates; always count strictly under RLS.
+    const totalRecords =
+      fromSeq === null && !hasMore ? records.length : await tx.auditLog.count();
+    const totalRecordsExact = true;
+
+    const exportId = `exp_${randomUUID()}`;
+    const { signing, publicKeyPem } = resolveRuntimeAuditSigning();
+    const bundle = buildAuditExportBundle(
+      records.map((r, idx) => ({
+        id: r.id,
+        dbSeq: r.seq !== undefined ? BigInt(r.seq) : idx,
+        actorUserId: r.actorUserId,
+        action: r.action,
+        entityType: r.entityType,
+        entityId: r.entityId,
+        details: r.details,
+        createdAt: r.createdAt,
+      })),
+      {
+        exportId,
+        sourceRole: "hims_app",
+        chainStartAnchor,
+        predecessorLastRecordHash:
+          fromSeq !== null ? (prevCheckpoint?.lastRecordHash ?? null) : null,
+        nextExpectedDbSeq:
+          nextBoundaryRow?.seq !== undefined ? String(nextBoundaryRow.seq) : null,
+        totalRecords,
+        totalRecordsExact,
+        startSeq,
+        ordering: "seq ASC",
+        signing,
+      }
+    );
+
+    try {
+      await tx.auditExport.create({
+        data: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+          actorUserId: verifiedActor.id,
+          mode: bundle.manifest.signature.algorithm,
+          fromSeq,
+          lastSeq: lastDbSeq,
+          recordCount: bundle.records.length,
+          totalRecords,
+          truncated: hasMore,
+          startSeq,
+          lastRecordHash: bundle.manifest.integrity.lastRecordHash,
+          status: "COMPLETE",
+        },
+      });
+    } catch (err) {
+      console.error(
+        "[DB_SECURITY_ALERT]",
+        JSON.stringify({
+          category: "AUDIT_EXPORT_CHECKPOINT_FAILED",
+          exportId,
+          actorUserId: verifiedActor.id,
+          timestamp: new Date().toISOString(),
         })
-      : Promise.resolve(null),
-  ]);
+      );
+      throw err;
+    }
 
-  const hasMore = fetchedRows.length > limit;
-  const records = hasMore ? fetchedRows.slice(0, limit) : fetchedRows;
-  const nextBoundaryRow = hasMore ? fetchedRows[limit] : null;
-  const lastDbSeq =
-    records.length > 0 && records[records.length - 1].seq !== undefined
-      ? BigInt(records[records.length - 1].seq)
-      : null;
-  const nextCursor = hasMore && lastDbSeq !== null ? lastDbSeq.toString() : null;
-
-  const chainStartAnchor =
-    fromSeq !== null && prevCheckpoint?.lastRecordHash
-      ? prevCheckpoint.lastRecordHash
-      : AUDIT_GENESIS_PREV_HASH;
-  const startSeq =
-    fromSeq !== null && prevCheckpoint
-      ? prevCheckpoint.startSeq + prevCheckpoint.recordCount
-      : 0;
-
-  let totalRecords: number;
-  let totalRecordsExact: boolean;
-  if (hasMore) {
-    totalRecords = await prisma.auditLog.count();
-    totalRecordsExact = true;
-  } else if (fromSeq === null) {
-    totalRecords = records.length;
-    totalRecordsExact = true;
-  } else {
-    totalRecords = await approxAuditLogRowCount(startSeq + records.length);
-    totalRecordsExact = false;
-  }
-
-  const exportId = `exp_${randomUUID()}`;
-  const { signing, publicKeyPem } = resolveRuntimeAuditSigning();
-  const bundle = buildAuditExportBundle(
-    records.map((r, idx) => ({
-      id: r.id,
-      dbSeq: r.seq !== undefined ? BigInt(r.seq) : idx,
-      actorUserId: r.actorUserId,
-      action: r.action,
-      entityType: r.entityType,
-      entityId: r.entityId,
-      details: r.details,
-      createdAt: r.createdAt,
-    })),
-    {
+    return {
       exportId,
-      sourceRole: "hims_app",
-      chainStartAnchor,
-      predecessorLastRecordHash:
-        fromSeq !== null ? (prevCheckpoint?.lastRecordHash ?? null) : null,
-      nextExpectedDbSeq:
-        nextBoundaryRow?.seq !== undefined ? String(nextBoundaryRow.seq) : null,
+      filePrefix: `audit-export-${exportId}`,
+      jsonlContent: bundle.jsonlContent,
+      records: bundle.records,
+      manifest: bundle.manifest,
+      publicKeyPem,
+      keyCustody: {
+        runtimeSigned: bundle.manifest.signature.algorithm !== "unsigned",
+        algorithm: bundle.manifest.signature.algorithm,
+        note:
+          bundle.manifest.signature.algorithm === "ed25519"
+            ? "Signed with server-configured Ed25519 private key. Verify offline with npm run audit:verify -- --require-signature and public-key.pem."
+            : bundle.manifest.signature.algorithm === "hmac-sha256"
+              ? "Signed with server-configured HMAC-SHA256 secret. Verify offline with AUDIT_EXPORT_HMAC_KEY."
+              : "Runtime connects as restricted hims_app without external signing private keys (Milestone 03 key separation). Snapshot is deterministically SHA-256 hash-chained (level: hash-chain-only); run npm run audit:verify -- --allow-unsigned or execute npm run audit:export outside Neon with an Ed25519 key.",
+      },
       totalRecords,
       totalRecordsExact,
-      startSeq,
-      ordering: "seq ASC",
-      signing,
-    }
-  );
-
-  try {
-    await prisma.auditExport.create({
-      data: {
-        actorUserId: verifiedActor.id,
-        mode: bundle.manifest.signature.algorithm,
-        fromSeq,
-        lastSeq: lastDbSeq,
-        recordCount: bundle.records.length,
-        totalRecords,
-        truncated: hasMore,
-        startSeq,
-        lastRecordHash: bundle.manifest.integrity.lastRecordHash,
-        status: "COMPLETE",
-      },
-    });
-  } catch (err) {
-    console.error(
-      "[DB_SECURITY_ALERT]",
-      JSON.stringify({
-        category: "AUDIT_EXPORT_CHECKPOINT_FAILED",
-        exportId,
-        actorUserId: verifiedActor.id,
-        timestamp: new Date().toISOString(),
-      })
-    );
-    throw err;
-  }
-
-  return {
-    exportId,
-    filePrefix: `audit-export-${exportId}`,
-    jsonlContent: bundle.jsonlContent,
-    records: bundle.records,
-    manifest: bundle.manifest,
-    publicKeyPem,
-    keyCustody: {
-      runtimeSigned: bundle.manifest.signature.algorithm !== "unsigned",
-      algorithm: bundle.manifest.signature.algorithm,
-      note:
-        bundle.manifest.signature.algorithm === "ed25519"
-          ? "Signed with server-configured Ed25519 private key. Verify offline with npm run audit:verify -- --require-signature and public-key.pem."
-          : bundle.manifest.signature.algorithm === "hmac-sha256"
-            ? "Signed with server-configured HMAC-SHA256 secret. Verify offline with AUDIT_EXPORT_HMAC_KEY."
-            : "Runtime connects as restricted hims_app without external signing private keys (Milestone 03 key separation). Snapshot is deterministically SHA-256 hash-chained (level: hash-chain-only); run npm run audit:verify -- --allow-unsigned or execute npm run audit:export outside Neon with an Ed25519 key.",
-    },
-    totalRecords,
-    totalRecordsExact,
-    truncated: hasMore,
-    hasMore,
-    nextCursor,
-  };
+      truncated: hasMore,
+      hasMore,
+      nextCursor,
+    };
+  });
 }

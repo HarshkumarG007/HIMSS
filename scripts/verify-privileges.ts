@@ -17,9 +17,13 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   Bill: ["INSERT", "SELECT", "UPDATE"],
   BillItem: ["DELETE", "INSERT", "SELECT", "UPDATE"],
   Consultation: ["INSERT", "SELECT"],
+  Department: ["INSERT", "SELECT", "UPDATE"],
   Discharge: ["INSERT", "SELECT"],
   Doctor: ["INSERT", "SELECT", "UPDATE"],
+  Facility: ["INSERT", "SELECT", "UPDATE"],
+  FacilityMembership: ["INSERT", "SELECT", "UPDATE"],
   LoginAttempt: ["DELETE", "INSERT", "SELECT", "UPDATE"],
+  Organization: ["INSERT", "SELECT", "UPDATE"],
   Patient: ["INSERT", "SELECT", "UPDATE"],
   Payment: ["INSERT", "SELECT"],
   PrescriptionItem: ["INSERT", "SELECT"],
@@ -86,7 +90,14 @@ async function main() {
           FROM information_schema.routine_privileges
           WHERE routine_schema = 'public'
             AND grantee = 'hims_app'
-            AND routine_name IN ('next_uhid_seq', 'next_bill_seq')
+            AND routine_name IN (
+              'next_uhid_seq',
+              'next_bill_seq',
+              'lookup_user_for_login',
+              'load_session_user_context',
+              'record_anonymous_login_failure',
+              'create_user_with_membership'
+            )
           ORDER BY routine_name
         `,
         prisma.$queryRaw<Array<{ routine_name: string; privilege_type: string }>>`
@@ -171,8 +182,9 @@ async function main() {
     assert(publicTables.length === 0, `PUBLIC still holds table grants: ${JSON.stringify(publicTables)}`);
     assert(publicFuncs.length === 0, `PUBLIC still holds function grants: ${JSON.stringify(publicFuncs)}`);
     assert(
-      appFuncs.map((f) => f.routine_name).join(",") === "next_bill_seq,next_uhid_seq",
-      `hims_app must hold EXECUTE on next_bill_seq and next_uhid_seq, got ${JSON.stringify(appFuncs)}`
+      appFuncs.map((f) => f.routine_name).join(",") ===
+        "create_user_with_membership,load_session_user_context,lookup_user_for_login,next_bill_seq,next_uhid_seq,record_anonymous_login_failure",
+      `hims_app must hold EXECUTE on all 6 SECURITY DEFINER helpers, got ${JSON.stringify(appFuncs)}`
     );
     assert(readerFuncs.length === 0, `hims_audit_reader must hold zero function grants: ${JSON.stringify(readerFuncs)}`);
     assert(publicSchema.length === 1, "Failed reading schema privileges");
@@ -223,7 +235,7 @@ async function main() {
     }
 
     console.log(
-      `PRIVILEGES OK: hims_app (16 operational tables; 6 append-only; 2 deletable; ${sequencePrivs.length} USAGE-only sequences; 2 SECURITY DEFINER sequence helpers; 0 _prisma_migrations) & hims_audit_reader (AuditLog + AuditExport SELECT-only) verified.`
+      `PRIVILEGES OK: hims_app (20 operational/tenant tables; 6 append-only; 2 deletable; ${sequencePrivs.length} USAGE-only sequences; 6 SECURITY DEFINER helpers; 0 _prisma_migrations) & hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
     );
   } finally {
     await prisma.$disconnect();

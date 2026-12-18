@@ -46,7 +46,11 @@ async function main() {
       await tx.ward.deleteMany();
       await tx.patient.deleteMany();
       await tx.doctor.deleteMany();
+      await tx.facilityMembership.deleteMany();
+      await tx.department.deleteMany();
       await tx.user.deleteMany();
+      await tx.facility.deleteMany();
+      await tx.organization.deleteMany();
       for (let year = 2026; year <= 2035; year++) {
         await tx.$executeRawUnsafe(
           `SELECT setval('public."uhid_${year}_seq"', 1, false)`

@@ -19,6 +19,12 @@ const { prismaMock } = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({
   prisma: prismaMock,
   withTransaction: vi.fn(),
+  withTenantRead: vi.fn(async (_tenant: unknown, cb: (tx: typeof prismaMock) => Promise<unknown>) =>
+    cb(prismaMock)
+  ),
+  withTenantTransaction: vi.fn(
+    async (_tenant: unknown, cb: (tx: typeof prismaMock) => Promise<unknown>) => cb(prismaMock)
+  ),
 }));
 
 import { exportAuditLogsSnapshot, listAuditLogs } from "@/services/dashboard-service";
@@ -29,6 +35,8 @@ const adminActor: AuthenticatedUser = {
   email: "admin@hims.demo",
   role: "ADMIN",
   active: true,
+  organizationId: "org_default",
+  facilityId: "fac_default",
 };
 
 describe("Batch 1 B1.1 — Audit Export Decoupling, Failure Safety & BigInt Serialization", () => {
@@ -37,7 +45,6 @@ describe("Batch 1 B1.1 — Audit Export Decoupling, Failure Safety & BigInt Seri
   });
 
   it("writes 0 COMPLETE AuditExport rows and never touches AuditLog when bundle serialization throws", async () => {
-    prismaMock.auditLog.count.mockResolvedValueOnce(1);
     prismaMock.auditLog.findMany.mockResolvedValueOnce([
       {
         id: "aud_bad_ts",
@@ -140,8 +147,9 @@ describe("Batch 1 B1.1 — Audit Export Decoupling, Failure Safety & BigInt Seri
     expect(page2.hasMore).toBe(true);
     expect(prismaMock.auditLog.create).not.toHaveBeenCalled();
 
-    // 4. Non-truncated tail cursor page -> approx reltuples estimate without count() seq scan
+    // 4. Non-truncated tail cursor page -> exact RLS-scoped count() (never cross-tenant pg_class.reltuples!)
     prismaMock.auditLog.count.mockClear();
+    prismaMock.auditLog.count.mockResolvedValueOnce(42);
     prismaMock.auditLog.findMany.mockResolvedValueOnce([
       {
         id: "aud_p3_1",
@@ -159,15 +167,15 @@ describe("Batch 1 B1.1 — Audit Export Decoupling, Failure Safety & BigInt Seri
       startSeq: 3,
       recordCount: 1,
     });
-    prismaMock.$queryRaw.mockResolvedValueOnce([{ est: BigInt(500000) }]);
     const tailPage = await exportAuditLogsSnapshot(adminActor, {
       limit: 50,
       cursor: "9007199254740993",
     });
-    expect(prismaMock.auditLog.count).not.toHaveBeenCalled();
-    expect(tailPage.totalRecords).toBe(500000);
-    expect(tailPage.totalRecordsExact).toBe(false);
-    expect(tailPage.manifest.metadata.totalRecordsExact).toBe(false);
+    expect(prismaMock.auditLog.count).toHaveBeenCalledTimes(1);
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
+    expect(tailPage.totalRecords).toBe(42);
+    expect(tailPage.totalRecordsExact).toBe(true);
+    expect(tailPage.manifest.metadata.totalRecordsExact).toBe(true);
   });
 
   it("projects listAuditLogs cleanly without raw BigInt seq columns", async () => {

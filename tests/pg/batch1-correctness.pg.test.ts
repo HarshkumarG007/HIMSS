@@ -20,6 +20,7 @@ import {
   verifyPageSet,
 } from "@/lib/audit-export";
 import type { AuthenticatedUser } from "@/lib/rbac";
+import { DEFAULT_FACILITY_ID, DEFAULT_ORG_ID } from "@/lib/tenant";
 import {
   assertSafePgTestDatabaseUrl,
   createTestPrismaClient,
@@ -58,6 +59,8 @@ describe("Batch 1 (B1.1–B1.5) — Real PostgreSQL Correctness, Recovery, Finan
       email: adminUser.email,
       role: "ADMIN",
       active: true,
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
     };
     receptionActor = {
       id: recUser.id,
@@ -65,6 +68,8 @@ describe("Batch 1 (B1.1–B1.5) — Real PostgreSQL Correctness, Recovery, Finan
       email: recUser.email,
       role: "RECEPTION",
       active: true,
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
     };
     doctorId = doc.id;
     department = doc.department;
@@ -130,6 +135,8 @@ describe("Batch 1 (B1.1–B1.5) — Real PostgreSQL Correctness, Recovery, Finan
       for (let i = 0; i < 3 - countBefore; i++) {
         await prisma.auditLog.create({
           data: {
+            organizationId: DEFAULT_ORG_ID,
+            facilityId: DEFAULT_FACILITY_ID,
             actorUserId: adminActor.id,
             action: `BATCH1_AUDIT_SEED_${i}`,
             entityType: "Patient",
@@ -238,6 +245,8 @@ describe("Batch 1 (B1.1–B1.5) — Real PostgreSQL Correctness, Recovery, Finan
     const ts = Date.now();
     const ward = await prisma.ward.create({
       data: {
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
         name: `B1.2 Ward ${ts}`,
         type: "GENERAL",
         dailyRatePaise: 100_000,
@@ -248,6 +257,8 @@ describe("Batch 1 (B1.1–B1.5) — Real PostgreSQL Correctness, Recovery, Finan
     const [bed1, bed2, patient1, patient2] = await Promise.all([
       prisma.bed.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           wardId: ward.id,
           roomNumber: "B1-1",
           bedNumber: `B12A-${String(ts).slice(-4)}`,
@@ -258,6 +269,8 @@ describe("Batch 1 (B1.1–B1.5) — Real PostgreSQL Correctness, Recovery, Finan
       }),
       prisma.bed.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           wardId: ward.id,
           roomNumber: "B1-2",
           bedNumber: `B12B-${String(ts).slice(-4)}`,
@@ -343,11 +356,13 @@ describe("Batch 1 (B1.1–B1.5) — Real PostgreSQL Correctness, Recovery, Finan
     await withTransaction(async (tx) => {
       const collisionRows = await tx.$queryRaw<Array<{ id: string }>>`
         INSERT INTO "Admission" (
-          "id", "patientId", "attendingDoctorId", "bedId", "department",
+          "id", "organizationId", "facilityId", "patientId", "attendingDoctorId", "bedId", "department",
           "admissionAt", "reason", "status", "createdById", "createdAt", "updatedAt"
         )
         VALUES (
           ${`c${randomUUID().replace(/-/g, "").slice(0, 24)}`},
+          ${DEFAULT_ORG_ID},
+          ${DEFAULT_FACILITY_ID},
           ${winningAdm.patientId},
           ${doctorId},
           ${bed2.id},
@@ -425,11 +440,13 @@ describe("Batch 1 (B1.1–B1.5) — Real PostgreSQL Correctness, Recovery, Finan
     await withTransaction(async (tx) => {
       const payConflict = await tx.$queryRaw<Array<{ id: string }>>`
         INSERT INTO "Payment" (
-          "id", "billId", "amountPaise", "mode", "reference",
+          "id", "organizationId", "facilityId", "billId", "amountPaise", "mode", "reference",
           "idempotencyKey", "requestHash", "paidAt", "recordedById", "createdAt"
         )
         VALUES (
           ${`c${randomUUID().replace(/-/g, "").slice(0, 24)}`},
+          ${DEFAULT_ORG_ID},
+          ${DEFAULT_FACILITY_ID},
           ${winningAdm.bill.id},
           40000::integer,
           'UPI'::"PaymentMode",
@@ -478,7 +495,13 @@ describe("Batch 1 (B1.1–B1.5) — Real PostgreSQL Correctness, Recovery, Finan
   it("B1.3: enforces NO_CHARGE, NO_BILL_ITEMS discharge gate, override path, and discounted 0-total itemized discharge", async () => {
     const ts = Date.now();
     const ward = await prisma.ward.create({
-      data: { name: `B1.3 Ward ${ts}`, type: "PRIVATE", dailyRatePaise: 200_000 },
+      data: {
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
+        name: `B1.3 Ward ${ts}`,
+        type: "PRIVATE",
+        dailyRatePaise: 200_000,
+      },
     });
     createdWardIds.push(ward.id);
 
@@ -486,6 +509,8 @@ describe("Batch 1 (B1.1–B1.5) — Real PostgreSQL Correctness, Recovery, Finan
       await Promise.all([
         prisma.bed.create({
           data: {
+            organizationId: DEFAULT_ORG_ID,
+            facilityId: DEFAULT_FACILITY_ID,
             wardId: ward.id,
             roomNumber: "R1",
             bedNumber: `B13E-${String(ts).slice(-4)}`,
@@ -496,6 +521,8 @@ describe("Batch 1 (B1.1–B1.5) — Real PostgreSQL Correctness, Recovery, Finan
         }),
         prisma.bed.create({
           data: {
+            organizationId: DEFAULT_ORG_ID,
+            facilityId: DEFAULT_FACILITY_ID,
             wardId: ward.id,
             roomNumber: "R3",
             bedNumber: `B13D-${String(ts).slice(-4)}`,
@@ -638,13 +665,21 @@ describe("Batch 1 (B1.1–B1.5) — Real PostgreSQL Correctness, Recovery, Finan
   it("B1.4: blocks downward mutations on paid bills with 409 CREDIT_BALANCE_REQUIRES_REFUND and rolls back cleanly", async () => {
     const ts = Date.now();
     const ward = await prisma.ward.create({
-      data: { name: `B1.4 Ward ${ts}`, type: "PRIVATE", dailyRatePaise: 200_000 },
+      data: {
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
+        name: `B1.4 Ward ${ts}`,
+        type: "PRIVATE",
+        dailyRatePaise: 200_000,
+      },
     });
     createdWardIds.push(ward.id);
 
     const [bedPaid, patPaid] = await Promise.all([
       prisma.bed.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           wardId: ward.id,
           roomNumber: "R2",
           bedNumber: `B14P-${String(ts).slice(-4)}`,

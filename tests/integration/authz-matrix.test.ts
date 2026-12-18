@@ -55,6 +55,12 @@ vi.mock("@/lib/auth", async (importOriginal) => {
 vi.mock("@/lib/prisma", () => ({
   prisma: prismaMock,
   withTransaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prismaMock)),
+  withTenantRead: vi.fn(async (_tenant: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+    cb(prismaMock)
+  ),
+  withTenantTransaction: vi.fn(
+    async (_tenant: unknown, cb: (tx: unknown) => Promise<unknown>) => cb(prismaMock)
+  ),
 }));
 
 import * as admissionsRoute from "@/app/api/admissions/route";
@@ -239,8 +245,24 @@ function findUnguardedRouteSources(
 }
 
 const ROLE_ACTORS: Record<"ADMIN" | "RECEPTION" | "DOCTOR", AuthenticatedUser> = {
-  ADMIN: { id: "u_adm", name: "Admin", email: "admin@hims.demo", role: "ADMIN", active: true },
-  RECEPTION: { id: "u_rec", name: "Reception", email: "reception@hims.demo", role: "RECEPTION", active: true },
+  ADMIN: {
+    id: "u_adm",
+    name: "Admin",
+    email: "admin@hims.demo",
+    role: "ADMIN",
+    active: true,
+    organizationId: "org_default",
+    facilityId: "fac_default",
+  },
+  RECEPTION: {
+    id: "u_rec",
+    name: "Reception",
+    email: "reception@hims.demo",
+    role: "RECEPTION",
+    active: true,
+    organizationId: "org_default",
+    facilityId: "fac_default",
+  },
   DOCTOR: {
     id: "u_doc",
     name: "Doctor",
@@ -248,6 +270,8 @@ const ROLE_ACTORS: Record<"ADMIN" | "RECEPTION" | "DOCTOR", AuthenticatedUser> =
     role: "DOCTOR",
     active: true,
     doctorId: "doc_1",
+    organizationId: "org_default",
+    facilityId: "fac_default",
   },
 };
 

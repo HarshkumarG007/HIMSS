@@ -43,8 +43,16 @@ async function main() {
   const prevCheckpointPath = getArg("--prev-manifest");
   const privateKeyFile = getArg("--private-key");
   const publicKeyFile = getArg("--public-key");
+  const orgId = (getArg("--org-id") || process.env.EXPORT_ORG_ID || "").trim();
+  const facilityId = (getArg("--facility-id") || process.env.EXPORT_FACILITY_ID || "").trim();
   const allowNonReader = hasFlag("--allow-non-reader-dev");
   const ephemeralKeys = hasFlag("--generate-ephemeral-key");
+
+  if (!orgId || !facilityId) {
+    throw new Error(
+      "Explicit tenant scope required: pass --org-id and --facility-id (or EXPORT_ORG_ID / EXPORT_FACILITY_ID)"
+    );
+  }
 
   const prisma = createPgPrismaClient(dbUrl);
 
@@ -75,22 +83,29 @@ async function main() {
       sinceIso = prevManifest.metadata.exportedAt;
     }
 
-    const rows = await prisma.$queryRaw<
-      Array<{
-        id: string;
-        seq: bigint | number;
-        actorUserId: string | null;
-        action: string;
-        entityType: string;
-        entityId: string;
-        details: unknown;
-        createdAt: Date;
-      }>
-    >`
-      SELECT "id", "seq", "actorUserId", "action", "entityType", "entityId", "details", "createdAt"
-      FROM "AuditLog"
-      ORDER BY "seq" ASC
-    `;
+    const rows = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT
+          set_config('app.current_org_id', ${orgId}, true),
+          set_config('app.current_facility_id', ${facilityId}, true)
+      `;
+      return tx.$queryRaw<
+        Array<{
+          id: string;
+          seq: bigint | number;
+          actorUserId: string | null;
+          action: string;
+          entityType: string;
+          entityId: string;
+          details: unknown;
+          createdAt: Date;
+        }>
+      >`
+        SELECT "id", "seq", "actorUserId", "action", "entityType", "entityId", "details", "createdAt"
+        FROM "AuditLog"
+        ORDER BY "seq" ASC
+      `;
+    });
 
     // Note: if incremental checkpoint provided and you prefer incremental slice, filter after lastRecordId cleanly
     let filteredRows = rows;

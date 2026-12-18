@@ -9,6 +9,7 @@ import { processDischarge } from "@/services/discharge-service";
 import { updateUser } from "@/services/user-service";
 import { MAX_BOOKING_HORIZON_DAYS } from "@/validators/appointment";
 import type { AuthenticatedUser } from "@/lib/rbac";
+import { DEFAULT_DEPARTMENT_ID, DEFAULT_FACILITY_ID, DEFAULT_ORG_ID } from "@/lib/tenant";
 import {
   assertSafePgTestDatabaseUrl,
   createTestPrismaClient,
@@ -27,6 +28,8 @@ async function createTestPatientsBatch(prefix: string, count: number) {
   const rows = Array.from({ length: count }, (_, idx) => {
     const num = String((ts + idx) % 100000).padStart(5, "0");
     return {
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
       id: `${prefix}-pat-${ts}-${idx}`,
       uhid: `PG-${prefix}-${ts}-${idx}`,
       fullName: `${prefix} Patient ${idx} ${ts}`,
@@ -47,6 +50,8 @@ async function createTestPatientsBatch(prefix: string, count: number) {
 async function createTempWardWithBeds(prefix: string, bedCount: number) {
   const ward = await prisma.ward.create({
     data: {
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
       name: `${prefix}-Ward`,
       type: "GENERAL",
       dailyRatePaise: 150_000,
@@ -56,6 +61,8 @@ async function createTempWardWithBeds(prefix: string, bedCount: number) {
     Array.from({ length: bedCount }, (_, idx) =>
       prisma.bed.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           wardId: ward.id,
           roomNumber: `${prefix}-R${idx + 1}`,
           bedNumber: `${prefix}-B${idx + 1}`,
@@ -79,9 +86,10 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
     });
     const doc = await prisma.user.findUniqueOrThrow({
       where: { email: "dr.sharma@hims.demo" },
-      include: { doctorProfile: true },
+      include: { doctorProfiles: { where: { facilityId: DEFAULT_FACILITY_ID } } },
     });
-    if (!doc.doctorProfile) {
+    const docProfile = doc.doctorProfiles[0];
+    if (!docProfile) {
       throw new Error("Missing seeded dr.sharma doctor profile");
     }
 
@@ -92,6 +100,8 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
       role: rec.role,
       active: rec.active,
       doctorId: null,
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
     };
     adminActor = {
       id: adm.id,
@@ -100,11 +110,13 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
       role: adm.role,
       active: adm.active,
       doctorId: null,
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
     };
     doctorSharma = {
-      id: doc.doctorProfile.id,
+      id: docProfile.id,
       userId: doc.id,
-      department: doc.doctorProfile.department,
+      department: docProfile.department,
     };
   });
 
@@ -395,6 +407,8 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
 
     await prisma.billItem.create({
       data: {
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
         billId: createdAdm.bill.id,
         category: "ROOM_BED",
         description: "IPD Stay Charge",
@@ -508,6 +522,8 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
   it("enforces AuditLog append-only trigger against raw SQL UPDATE and DELETE", async () => {
     const row = await prisma.auditLog.create({
       data: {
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
         actorUserId: adminActor.id,
         action: "GATE2_TRIGGER_PROBE",
         entityType: "System",
@@ -564,7 +580,7 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
       "uniq_active_admission_bed",
       "LoginAttempt_lockedUntil_idx",
       "LoginAttempt_updatedAt_idx",
-      "Patient_canonicalName_canonicalPhone_idx",
+      "Patient_org_fac_canon_name_phone_idx",
       "Consultation_authoredByUserId_idx",
     ]) {
       expect(idxSet.has(idx), `Missing index ${idx}`).toBe(true);
@@ -610,8 +626,8 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
 
     await expect(
       prisma.$executeRaw`
-        INSERT INTO "Payment" ("id", "billId", "amountPaise", "mode", "recordedById")
-        VALUES (${`pay-bad-${ts}`}, ${bill.id}, ${-100}, 'CASH'::"PaymentMode", ${receptionActor.id})
+        INSERT INTO "Payment" ("id", "organizationId", "facilityId", "billId", "amountPaise", "mode", "recordedById")
+        VALUES (${`pay-bad-${ts}`}, ${DEFAULT_ORG_ID}, ${DEFAULT_FACILITY_ID}, ${bill.id}, ${-100}, 'CASH'::"PaymentMode", ${receptionActor.id})
       `
     ).rejects.toThrow(/Payment_amount_positive/);
 
@@ -644,6 +660,16 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
         active: true,
       },
     });
+    await prisma.facilityMembership.createMany({
+      data: [extraA, extraB].map((u) => ({
+        userId: u.id,
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
+        departmentId: DEFAULT_DEPARTMENT_ID,
+        role: "ADMIN" as const,
+        active: true,
+      })),
+    });
 
     await prisma.user.update({
       where: { id: adminActor.id },
@@ -657,6 +683,8 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
         email: extraA.email,
         role: "ADMIN",
         active: true,
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
       };
       const extraActorB: AuthenticatedUser = {
         id: extraB.id,
@@ -664,6 +692,8 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
         email: extraB.email,
         role: "ADMIN",
         active: true,
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
       };
 
       const [r1, r2] = await runWithBarrier([
@@ -690,6 +720,9 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
               { entityId: { in: [extraA.id, extraB.id] } },
             ],
           },
+        });
+        await tx.facilityMembership.deleteMany({
+          where: { userId: { in: [extraA.id, extraB.id] } },
         });
         await tx.user.deleteMany({
           where: { id: { in: [extraA.id, extraB.id] } },
@@ -718,6 +751,16 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
         active: true,
       },
     });
+    await prisma.facilityMembership.createMany({
+      data: [mixA, mixB].map((u) => ({
+        userId: u.id,
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
+        departmentId: DEFAULT_DEPARTMENT_ID,
+        role: "ADMIN" as const,
+        active: true,
+      })),
+    });
 
     await prisma.user.update({
       where: { id: adminActor.id },
@@ -731,6 +774,8 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
         email: mixA.email,
         role: "ADMIN",
         active: true,
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
       };
       const actorB: AuthenticatedUser = {
         id: mixB.id,
@@ -738,6 +783,8 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
         email: mixB.email,
         role: "ADMIN",
         active: true,
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
       };
 
       const [resDeactivate, resDemote] = await runWithBarrier([
@@ -774,6 +821,9 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
               { entityId: { in: [mixA.id, mixB.id] } },
             ],
           },
+        });
+        await tx.facilityMembership.deleteMany({
+          where: { userId: { in: [mixA.id, mixB.id] } },
         });
         await tx.user.deleteMany({
           where: { id: { in: [mixA.id, mixB.id] } },

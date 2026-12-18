@@ -1,4 +1,4 @@
-import { prisma, withTransaction } from "@/lib/prisma";
+import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { lockPatientForUpdate, lockPatientIdentity } from "@/lib/db-locks";
 import { badRequest, conflict, forbidden, notFound } from "@/lib/errors";
 import { getIstYear } from "@/lib/ist";
@@ -8,6 +8,7 @@ import {
 } from "@/lib/patient-identity";
 import { formatUhid, nextUhidSequence } from "@/lib/uhid";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { requireTenantContext } from "@/lib/tenant";
 import { normalizePagination } from "@/validators/common";
 import type { Gender } from "@/generated/prisma/client";
 
@@ -22,6 +23,7 @@ export async function listPatients(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "patients:read");
+  const tenant = requireTenantContext(verifiedActor);
   const q = (params.q ?? "").trim();
   const { page, limit, skip } = normalizePagination(params, 20);
 
@@ -55,8 +57,8 @@ export async function listPatients(
       ? { AND: [searchFilter, doctorFilter] }
       : searchFilter ?? doctorFilter ?? {};
 
-  const [patients, total] = await Promise.all([
-    prisma.patient.findMany({
+  const [patients, total] = await withTenantRead(tenant, async (tx) => {
+    const rows = await tx.patient.findMany({
       where,
       orderBy: { createdAt: "desc" },
       skip,
@@ -73,9 +75,10 @@ export async function listPatients(
             },
           }
         : {}),
-    }),
-    prisma.patient.count({ where }),
-  ]);
+    });
+    const count = await tx.patient.count({ where });
+    return [rows, count] as const;
+  });
 
   return { patients, total, page, limit };
 }
@@ -96,6 +99,7 @@ export async function createPatient(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "patients:write");
+  const tenant = requireTenantContext(verifiedActor);
   const actorUserId = verifiedActor.id;
   const canonicalPhone = normalizeCanonicalPhone(input.phone);
   const canonicalName = normalizeCanonicalName(input.fullName);
@@ -109,7 +113,7 @@ export async function createPatient(
     );
   }
 
-  return withTransaction(async (tx) => {
+  return withTenantTransaction(tenant, async (tx) => {
     await lockPatientIdentity(tx, canonicalName, canonicalPhone);
 
     const candidates = await tx.patient.findMany({
@@ -142,6 +146,8 @@ export async function createPatient(
 
     const patient = await tx.patient.create({
       data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
         uhid,
         fullName: cleanName,
         canonicalName,
@@ -158,6 +164,8 @@ export async function createPatient(
 
     await tx.auditLog.create({
       data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
         actorUserId: actorUserId ?? null,
         action: duplicate ? "PATIENT_DUPLICATE_CONFIRMED" : "PATIENT_CREATED",
         entityType: "Patient",
@@ -183,13 +191,15 @@ export async function getPatientProfile(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "patients:read");
+  const tenant = requireTenantContext(verifiedActor);
   const actorRole = verifiedActor.role;
   const actorDoctorId = verifiedActor.doctorId ?? "__unlinked_doctor__";
 
+  return withTenantRead(tenant, async (tx) => {
   if (actorRole === "DOCTOR") {
     // Scope relations and omit billing/contact columns inside SQL so unrelated
     // clinical records and financial tables are never loaded from Postgres.
-    const scopedPatient = await prisma.patient.findUnique({
+    const scopedPatient = await tx.patient.findUnique({
       where: { id },
       select: {
         id: true,
@@ -275,7 +285,7 @@ export async function getPatientProfile(
 
   if (actorRole === "RECEPTION") {
     // Omit clinical consultation text and prescription rows inside SQL for RECEPTION.
-    const receptionPatient = await prisma.patient.findUnique({
+    const receptionPatient = await tx.patient.findUnique({
       where: { id },
       include: {
         appointments: {
@@ -356,7 +366,7 @@ export async function getPatientProfile(
     };
   }
 
-  const patient = await prisma.patient.findUnique({
+  const patient = await tx.patient.findUnique({
     where: { id },
     include: {
       appointments: {
@@ -414,6 +424,7 @@ export async function getPatientProfile(
   }
 
   return patient;
+  });
 }
 
 export async function updatePatient(
@@ -433,6 +444,7 @@ export async function updatePatient(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "patients:write");
+  const tenant = requireTenantContext(verifiedActor);
   const actorUserId = verifiedActor.id;
   const reviewReason = input.duplicateReviewReason?.trim() || null;
   if (input.confirmDuplicate && (!reviewReason || reviewReason.length < 10)) {
@@ -442,7 +454,7 @@ export async function updatePatient(
     );
   }
 
-  return withTransaction(async (tx) => {
+  return withTenantTransaction(tenant, async (tx) => {
     await lockPatientForUpdate(tx, id);
 
     const existing = await tx.patient.findUnique({
@@ -525,6 +537,8 @@ export async function updatePatient(
 
     await tx.auditLog.create({
       data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
         actorUserId: actorUserId ?? null,
         action: duplicateMatchedUhid
           ? "PATIENT_DUPLICATE_CONFIRMED"

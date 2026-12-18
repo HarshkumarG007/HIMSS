@@ -14,10 +14,15 @@ async function main() {
     throw new Error("PG_TEST_DATABASE_URL or DATABASE_URL is required");
   }
   const hostname = new URL(url).hostname;
+  const confirmHost = (process.env.CONFIRM_DB_HOST || "").trim();
   const allowRemoteTest =
     url.includes("himss_pg_test") ||
     hostname === "localhost" ||
-    hostname === "127.0.0.1";
+    hostname === "127.0.0.1" ||
+    (confirmHost.length > 0 &&
+      confirmHost === hostname &&
+      !hostname.includes("ep-dry-paper") &&
+      hostname !== "production");
   if (!allowRemoteTest) {
     throw new Error(
       `Refusing to run E2E cleanup against non-test host/db: ${hostname}`

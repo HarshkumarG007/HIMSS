@@ -8,6 +8,9 @@ export interface AuthenticatedUser {
   role: UserRole;
   active: boolean;
   doctorId?: string | null;
+  organizationId?: string;
+  facilityId?: string;
+  departmentId?: string | null;
 }
 
 export type Permission =

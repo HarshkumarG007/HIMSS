@@ -82,14 +82,14 @@ const { lockCalls, txState, txMock, prismaMock } = vi.hoisted(() => {
       create: vi.fn(),
     },
     auditLog: { create: vi.fn() },
-  };
-
-  const prismaMock = {
-    ...txMock,
     appointment: {
       findFirst: vi.fn(),
       create: vi.fn(),
     },
+  };
+
+  const prismaMock = {
+    ...txMock,
     $transaction: vi.fn(async (cb: (tx: typeof txMock) => Promise<unknown>) => {
       const localReleases: Array<() => void> = [];
       const prevLen = activeReleases.length;
@@ -108,6 +108,13 @@ const { lockCalls, txState, txMock, prismaMock } = vi.hoisted(() => {
 vi.mock("@/lib/prisma", () => ({
   prisma: prismaMock,
   withTransaction: prismaMock.$transaction,
+  withTenantRead: vi.fn(async (_tenant: unknown, cb: (tx: typeof txMock) => Promise<unknown>) =>
+    cb(txMock)
+  ),
+  withTenantTransaction: vi.fn(
+    async (_tenant: unknown, cb: (tx: typeof txMock) => Promise<unknown>) =>
+      prismaMock.$transaction(cb)
+  ),
 }));
 
 import {
@@ -127,6 +134,8 @@ const recActor: AuthenticatedUser = {
   email: "rec1@hims.demo",
   role: "RECEPTION",
   active: true,
+  organizationId: "org_default",
+  facilityId: "fac_default",
 };
 const recActor2: AuthenticatedUser = {
   id: "rec_2",
@@ -134,6 +143,8 @@ const recActor2: AuthenticatedUser = {
   email: "rec2@hims.demo",
   role: "RECEPTION",
   active: true,
+  organizationId: "org_default",
+  facilityId: "fac_default",
 };
 
 describe("Batch B: Canonical row locking, concurrency safety, and rollback integrity", () => {
@@ -182,6 +193,8 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
         email: "rec@hims.demo",
         role: "RECEPTION",
         active: true,
+        organizationId: "org_default",
+        facilityId: "fac_default",
       }
     );
 
@@ -380,6 +393,8 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
           email: "rec@hims.demo",
           role: "RECEPTION",
           active: true,
+          organizationId: "org_default",
+          facilityId: "fac_default",
         }
       )
     ).rejects.toThrow("Simulated DB failure");

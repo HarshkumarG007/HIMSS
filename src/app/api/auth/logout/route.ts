@@ -5,7 +5,8 @@ import {
   verifySessionToken,
 } from "@/lib/auth";
 import { handleApiError, ok } from "@/lib/api-response";
-import { prisma } from "@/lib/prisma";
+import { withTenantTransaction } from "@/lib/prisma";
+import { isValidTenantId } from "@/lib/tenant";
 
 export async function POST() {
   try {
@@ -13,13 +14,24 @@ export async function POST() {
     const token = readSessionCookieToken(cookieStore);
     if (token) {
       const payload = await verifySessionToken(token);
-      if (payload?.sub) {
-        await prisma.user
-          .updateMany({
-            where: { id: payload.sub },
-            data: { sessionVersion: { increment: 1 } },
-          })
-          .catch(() => {});
+      if (
+        payload?.sub &&
+        isValidTenantId(payload.orgId) &&
+        isValidTenantId(payload.facId)
+      ) {
+        await withTenantTransaction(
+          {
+            organizationId: payload.orgId,
+            facilityId: payload.facId,
+            userId: payload.sub,
+          },
+          async (tx) => {
+            await tx.user.updateMany({
+              where: { id: payload.sub },
+              data: { sessionVersion: { increment: 1 } },
+            });
+          }
+        ).catch(() => {});
       }
     }
 

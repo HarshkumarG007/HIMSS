@@ -1,9 +1,10 @@
 import { Prisma, type AppointmentStatus } from "@/generated/prisma/client";
-import { prisma } from "@/lib/prisma";
+import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { getIstDayRange } from "@/lib/ist";
 import { MAX_BOOKING_HORIZON_DAYS } from "@/validators/appointment";
 import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { requireTenantContext } from "@/lib/tenant";
 import { normalizePagination } from "@/validators/common";
 
 const ALLOWED_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
@@ -35,6 +36,7 @@ export async function listAppointments(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "appointments:read");
+  const tenant = requireTenantContext(verifiedActor);
   const { limit, skip } = normalizePagination(params, 100);
   let dayRange: { gte: Date; lte: Date } | undefined;
   if (params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date.trim())) {
@@ -46,29 +48,31 @@ export async function listAppointments(
     ? verifiedActor.doctorId ?? "__unlinked_doctor__"
     : params.doctorId;
 
-  const appointments = await prisma.appointment.findMany({
-    where: {
-      ...(params.status ? { status: params.status } : {}),
-      ...(scopedDoctorId ? { doctorId: scopedDoctorId } : {}),
-      ...(params.patientId ? { patientId: params.patientId } : {}),
-      ...(dayRange ? { scheduledAt: dayRange } : {}),
-    },
-    include: {
-      patient: {
-        select: {
-          id: true,
-          uhid: true,
-          fullName: true,
-          ...(!isDoctor ? { phone: true } : {}),
-        },
+  const appointments = await withTenantRead(tenant, (tx) =>
+    tx.appointment.findMany({
+      where: {
+        ...(params.status ? { status: params.status } : {}),
+        ...(scopedDoctorId ? { doctorId: scopedDoctorId } : {}),
+        ...(params.patientId ? { patientId: params.patientId } : {}),
+        ...(dayRange ? { scheduledAt: dayRange } : {}),
       },
-      doctor: { select: { id: true, name: true, department: true, speciality: true } },
-      consultation: { select: { id: true, diagnosis: true, createdAt: true } },
-    },
-    take: limit,
-    skip,
-    orderBy: { scheduledAt: "desc" },
-  });
+      include: {
+        patient: {
+          select: {
+            id: true,
+            uhid: true,
+            fullName: true,
+            ...(!isDoctor ? { phone: true } : {}),
+          },
+        },
+        doctor: { select: { id: true, name: true, department: true, speciality: true } },
+        consultation: { select: { id: true, diagnosis: true, createdAt: true } },
+      },
+      take: limit,
+      skip,
+      orderBy: { scheduledAt: "desc" },
+    })
+  );
 
   if (verifiedActor.role === "RECEPTION") {
     return appointments.map((a) => ({
@@ -93,6 +97,7 @@ export async function createAppointment(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "appointments:write");
+  const tenant = requireTenantContext(verifiedActor);
   const actorUserId = verifiedActor.id;
   const slot = normalizeSlotTimestamp(input.scheduledAt);
   const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
@@ -112,109 +117,117 @@ export async function createAppointment(
     );
   }
 
-  const [patient, doctor] = await Promise.all([
-    prisma.patient.findUnique({ where: { id: input.patientId }, select: { id: true } }),
-    prisma.doctor.findUnique({
+  return withTenantTransaction(tenant, async (tx) => {
+    const patient = await tx.patient.findUnique({
+      where: { id: input.patientId },
+      select: { id: true },
+    });
+    const doctor = await tx.doctor.findUnique({
       where: { id: input.doctorId },
       select: { id: true, active: true, department: true },
-    }),
-  ]);
-
-  if (!patient) {
-    throw notFound("Selected patient not found");
-  }
-  if (!doctor) {
-    throw notFound("Selected doctor not found");
-  }
-  if (!doctor.active) {
-    throw unprocessable("Cannot book appointment with an inactive doctor");
-  }
-
-  const existingSlot = await prisma.appointment.findFirst({
-    where: {
-      doctorId: input.doctorId,
-      scheduledAt: slot,
-      status: { not: "CANCELLED" },
-    },
-    select: { id: true },
-  });
-
-  if (existingSlot) {
-    throw conflict(
-      "This doctor already has an active appointment booked for the selected date and time slot",
-      "SLOT_ALREADY_BOOKED"
-    );
-  }
-
-  try {
-    return await prisma.appointment.create({
-      data: {
-        patientId: input.patientId,
-        doctorId: input.doctorId,
-        department: input.department || doctor.department,
-        scheduledAt: slot,
-        reason: input.reason,
-        status: "BOOKED",
-        createdById: actorUserId,
-      },
-      include: {
-        patient: { select: { id: true, uhid: true, fullName: true, phone: true } },
-        doctor: { select: { id: true, name: true, department: true } },
-      },
     });
-  } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
+
+    if (!patient) {
+      throw notFound("Selected patient not found");
+    }
+    if (!doctor) {
+      throw notFound("Selected doctor not found");
+    }
+    if (!doctor.active) {
+      throw unprocessable("Cannot book appointment with an inactive doctor");
+    }
+
+    const existingSlot = await tx.appointment.findFirst({
+      where: {
+        doctorId: input.doctorId,
+        scheduledAt: slot,
+        status: { not: "CANCELLED" },
+      },
+      select: { id: true },
+    });
+
+    if (existingSlot) {
       throw conflict(
         "This doctor already has an active appointment booked for the selected date and time slot",
         "SLOT_ALREADY_BOOKED"
       );
     }
-    throw error;
-  }
+
+    try {
+      return await tx.appointment.create({
+        data: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+          patientId: input.patientId,
+          doctorId: input.doctorId,
+          department: input.department || doctor.department,
+          scheduledAt: slot,
+          reason: input.reason,
+          status: "BOOKED",
+          createdById: actorUserId,
+        },
+        include: {
+          patient: { select: { id: true, uhid: true, fullName: true, phone: true } },
+          doctor: { select: { id: true, name: true, department: true } },
+        },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        throw conflict(
+          "This doctor already has an active appointment booked for the selected date and time slot",
+          "SLOT_ALREADY_BOOKED"
+        );
+      }
+      throw error;
+    }
+  });
 }
 
 export async function getAppointmentById(id: string, actor: AuthenticatedUser) {
   const verifiedActor = assertPermission(actor, "appointments:read");
-  const appointment = await prisma.appointment.findUnique({
-    where: { id },
-    include: {
-      patient: {
-        select: {
-          id: true,
-          uhid: true,
-          fullName: true,
-          ageYears: true,
-          gender: true,
-          ...(verifiedActor.role !== "DOCTOR" ? { phone: true } : {}),
+  const tenant = requireTenantContext(verifiedActor);
+  const appointment = await withTenantRead(tenant, (tx) =>
+    tx.appointment.findUnique({
+      where: { id },
+      include: {
+        patient: {
+          select: {
+            id: true,
+            uhid: true,
+            fullName: true,
+            ageYears: true,
+            gender: true,
+            ...(verifiedActor.role !== "DOCTOR" ? { phone: true } : {}),
+          },
         },
-      },
-      doctor: {
-        select: {
-          id: true,
-          name: true,
-          department: true,
-          speciality: true,
-          availability: true,
-          consultationFeePaise: true,
-          active: true,
+        doctor: {
+          select: {
+            id: true,
+            name: true,
+            department: true,
+            speciality: true,
+            availability: true,
+            consultationFeePaise: true,
+            active: true,
+          },
         },
+        consultation: { include: { prescriptions: true } },
       },
-      consultation: { include: { prescriptions: true } },
-    },
-  });
+    })
+  );
 
   if (!appointment) {
     throw notFound("Appointment not found");
   }
 
-  if (actor.role === "DOCTOR" && appointment.doctorId !== actor.doctorId) {
+  if (verifiedActor.role === "DOCTOR" && appointment.doctorId !== verifiedActor.doctorId) {
     throw forbidden("Doctors may only view their own assigned appointments");
   }
 
-  if (actor.role === "RECEPTION") {
+  if (verifiedActor.role === "RECEPTION") {
     return {
       ...appointment,
       consultation: appointment.consultation
@@ -236,43 +249,46 @@ export async function updateAppointmentStatus(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "appointments:status_own");
-  const appointment = await prisma.appointment.findUnique({
-    where: { id },
-    select: { id: true, status: true, doctorId: true },
-  });
-
-  if (!appointment) {
-    throw notFound("Appointment not found");
-  }
-
-  if (verifiedActor.role === "DOCTOR" && appointment.doctorId !== verifiedActor.doctorId) {
-    throw forbidden("Doctors may only update their own assigned appointments");
-  }
-
-  if (appointment.status === nextStatus) {
-    return prisma.appointment.findUniqueOrThrow({
+  const tenant = requireTenantContext(verifiedActor);
+  return withTenantTransaction(tenant, async (tx) => {
+    const appointment = await tx.appointment.findUnique({
       where: { id },
+      select: { id: true, status: true, doctorId: true },
+    });
+
+    if (!appointment) {
+      throw notFound("Appointment not found");
+    }
+
+    if (verifiedActor.role === "DOCTOR" && appointment.doctorId !== verifiedActor.doctorId) {
+      throw forbidden("Doctors may only update their own assigned appointments");
+    }
+
+    if (appointment.status === nextStatus) {
+      return tx.appointment.findUniqueOrThrow({
+        where: { id },
+        include: {
+          patient: { select: { id: true, uhid: true, fullName: true } },
+          doctor: { select: { id: true, name: true, department: true } },
+        },
+      });
+    }
+
+    const allowed = ALLOWED_TRANSITIONS[appointment.status];
+    if (!allowed.includes(nextStatus)) {
+      throw conflict(
+        `Cannot transition appointment from ${appointment.status} to ${nextStatus}`,
+        "INVALID_STATUS_TRANSITION"
+      );
+    }
+
+    return tx.appointment.update({
+      where: { id },
+      data: { status: nextStatus },
       include: {
         patient: { select: { id: true, uhid: true, fullName: true } },
         doctor: { select: { id: true, name: true, department: true } },
       },
     });
-  }
-
-  const allowed = ALLOWED_TRANSITIONS[appointment.status];
-  if (!allowed.includes(nextStatus)) {
-    throw conflict(
-      `Cannot transition appointment from ${appointment.status} to ${nextStatus}`,
-      "INVALID_STATUS_TRANSITION"
-    );
-  }
-
-  return prisma.appointment.update({
-    where: { id },
-    data: { status: nextStatus },
-    include: {
-      patient: { select: { id: true, uhid: true, fullName: true } },
-      doctor: { select: { id: true, name: true, department: true } },
-    },
   });
 }

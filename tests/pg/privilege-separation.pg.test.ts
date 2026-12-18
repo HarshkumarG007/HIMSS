@@ -4,6 +4,7 @@ import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { createPgPrismaClient } from "@/lib/prisma-factory";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { computePaymentRequestHash } from "@/services/billing-service";
+import { DEFAULT_FACILITY_ID, DEFAULT_ORG_ID } from "@/lib/tenant";
 import {
   assertSafePgTestDatabaseUrl,
   createTestPrismaClient,
@@ -29,10 +30,22 @@ function deriveLocalRoleUrl(baseUrl: string, role: string, password: string): st
 
 async function execAsApp<T>(fn: (client: Prisma.TransactionClient | PrismaClient) => Promise<T>): Promise<T> {
   if (usingDedicatedRoleConnections) {
-    return fn(appPrisma);
+    return appPrisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT
+          set_config('app.current_org_id', ${DEFAULT_ORG_ID}, true),
+          set_config('app.current_facility_id', ${DEFAULT_FACILITY_ID}, true)
+      `;
+      return fn(tx);
+    });
   }
   return ownerPrisma.$transaction(async (tx) => {
     await tx.$executeRawUnsafe('SET LOCAL ROLE "hims_app"');
+    await tx.$queryRaw`
+      SELECT
+        set_config('app.current_org_id', ${DEFAULT_ORG_ID}, true),
+        set_config('app.current_facility_id', ${DEFAULT_FACILITY_ID}, true)
+    `;
     return fn(tx);
   });
 }
@@ -41,10 +54,22 @@ async function execAsAuditReader<T>(
   fn: (client: Prisma.TransactionClient | PrismaClient) => Promise<T>
 ): Promise<T> {
   if (usingDedicatedRoleConnections) {
-    return fn(auditReaderPrisma);
+    return auditReaderPrisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT
+          set_config('app.current_org_id', ${DEFAULT_ORG_ID}, true),
+          set_config('app.current_facility_id', ${DEFAULT_FACILITY_ID}, true)
+      `;
+      return fn(tx);
+    });
   }
   return ownerPrisma.$transaction(async (tx) => {
     await tx.$executeRawUnsafe('SET LOCAL ROLE "hims_audit_reader"');
+    await tx.$queryRaw`
+      SELECT
+        set_config('app.current_org_id', ${DEFAULT_ORG_ID}, true),
+        set_config('app.current_facility_id', ${DEFAULT_FACILITY_ID}, true)
+    `;
     return fn(tx);
   });
 }
@@ -275,6 +300,8 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
     const ownerProbeAudit = await ownerPrisma.auditLog.create({
       data: {
         id: `priv-owner-probe-${ts}`,
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
         action: "PRIVILEGE_TRIGGER_PROBE",
         entityType: "AuditLog",
         entityId: "owner-trigger-probe",
@@ -419,6 +446,8 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
       expect(Number(nextYearSeq[0]?.seq ?? 0)).toBeGreaterThan(0);
       const created = await c.patient.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           id: `priv-pat-${ts}`,
           uhid: `PRIV-PAT-${ts}`,
           fullName: `Privilege Test Patient ${ts}`,
@@ -444,6 +473,8 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
     const appt = await execAsApp(async (c) => {
       const created = await c.appointment.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           id: `priv-appt-${ts}`,
           patientId: pat.id,
           doctorId: doc.id,
@@ -465,6 +496,8 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
     const consult = await execAsApp((c) =>
       c.consultation.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           id: `priv-cons-${ts}`,
           appointmentId: appt.id,
           patientId: pat.id,
@@ -477,6 +510,8 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
           prescriptions: {
             create: [
               {
+                organizationId: DEFAULT_ORG_ID,
+                facilityId: DEFAULT_FACILITY_ID,
                 medicineName: "Paracetamol 500mg",
                 dosage: "1 tab",
                 frequency: "BID",
@@ -493,6 +528,8 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
     const ward = await execAsApp((c) =>
       c.ward.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           id: `priv-ward-${ts}`,
           name: `PrivWard-${ts}`,
           type: "GENERAL",
@@ -505,6 +542,8 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
     const bed = await execAsApp((c) =>
       c.bed.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           id: `priv-bed-${ts}`,
           wardId: ward.id,
           roomNumber: `PR-${String(ts).slice(-4)}`,
@@ -522,6 +561,8 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
       await c.bed.update({ where: { id: bed.id }, data: { status: "OCCUPIED" } });
       const adm = await c.admission.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           id: `priv-adm-${ts}`,
           patientId: pat.id,
           bedId: bed.id,
@@ -535,6 +576,8 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
       expect(Number(billSeqRows[0]?.seq ?? 0)).toBeGreaterThan(0);
       const b = await c.bill.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           id: `priv-bill-${ts}`,
           billNumber: `PRIV-BILL-${ts}`,
           patientId: pat.id,
@@ -550,6 +593,8 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
           items: {
             create: [
               {
+                organizationId: DEFAULT_ORG_ID,
+                facilityId: DEFAULT_FACILITY_ID,
                 category: "ROOM_BED",
                 description: "Bed day",
                 quantity: 1,
@@ -557,6 +602,8 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
                 totalPaise: 100_000,
               },
               {
+                organizationId: DEFAULT_ORG_ID,
+                facilityId: DEFAULT_FACILITY_ID,
                 category: "PROCEDURE",
                 description: "Removable test item",
                 quantity: 1,
@@ -592,6 +639,8 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
       await c.$queryRaw`SELECT "id" FROM "Bill" WHERE "id" = ${bill.id} FOR UPDATE`;
       await c.payment.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           billId: bill.id,
           amountPaise: 100_000,
           mode: "UPI",
@@ -611,6 +660,8 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
       });
       const dis = await c.discharge.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           id: `priv-dis-${ts}`,
           admissionId: admission.id,
           dischargedById: rec.id,
@@ -626,6 +677,8 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
       await c.bed.update({ where: { id: bed.id }, data: { status: "AVAILABLE" } });
       const aud = await c.auditLog.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           id: `priv-aud-${ts}`,
           actorUserId: rec.id,
           action: "PRIVILEGE_WORKFLOW_OK",
@@ -639,13 +692,20 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
     });
     cleanupDischargeIds.push(discharge.id);
 
-    // 7. PgBouncer pooled connection compatibility check under hims_app
+    // 7. PgBouncer pooled connection compatibility check under hims_app + RLS
     if (usingDedicatedRoleConnections) {
       const reads = await Promise.all(
         Array.from({ length: 12 }, (_, idx) =>
-          appPrisma.patient.findFirst({
-            where: { uhid: idx % 2 === 0 ? pat.uhid : undefined },
-            select: { id: true, uhid: true },
+          appPrisma.$transaction(async (tx) => {
+            await tx.$queryRaw`
+              SELECT
+                set_config('app.current_org_id', ${DEFAULT_ORG_ID}, true),
+                set_config('app.current_facility_id', ${DEFAULT_FACILITY_ID}, true)
+            `;
+            return tx.patient.findFirst({
+              where: { uhid: idx % 2 === 0 ? pat.uhid : undefined },
+              select: { id: true, uhid: true },
+            });
           })
         )
       );
