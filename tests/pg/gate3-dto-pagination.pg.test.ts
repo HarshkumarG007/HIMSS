@@ -1,5 +1,7 @@
+import { randomInt, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AuthenticatedUser } from "@/lib/rbac";
+import { MAX_BOOKING_HORIZON_DAYS } from "@/validators/appointment";
 import { listDoctors } from "@/services/doctor-service";
 import { addBillItem, getBillById, listBills, recordPayment } from "@/services/billing-service";
 import { createPatient, getPatientProfile } from "@/services/patient-service";
@@ -74,12 +76,13 @@ describe("Gate 3 — Real PostgreSQL DTO Projection & Bounded Pagination", () =>
     };
 
     const ts = Date.now();
+    const uniq = randomUUID().slice(0, 6);
     const sharedPat = await createPatient(
       {
-        fullName: `Gate3 Shared Patient ${ts}`,
+        fullName: `Gate3 Shared Patient ${ts}-${uniq}`,
         ageYears: 36,
         gender: "FEMALE",
-        phone: `9831${String(ts).slice(-6)}`,
+        phone: `9831${String(randomInt(100000, 999999))}`,
         address: "100 Gate3 Confidential Street",
         emergencyContactName: "Guardian Gate3",
         emergencyContactPhone: "+91-98000-00301",
@@ -90,10 +93,10 @@ describe("Gate 3 — Real PostgreSQL DTO Projection & Bounded Pagination", () =>
 
     const iyerOnlyPat = await createPatient(
       {
-        fullName: `Gate3 Iyer Only ${ts}`,
+        fullName: `Gate3 Iyer Only ${ts}-${uniq}`,
         ageYears: 42,
         gender: "MALE",
-        phone: `9832${String(ts).slice(-6)}`,
+        phone: `9832${String(randomInt(100000, 999999))}`,
         address: "101 Gate3 Confidential Street",
         emergencyContactName: "Guardian Iyer",
         emergencyContactPhone: "+91-98000-00302",
@@ -102,7 +105,41 @@ describe("Gate 3 — Real PostgreSQL DTO Projection & Bounded Pagination", () =>
     );
     iyerOnlyPatientId = iyerOnlyPat.id;
 
-    const slotBase = Date.now() + 7 * 24 * 60 * 60 * 1000;
+    // Pick randomized minute-aligned slots within the booking horizon and verify
+    // they are unoccupied so back-to-back CI passes (<60s apart) never collide
+    // inside normalizeSlotTimestamp()'s minute bucket.
+    const doctorIds = [doctorSharmaActor.doctorId!, doctorIyerActor.doctorId!];
+    let slotBase = 0;
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const offsetMinutes = randomInt(
+        2 * 24 * 60,
+        (MAX_BOOKING_HORIZON_DAYS - 2) * 24 * 60
+      );
+      const candidateBase =
+        Math.floor(Date.now() / 60_000) * 60_000 + offsetMinutes * 60_000;
+      const conflict = await prisma.appointment.findFirst({
+        where: {
+          doctorId: { in: doctorIds },
+          scheduledAt: {
+            in: [
+              new Date(candidateBase),
+              new Date(candidateBase + 15 * 60 * 1000),
+              new Date(candidateBase + 30 * 60 * 1000),
+            ],
+          },
+          status: { not: "CANCELLED" },
+        },
+        select: { id: true },
+      });
+      if (!conflict) {
+        slotBase = candidateBase;
+        break;
+      }
+    }
+    if (!slotBase) {
+      throw new Error("Could not allocate free Gate3 appointment slots");
+    }
+
     const sharmaAppt = await createAppointment(
       {
         patientId: sharedPatientId,
@@ -168,7 +205,7 @@ describe("Gate 3 — Real PostgreSQL DTO Projection & Bounded Pagination", () =>
 
     const ward = await prisma.ward.create({
       data: {
-        name: `Gate3 Test Ward ${ts}`,
+        name: `Gate3 Test Ward ${ts}-${uniq}`,
         type: "GENERAL",
         dailyRatePaise: 100000,
       },
@@ -177,7 +214,7 @@ describe("Gate 3 — Real PostgreSQL DTO Projection & Bounded Pagination", () =>
       data: {
         wardId: ward.id,
         roomNumber: "G3-1",
-        bedNumber: `G3-${String(ts).slice(-4)}`,
+        bedNumber: `G3-${uniq}`,
         type: "GENERAL",
         status: "AVAILABLE",
         dailyRatePaise: 100000,
@@ -212,7 +249,7 @@ describe("Gate 3 — Real PostgreSQL DTO Projection & Bounded Pagination", () =>
       {
         amountPaise: billed.balancePaise,
         mode: "UPI",
-        reference: `G3-PAY-${ts}`,
+        reference: `G3-PAY-${ts}-${uniq}`,
       },
       receptionActor
     );
