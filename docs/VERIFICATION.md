@@ -15,7 +15,7 @@ This document records **exact executed commands, CI runs, database migration sta
 | **Neon `production`** | `br-snowy-mountain-avv99u0g` · `neondb` · PG 18.7 | **`16`** (`20261215000000`–`20261219030000`) | `prisma migrate diff --exit-code`: `No difference detected.` · `PG_OBJECTS OK` · `PRIVILEGES OK` | `INVARIANTS OK`: `1` occupied bed == `1` active admission, `1` bill, `32` `AuditLog` trigger hashes · `AUDIT EXPORTS RECONCILED OK`: `8` `COMPLETE` checkpoints |
 | **Neon `audit-staging`** | `br-wild-block-av7xfwnw` · `himss_pg_test` · PG 18.7 | **`16`** (`20261215000000`–`20261219030000`) | `PG_OBJECTS OK` · `PRIVILEGES OK` | `INVARIANTS OK`: `51` occupied beds == `51` active admissions, `229` bills, `828` `AuditLog` trigger hashes (post-Sprint-1 PG run) |
 | **PITR Backup Branch** | `pre-increment2-20261219` (`br-nameless-term-avvzptk9`, `no_compute`) | Frozen at `12` (`parent_lsn: "0/23B8300"`) | Preserved read-only recovery point | Rehearsed via clone below (never modified directly) |
-| **Restore-Drill Clone** | `restore-drill-inc2-20261219` (`br-aged-moon-avq1tk3q`) | Migrated `12 -> 16` cleanly | `PRIVILEGES APPLIED` · `No difference detected.` · `PG_OBJECTS OK` · `PRIVILEGES OK` | `INVARIANTS OK`: `1` bed == `1` admission, `1` bill, `32` trigger hashes · `8` `COMPLETE` export checkpoints |
+| **Restore-Drill Clone** | `restore-drill-inc2-20261219` (`br-aged-moon-avq1tk3q`) | Migrated `12 -> 16` cleanly (**branch deleted post-drill**, `storage_deleted`) | `PRIVILEGES APPLIED` · `No difference detected.` · `PG_OBJECTS OK` · `PRIVILEGES OK` | `INVARIANTS OK`: `1` bed == `1` admission, `1` bill, `32` trigger hashes · `8` `COMPLETE` export checkpoints |
 | **GitHub Actions CI** | `mirror.gcr.io/library/postgres:18` (ephemeral container) | **`16`** applied from empty DB | `migrate status` + `migrate diff` + `PG_OBJECTS OK` + `PRIVILEGES OK` | `2x` consecutive full `test:pg` + `browser-verify` Playwright Chromium + `audit:verify:exports` + `verify:invariants` |
 
 ---
@@ -68,11 +68,36 @@ This document records **exact executed commands, CI runs, database migration sta
   - `PASS: Complete browser E2E, WCAG, responsive (375/768/1280), and Increment 2 refund flow succeeded (UHID=HIMS-2026-01354).`
   - Post-run cleanup: `[cleanup-browser-e2e] Cleaned 1 synthetic [PW-E2E] patient flow(s): HIMS-2026-01354` (append-only `AuditLog` left intact).
 - **Total Automated Test Footprint:** **`36` suites / `196` tests** (`28` Vitest / `145` + `8` real PostgreSQL / `51`) + Playwright Chromium E2E (`browser-verify`).
+- **GitHub Actions CI Run [`50373480798`](https://github.com/HarshkumarG007/HIMSS/actions/runs/50373480798) (`e12f8a3`):** `completed / success` (`verify: success`, `pg-verify: success`, `browser-verify: success`, `release: success`, `pg-staging: skipped`).
+- **Vercel Production (`dpl_4ABB3bjJQ56TeuLtB4KrfSeJD9VB`, `e12f8a3`):** `READY`.
+- **Live Read-Only Smoke Checks (`https://himss-portal.vercel.app`):**
+  - `GET /api/health` -> `200` (`db: "connected"`, `HSTS`, `COOP: same-origin`, `CORP: same-origin`, `no-store`, `nosniff`)
+  - `GET /api/nonexistent` -> `404 application/json` (`NOT_FOUND`)
+  - `POST /api/bills/x/refunds` (unauth, same-origin) -> `401 UNAUTHORIZED`
+  - `POST /api/auth/login` (>4 KB) -> `413 PAYLOAD_TOO_LARGE`
+  - `POST /api/bills/x/refunds` (cross-origin) -> `403 FORBIDDEN_ORIGIN`
+  - `GET /login` -> `200` (`HSTS`, `COOP`, `CORP`, `XFO: DENY`, `nosniff`, `CSP`)
 
 ---
 
-## 4. Open Deferred Items (Explicitly Out of Sprint 1 Scope)
-- **CSP Nonce Migration:** Removing `'unsafe-inline'` from `script-src` / `style-src` requires Next.js 16 dynamic nonce wiring and hydration validation across all 16 pages.
+## 4. Milestone 06 Stage C — Strict CSP Nonces (`ADR-028`), AXTree Audit, Compliance Pack & Walkthrough Video
+
+- **Strict Per-Request CSP Nonces (`src/proxy.ts`, `next.config.ts`, `src/app/layout.tsx`):**
+  - Removed static `'unsafe-inline'` CSP from `next.config.ts`; `src/proxy.ts` generates a 128-bit Web Crypto nonce per HTML request and emits `script-src 'self' 'nonce-<n>' 'strict-dynamic'` and `style-src 'self' 'nonce-<n>'` (zero `'unsafe-inline'`, Prisma-free middleware preserved).
+  - `/api/*` routes receive `default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'`.
+  - `src/app/layout.tsx` opts into `export const dynamic = "force-dynamic"` + `await headers()` so `/_not-found` and all HTML routes receive fresh per-request nonces.
+- **Verified Checks (Stage C):**
+  - `npm run typecheck && npm run lint`: Exit `0`
+  - `npx vitest run`: **`28` files / `145` tests passed** (`2.17s`), incl. proxy nonce rotation, zero `'unsafe-inline'`, and API `default-src 'none'` assertions
+  - `npm run build:webpack`: Exit `0` (`/_not-found` dynamically rendered `ƒ`)
+  - Playwright Chromium E2E (`verify_browser_e2e.py` under `hims_app` on `audit-staging`): `PASS` (`HIMS-2026-01355`, cleaned up cleanly) — verified distinct per-request CSP nonces, `0` `securitypolicyviolation` DOM events, `0` console/page/`5xx` errors, and CDP `Accessibility.getFullAXTree` landmark/name checks on `/login`, `/dashboard` (`1280px`), and open mobile drawer (`375px`).
+- **Temporary Neon Branch Cleanup:** Deleted `restore-drill-inc2-20261219` (`br-aged-moon-avq1tk3q`, `pending_state: "storage_deleted"`). Frozen recovery point `pre-increment2-20261219` (`br-nameless-term-avvzptk9`) remains intact.
+- **Enterprise Readiness Pack:** Added [docs/compliance/ENTERPRISE_READINESS_CHECKLIST.md](compliance/ENTERPRISE_READINESS_CHECKLIST.md).
+- **Walkthrough Video Asset:** Recorded silent `1280×800` H.264 demo (`1m54s`, `2.08 MB`, `13` chapters with embedded `mov_text` English subtitles + `.srt` sidecar) against isolated `audit-staging` at [docs/walkthrough/himss-demo-walkthrough.mp4](walkthrough/himss-demo-walkthrough.mp4) and [docs/walkthrough/himss-demo-walkthrough.srt](walkthrough/himss-demo-walkthrough.srt); synthetic record `HIMS-2026-01357` cleaned up afterwards.
+
+---
+
+## 5. Open Deferred Items (Human / Non-Code Sign-Offs)
+- **Optional Voiceover Narration:** Silent captioned `1m54s` MP4 walkthrough is recorded in `docs/walkthrough/`; record personal voiceover/upload URL into `docs/submission.md` when ready.
 - **Dev-Only Transitive Advisory:** `effect <=3.22.0` (`GHSA-7589-6fvf-x4pw`) under `prisma -> @prisma/config` (allowlisted until `2027-03-31`; never bundled into runtime).
-- **Walkthrough Video:** Manual 3–5 minute narrated demo recording (`docs/submission.md`).
-- **Pre-Production Clinical/Compliance Sign-Off:** Manual screen-reader testing (NVDA/JAWS/VoiceOver), external `180`-day CERT-In SIEM log archival, scheduled automated DR drills, private Vercel/Neon IAM review, and formal `DPDP Act 2023` governance.
+- **Pre-Production Clinical/Compliance Sign-Off:** See [docs/compliance/ENTERPRISE_READINESS_CHECKLIST.md](compliance/ENTERPRISE_READINESS_CHECKLIST.md) (manual NVDA/VoiceOver/TalkBack review, external `180`-day CERT-In SIEM log archival, scheduled automated DR drills, private Vercel/Neon IAM review, and formal `DPDP Act 2023` governance).

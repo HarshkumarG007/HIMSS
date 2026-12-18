@@ -18,6 +18,39 @@ const PROTECTED_PREFIXES = [
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+export const API_CONTENT_SECURITY_POLICY = [
+  "default-src 'none'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "object-src 'none'",
+].join("; ");
+
+export function generateCspNonce(): string {
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
+}
+
+export function buildPageContentSecurityPolicy(nonce: string): string {
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
+    `style-src 'self' 'nonce-${nonce}'`,
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "object-src 'none'",
+  ].join("; ");
+}
+
 function isSameOrigin(request: NextRequest): boolean {
   const forwardedHost = request.headers.get("x-forwarded-host");
   const expectedHost =
@@ -65,10 +98,15 @@ export async function proxy(request: NextRequest) {
             message: "Cross-origin mutating request rejected",
           },
         },
-        { status: 403 }
+        {
+          status: 403,
+          headers: { "Content-Security-Policy": API_CONTENT_SECURITY_POLICY },
+        }
       );
     }
-    return NextResponse.next();
+    const apiRes = NextResponse.next();
+    apiRes.headers.set("Content-Security-Policy", API_CONTENT_SECURITY_POLICY);
+    return apiRes;
   }
 
   const token = readSessionCookieToken(request.cookies);
@@ -78,13 +116,25 @@ export async function proxy(request: NextRequest) {
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
   );
 
+  const nonce = generateCspNonce();
+  const csp = buildPageContentSecurityPolicy(nonce);
+
   if (isProtected && !session) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", pathname);
-    return NextResponse.redirect(loginUrl);
+    const redirectRes = NextResponse.redirect(loginUrl);
+    redirectRes.headers.set("Content-Security-Policy", csp);
+    return redirectRes;
   }
 
-  return NextResponse.next();
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("Content-Security-Policy", csp);
+  const pageRes = NextResponse.next({
+    request: { headers: requestHeaders },
+  });
+  pageRes.headers.set("Content-Security-Policy", csp);
+  return pageRes;
 }
 
 export const config = {

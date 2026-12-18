@@ -1,5 +1,10 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import "./globals.css";
+
+// Force dynamic rendering so Next.js injects the per-request CSP nonce
+// from src/proxy.ts onto framework hydration scripts.
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "HIMSS Portal | Hospital Information & Management System",
@@ -7,11 +12,12 @@ export const metadata: Metadata = {
     "Full-stack Hospital Information Management System with role-based access, UHID registration, OPD scheduling, consultations, IPD bed allocation, integer-paise billing, and audited discharge workflows.",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  await headers();
   return (
     <html lang="en">
       <body className="min-h-screen antialiased">{children}</body>

@@ -454,6 +454,17 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
     const loginProxyRes = await proxy(loginReqWithCookie);
     expect(loginProxyRes.status).toBe(200);
     expect(loginProxyRes.headers.get("location")).toBeNull();
+
+    // Per-request cryptographic CSP nonce without 'unsafe-inline' + locked-down API CSP
+    const csp1 = loginProxyRes.headers.get("content-security-policy") ?? "";
+    const loginProxyRes2 = await proxy(loginReqWithCookie);
+    const csp2 = loginProxyRes2.headers.get("content-security-policy") ?? "";
+    expect(csp1).toContain("'strict-dynamic'");
+    expect(csp1).toContain("'nonce-");
+    expect(csp1).not.toContain("'unsafe-inline'");
+    expect(csp1).not.toBe(csp2);
+    expect(sameRes.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(crossRes.headers.get("content-security-policy")).toContain("default-src 'none'");
   });
 
   it("never exposes passwordHash in login or user management responses", async () => {

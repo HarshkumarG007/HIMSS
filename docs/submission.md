@@ -11,6 +11,8 @@
   - Endpoint reference: [docs/api.md](api.md)
   - OpenAPI 3.0 spec: [docs/openapi.yaml](openapi.yaml)
   - Postman collection: [docs/postman_collection.json](postman_collection.json)
+  - Automated walkthrough video (`1m54s`, `1280×800` H.264, embedded English chapter subtitles): [docs/walkthrough/himss-demo-walkthrough.mp4](walkthrough/himss-demo-walkthrough.mp4) · [`.srt` subtitles](walkthrough/himss-demo-walkthrough.srt)
+  - Enterprise readiness checklist: [docs/compliance/ENTERPRISE_READINESS_CHECKLIST.md](compliance/ENTERPRISE_READINESS_CHECKLIST.md)
 
 ## Demo Credentials (Synthetic Data Only)
 | Role | Email | Password |

@@ -1,0 +1,51 @@
+1
+00:00:00,500 --> 00:00:03,500
+1. Login (/login): Strict nonce CSP, __Host- HTTPS cookies, RBAC demo roles
+
+2
+00:00:11,700 --> 00:00:14,700
+2. Dashboard (/dashboard): Live KPIs & SSR-hydrated role-aware navigation
+
+3
+00:00:20,500 --> 00:00:23,700
+3. Patients (/patients): Registered HIMS-2026-01357 via lock-free per-year sequence & NFKC advisory lock
+
+4
+00:00:27,800 --> 00:00:30,800
+4. Appointments (/appointments): IST 30-min slot guarded by partial unique index
+
+5
+00:00:42,400 --> 00:00:45,600
+5. Consultations (/consultations): DOCTOR-only clinical notes locked post-save
+
+6
+00:00:53,100 --> 00:00:55,600
+6. Wards & Beds (/wards): Real-time ward occupancy & bed availability matrix
+
+7
+00:01:02,200 --> 00:01:05,400
+7. IPD Admission (/admissions): FOR UPDATE NOWAIT bed lock + auto-created Bill
+
+8
+00:01:14,300 --> 00:01:17,300
+8. Itemized Billing (/billing/[id]): Integer-paise INR math & 5% GST
+
+9
+00:01:18,900 --> 00:01:21,700
+9. Discharge Gate (/discharges): Server-side BLOCKED while dues remain
+
+10
+00:01:26,700 --> 00:01:29,500
+10. Settlement (/billing/[id]): Idempotent payment settled to PAID (INR 0.00 balance)
+
+11
+00:01:34,600 --> 00:01:37,400
+11. Discharge Complete: Admission -> DISCHARGED & Bed released to AVAILABLE
+
+12
+00:01:38,400 --> 00:01:41,400
+12. Patient Profile (/patients/[id]): Complete 6-stage JourneyRail timeline
+
+13
+00:01:50,900 --> 00:01:54,400
+13. Admin Audit Logs (/audit-logs): Immutable DB SHA-256 chain & WebCrypto export check

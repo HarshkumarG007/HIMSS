@@ -256,6 +256,44 @@ def check_wcag_and_layout(page: Page, route_label: str, viewport_w: int, check_c
         )
 
 
+def check_ax_tree(context, page: Page, route_label: str, require_nav: bool) -> None:
+    cdp = context.new_cdp_session(page)
+    try:
+        res = cdp.send("Accessibility.getFullAXTree")
+    finally:
+        cdp.detach()
+    nodes = res.get("nodes", [])
+    has_main = False
+    has_nav = False
+    has_h1 = False
+    unnamed_interactive: list[str] = []
+    interactive_roles = {"button", "link", "textbox", "combobox", "searchbox"}
+    for n in nodes:
+        if n.get("ignored"):
+            continue
+        role = (n.get("role") or {}).get("value", "")
+        name = ((n.get("name") or {}).get("value") or "").strip()
+        if role == "main":
+            has_main = True
+        elif role == "navigation":
+            has_nav = True
+        elif role == "heading":
+            for prop in n.get("properties", []):
+                if prop.get("name") == "level" and (prop.get("value") or {}).get("value") == 1:
+                    has_h1 = True
+        if role in interactive_roles and not name:
+            unnamed_interactive.append(f"{role} (axId={n.get('nodeId')})")
+
+    assert_true(has_main, f"[{route_label}] AXTree missing 'main' landmark")
+    if require_nav:
+        assert_true(has_nav, f"[{route_label}] AXTree missing 'navigation' landmark")
+    assert_true(has_h1, f"[{route_label}] AXTree missing level-1 heading")
+    assert_true(
+        len(unnamed_interactive) == 0,
+        f"[{route_label}] AXTree has unnamed interactive nodes: {unnamed_interactive[:10]}",
+    )
+
+
 def wait_settled(page: Page) -> None:
     page.wait_for_load_state("domcontentloaded")
     # Wait for loading skeletons to disappear if rendered
@@ -322,15 +360,33 @@ def run_suite() -> None:
         context = browser.new_context(viewport={"width": 1280, "height": 800})
         page = context.new_page()
         page.set_default_timeout(TIMEOUT_MS)
+        page.add_init_script(
+            """() => {
+              window.__cspViolations = [];
+              document.addEventListener('securitypolicyviolation', (e) => {
+                window.__cspViolations.push(e.violatedDirective + ':' + (e.blockedURI || e.sourceFile || 'inline'));
+              });
+            }"""
+        )
         tracker.attach(page)
 
         try:
-            # 1. Unauthenticated redirect & login A11y + failed login alert + Tab focus
-            log("1. Testing unauthenticated redirect, login accessibility, and invalid credential alert...")
-            page.goto(f"{BASE_URL}/dashboard", wait_until="domcontentloaded")
+            # 1. Unauthenticated redirect, nonce CSP rotation, AXTree & login A11y + failed login alert + Tab focus
+            log("1. Testing unauthenticated redirect, CSP nonce rotation, AXTree, login accessibility, and invalid credential alert...")
+            r1 = page.goto(f"{BASE_URL}/login", wait_until="domcontentloaded")
+            assert_true(r1 is not None, "Expected response for /login")
+            csp1 = r1.headers.get("content-security-policy", "")
+            assert_true("'strict-dynamic'" in csp1 and "'nonce-" in csp1, f"Expected nonce CSP on /login, got: {csp1!r}")
+            assert_true("'unsafe-inline'" not in csp1, f"Unexpected 'unsafe-inline' in CSP: {csp1!r}")
+            r2 = page.goto(f"{BASE_URL}/dashboard", wait_until="domcontentloaded")
             page.wait_for_url(re.compile(r".*/login\?next=%2Fdashboard"), timeout=TIMEOUT_MS)
+            csp2 = r2.headers.get("content-security-policy", "") if r2 else ""
+            assert_true(csp2 != csp1 and "'nonce-" in csp2, "Expected distinct per-request CSP nonces across HTML responses")
             wait_settled(page)
             check_wcag_and_layout(page, "/login", 1280, check_contrast=True)
+            check_ax_tree(context, page, "/login", require_nav=False)
+            csp_violations = page.evaluate("() => window.__cspViolations || []")
+            assert_true(len(csp_violations) == 0, f"CSP violations on /login: {csp_violations}")
 
             # Verify keyboard Tab navigation on Login form
             page.locator("#email").focus()
@@ -373,6 +429,8 @@ def run_suite() -> None:
                 page.goto(f"{BASE_URL}{route}", wait_until="domcontentloaded")
                 wait_settled(page)
                 check_wcag_and_layout(page, route, 1280, check_contrast=True)
+                if route == "/dashboard":
+                    check_ax_tree(context, page, "/dashboard", require_nav=True)
 
                 page.set_viewport_size({"width": 768, "height": 1024})
                 check_wcag_and_layout(page, route, 768, check_contrast=False)
@@ -384,6 +442,7 @@ def run_suite() -> None:
                     menu_btn = page.get_by_role("button", name="Open navigation menu")
                     menu_btn.wait_for(state="visible", timeout=TIMEOUT_MS)
                     menu_btn.click()
+                    check_ax_tree(context, page, "/dashboard-mobile-drawer", require_nav=True)
                     close_btn = page.get_by_role("button", name="Close navigation menu")
                     close_btn.wait_for(state="visible", timeout=TIMEOUT_MS)
                     close_btn.click()
@@ -695,8 +754,13 @@ def run_suite() -> None:
                 state="visible", timeout=TIMEOUT_MS
             )
 
+            csp_violations_final = page.evaluate("() => window.__cspViolations || []")
+            assert_true(
+                len(csp_violations_final) == 0,
+                f"CSP violations observed during E2E flow: {csp_violations_final}",
+            )
             tracker.assert_clean()
-            log(f"PASS: Complete browser E2E, WCAG, responsive (375/768/1280), and Increment 2 refund flow succeeded (UHID={uhid}).")
+            log(f"PASS: Complete browser E2E, CSP nonce, AXTree, WCAG, responsive (375/768/1280), and Increment 2 refund flow succeeded (UHID={uhid}).")
         finally:
             context.close()
             browser.close()
