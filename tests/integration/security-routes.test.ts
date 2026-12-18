@@ -671,5 +671,13 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
         }),
       })
     );
+
+    // R2: invalid, negative, zero, empty, and INT8-overflow cursors return 400 (never 500)
+    for (const bad of ["abc", "-1", "0", "", "99999999999999999999999"]) {
+      const badRes = await exportAuditLogs(
+        makeReq(`/api/audit-logs/export?cursor=${encodeURIComponent(bad)}`, "GET")
+      );
+      expect(badRes.status).toBe(400);
+    }
   });
 });

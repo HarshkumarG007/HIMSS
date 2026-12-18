@@ -7,6 +7,7 @@ import {
   generateEd25519AuditKeypair,
   serializeCanonicalAuditPayload,
   verifyAuditExportBundle,
+  verifyPageSet,
   type AuditRecordInput,
 } from "@/lib/audit-export";
 
@@ -285,5 +286,97 @@ describe("Milestone 03 — Tamper-Evident SHA-256 Hash-Chained Audit Exports", (
     });
     expect(checkpointBad.valid).toBe(false);
     expect(checkpointBad.errors.join(" ")).toContain("CHECKPOINT_ANCHOR_MISMATCH");
+
+    // R1: standalone non-genesis page without checkpoint fails closed, while verifyPageSet passes
+    const isolatedPage2 = verifyAuditExportBundle({
+      jsonlContent: batch2.jsonlContent,
+      manifest: batch2.manifest,
+      publicKeyPem: legKp.publicKeyPem,
+    });
+    expect(isolatedPage2.valid).toBe(false);
+    expect(isolatedPage2.errors.join(" ")).toContain("NON_GENESIS_PAGE_UNVERIFIED");
+
+    expect(
+      verifyPageSet([original, batch2], {
+        publicKeyPem: legKp.publicKeyPem,
+        requireSignature: true,
+      })
+    ).toEqual({ ok: true, brokenAtPage: null, errors: [] });
+  });
+
+  it("R1 & R5: rejects purged rows across multi-page exports and emits verificationCommand metadata", () => {
+    const recs = sampleRecords().map((r, i) => ({ ...r, dbSeq: BigInt(i + 1) }));
+    const p1 = buildAuditExportBundle(recs.slice(0, 2), {
+      exportId: "exp_r1_1",
+      ordering: "seq ASC",
+      startSeq: 0,
+      nextExpectedDbSeq: "3",
+      totalRecords: 3,
+      totalRecordsExact: true,
+      signing: { mode: "unsigned" },
+    });
+    expect(p1.manifest.metadata.verificationCommand).toContain("--allow-unsigned");
+
+    // Clean continuation page 2
+    const p2Valid = buildAuditExportBundle(recs.slice(2), {
+      exportId: "exp_r1_2",
+      ordering: "seq ASC",
+      startSeq: 2,
+      chainStartAnchor: p1.manifest.integrity.lastRecordHash!,
+      predecessorLastRecordHash: p1.manifest.integrity.lastRecordHash!,
+      totalRecords: 3,
+      totalRecordsExact: true,
+      signing: { mode: "unsigned" },
+    });
+    expect(
+      verifyPageSet(
+        [
+          { ...p1, hasMore: true, totalRecords: 3 },
+          { ...p2Valid, hasMore: false, totalRecords: 3 },
+        ],
+        { requireContiguousDbSeq: true }
+      )
+    ).toEqual({ ok: true, brokenAtPage: null, errors: [] });
+
+    // Standalone page 2 alone must fail verification (NON_GENESIS_PAGE_UNVERIFIED)
+    expect(
+      verifyAuditExportBundle({
+        jsonlContent: p2Valid.jsonlContent,
+        manifest: p2Valid.manifest,
+        allowUnsigned: true,
+      }).valid
+    ).toBe(false);
+
+    // Purged row simulation: row dbSeq=3 deleted before p2 -> dbSeq=4 breaks page set
+    const p2Purged = buildAuditExportBundle(
+      [
+        {
+          id: "aud_04",
+          dbSeq: BigInt(4),
+          actorUserId: "user_admin_1",
+          action: "POST_PURGE",
+          entityType: "Patient",
+          entityId: "p_4",
+          details: {},
+          createdAt: "2026-12-17T06:05:00.000Z",
+        },
+      ],
+      {
+        exportId: "exp_r1_purged",
+        ordering: "seq ASC",
+        startSeq: 2,
+        chainStartAnchor: p1.manifest.integrity.lastRecordHash!,
+        predecessorLastRecordHash: p1.manifest.integrity.lastRecordHash!,
+        totalRecords: 3,
+        totalRecordsExact: false,
+        signing: { mode: "unsigned" },
+      }
+    );
+    const purgedCheck = verifyPageSet([
+      { ...p1, hasMore: true, totalRecords: 3 },
+      { ...p2Purged, hasMore: false, totalRecords: 3 },
+    ]);
+    expect(purgedCheck.ok).toBe(false);
+    expect(purgedCheck.brokenAtPage).toBe(1);
   });
 });

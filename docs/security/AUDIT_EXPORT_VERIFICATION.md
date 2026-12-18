@@ -54,6 +54,15 @@ flowchart LR
    - Offline verifier [`verifyAuditExportBundle`](../../src/lib/audit-export.ts) requires **zero PostgreSQL dependencies or connectivity**, and rejects unsigned manifests by default.
    - Passing `--checkpoint` asserts continuity (`chainStartAnchor` or `firstRecordId`/`firstRecordHash`) against externally retained prior checkpoints.
 
+5. **UI-Downloaded Runtime Snapshots (`hash-chain-only` vs. `--allow-unsigned`):**
+   - Because runtime Next.js connections use `hims_app` without storing long-term Ed25519 private keys inside application env vars, bundles downloaded from `/audit-logs` (`GET /api/audit-logs/export`) default to `"unsigned"` (`level: "hash-chain-only"`).
+   - `npm run audit:verify` **rejects unsigned bundles by default** (`UNSIGNED_REJECTED`) so tampering or accidental stripped signatures fail closed.
+   - To verify a UI-downloaded bundle locally, pass `--allow-unsigned` explicitly (also baked into `manifest.metadata.verificationCommand`):
+     ```bash
+     npm run audit:verify -- --dir ./audit-export-<id> --allow-unsigned
+     ```
+   - Multi-page paginated exports chain across pages via `chainStartAnchor === previous.lastRecordHash` and must be verified together with `verifyPageSet(pages)` (an isolated page `2+` fails standalone `verifyAuditExportBundle` without a predecessor checkpoint).
+
 ---
 
 ## 4. Tamper Detection Coverage

@@ -15,6 +15,9 @@
 - **State Transitions:** Appointment and Bed status transition validators.
 
 ## 3. Database Integration & Concurrency Tests
+- **Connection URL Split (Production Pooler vs. Direct Test Endpoint):**
+  - Application/Vercel runtime (`DATABASE_URL`) uses Neon's PgBouncer `-pooler` endpoint for short, stateless serverless queries.
+  - Real PostgreSQL integration suites (`PG_TEST_DATABASE_URL`, `npm run test:pg`) MUST target Neon's **direct** non-pooler endpoint (or local Docker/CI `postgres:18`), because tests hold multi-statement interactive transactions (`FOR UPDATE`, `pg_advisory_xact_lock`, `SET LOCAL ROLE`) that require single-backend session affinity without PgBouncer transaction-mode pooling disconnects. `tests/pg/pg-test-helper.ts` pairs this with `max: 16` and `connectionTimeoutMillis: 10000` (`< 15s` maxWait / `25s` TX timeout) and `vitest.pg.config.ts` runs single-fork (`pool: "forks"`, `maxWorkers: 1`, `fileParallelism: false`).
 - **Patient Creation & Search:** Unique UHID persisted; duplicate `(fullName, phone)` rejected (`409`).
 - **Appointment Slot Conflict:** Booking two active appointments for the same doctor and timestamp fails with `409`; booking after `CANCELLED` succeeds.
 - **Consultation Atomicity:** Saving consultation persists `PrescriptionItem[]` and updates `Appointment.status` to `COMPLETED`.

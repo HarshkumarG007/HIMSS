@@ -5,6 +5,8 @@ on:
     branches: [main, "release/**"]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: "15 2 * * *"
   workflow_dispatch:
 
 jobs:
@@ -42,12 +44,8 @@ jobs:
       - name: Production build
         run: npm run build
 
-      - name: Dependency vulnerability gate (critical runtime)
-        run: npm audit --omit=dev --audit-level=critical
-
-      - name: Dependency vulnerability report (high)
-        continue-on-error: true
-        run: npm audit --omit=dev --audit-level=high
+      - name: Dependency vulnerability gate (critical=0 + non-expired high allowlist)
+        run: npm run audit:deps
 
   pg-verify:
     runs-on: ubuntu-latest
@@ -89,25 +87,33 @@ jobs:
       - name: Deploy migrations to clean PostgreSQL 18 database
         run: npx prisma migrate deploy
 
-      - name: Check migration status (no drift / pending)
-        run: npx prisma migrate status
+      - name: Check migration status & schema parity (no drift / pending)
+        run: |
+          npx prisma migrate status
+          npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
 
       - name: Verify custom PostgreSQL indexes, CHECK constraints, and triggers
         run: npm run verify:pg-objects
 
-      - name: Apply & verify PostgreSQL privilege separation roles
+      - name: Apply & verify PostgreSQL privilege separation roles + append-only export checks
         run: |
           npx tsx scripts/apply-privilege-separation.ts --create-local-roles
           npm run verify:privileges
+          npm run verify:pg-objects
 
       - name: Seed synthetic baseline data
         run: npx prisma db seed
 
-      - name: Run unmocked PostgreSQL concurrency and security suite
-        run: npm run test:pg
+      - name: Run unmocked PostgreSQL concurrency and security suite (Pass 1 of 2)
+        run: npx vitest run --config vitest.pg.config.ts
 
-      - name: Verify database and billing invariants post-test
-        run: npm run verify:invariants
+      - name: Run unmocked PostgreSQL concurrency and security suite (Pass 2 of 2)
+        run: npx vitest run --config vitest.pg.config.ts
+
+      - name: Reconcile AuditExport checkpoints & verify database/billing invariants
+        run: |
+          npm run audit:verify:exports
+          npm run verify:invariants
 
       - name: Export and offline-verify hash-chained AuditLog bundle (Milestone 03 + Batch 1)
         run: |
@@ -121,3 +127,70 @@ jobs:
             exit 1
           fi
           env -u DATABASE_URL -u PG_TEST_DATABASE_URL -u AUDIT_EXPORT_DATABASE_URL npm run audit:verify -- --dir /tmp/himss-audit-unsigned --allow-unsigned | grep -q "level=hash-chain-only"
+
+  pg-staging:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies & generate Prisma client
+        run: |
+          npm ci
+          npx prisma generate
+
+      - name: Run Neon staging compatibility & scale checks (when secret is configured)
+        env:
+          PG_TEST_DATABASE_URL: ${{ secrets.PG_STAGING_TEST_DATABASE_URL }}
+          PG_AUDIT_READER_TEST_DATABASE_URL: ${{ secrets.PG_STAGING_AUDIT_READER_URL }}
+        run: |
+          if [ -z "$PG_TEST_DATABASE_URL" ]; then
+            echo "::notice::PG_STAGING_TEST_DATABASE_URL not configured; skipping nightly Neon compatibility run."
+            exit 0
+          fi
+          DATABASE_URL="$PG_TEST_DATABASE_URL" npm run verify:pg-objects
+          DATABASE_URL="$PG_TEST_DATABASE_URL" npm run verify:privileges
+          npx vitest run --config vitest.pg.config.ts
+          npm run verify:audit-scale
+          DATABASE_URL="$PG_TEST_DATABASE_URL" npm run verify:invariants
+
+  release:
+    needs: [verify, pg-verify]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Deploy migrations and verify production invariants (when MIGRATION_DATABASE_URL secret is configured)
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+        run: |
+          if [ -z "$MIGRATION_DATABASE_URL" ]; then
+            echo "::notice::MIGRATION_DATABASE_URL secret not configured in GitHub production environment; skipping automated production migration check."
+            exit 0
+          fi
+          DATABASE_URL="$MIGRATION_DATABASE_URL" npx prisma migrate deploy
+          DATABASE_URL="$MIGRATION_DATABASE_URL" npx prisma migrate status
+          DATABASE_URL="$MIGRATION_DATABASE_URL" npm run verify:pg-objects
+          DATABASE_URL="$MIGRATION_DATABASE_URL" npm run verify:privileges

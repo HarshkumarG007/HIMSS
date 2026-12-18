@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import {
   clearSessionCookie,
-  SESSION_COOKIE_NAME,
+  readSessionCookieToken,
   verifySessionToken,
 } from "@/lib/auth";
 import { handleApiError, ok } from "@/lib/api-response";
@@ -10,7 +10,7 @@ import { prisma } from "@/lib/prisma";
 export async function POST() {
   try {
     const cookieStore = await cookies();
-    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    const token = readSessionCookieToken(cookieStore);
     if (token) {
       const payload = await verifySessionToken(token);
       if (payload?.sub) {

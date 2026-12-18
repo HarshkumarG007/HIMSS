@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/session-token";
+import { readSessionCookieToken, verifySessionToken } from "@/lib/session-token";
 
 const PROTECTED_PREFIXES = [
   "/dashboard",
@@ -71,7 +71,7 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const token = readSessionCookieToken(request.cookies);
   const session = token ? await verifySessionToken(token) : null;
 
   const isProtected = PROTECTED_PREFIXES.some(

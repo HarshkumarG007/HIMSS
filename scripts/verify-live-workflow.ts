@@ -8,12 +8,17 @@ class CookieJar {
   private cookieHeader = "";
 
   updateFromResponse(res: Response) {
-    const setCookie = res.headers.get("set-cookie");
-    if (!setCookie) return;
-    const parts = setCookie.split(",").map((chunk) => chunk.split(";")[0].trim());
-    const sessionPair = parts.find((p) => p.startsWith("hims_session="));
-    if (sessionPair) {
-      this.cookieHeader = sessionPair;
+    const rawList =
+      res.headers.getSetCookie?.() ??
+      (res.headers.get("set-cookie") ? [res.headers.get("set-cookie")!] : []);
+    for (const raw of rawList) {
+      const pair = raw.split(";")[0]?.trim();
+      if (
+        pair &&
+        (pair.startsWith("__Host-hims_session=") || pair.startsWith("hims_session="))
+      ) {
+        this.cookieHeader = pair;
+      }
     }
   }
 

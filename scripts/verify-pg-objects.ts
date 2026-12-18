@@ -181,8 +181,43 @@ async function main() {
     );
   }
 
+  // R8: Ensure per-year sequences hold >= 1 full calendar year of provisioning headroom
+  const currentYear = new Date().getUTCFullYear();
+  const uhidYears = [...seqSet]
+    .map((s) => /^uhid_(\d{4})_seq$/.exec(s))
+    .filter((m): m is RegExpExecArray => Boolean(m))
+    .map((m) => Number(m[1]));
+  const billYears = [...seqSet]
+    .map((s) => /^bill_(\d{4})_seq$/.exec(s))
+    .filter((m): m is RegExpExecArray => Boolean(m))
+    .map((m) => Number(m[1]));
+  const maxUhidYear = uhidYears.length > 0 ? Math.max(...uhidYears) : 0;
+  const maxBillYear = billYears.length > 0 ? Math.max(...billYears) : 0;
+  if (maxUhidYear <= currentYear || maxBillYear <= currentYear) {
+    throw new Error(
+      `SEQUENCE WINDOW HEADROOM LOW: current UTC year=${currentYear}, max uhid year=${maxUhidYear}, max bill year=${maxBillYear}; ship an additive sequence migration with >=1 year headroom.`
+    );
+  }
+
+  // R4: Assert runtime hims_app holds zero UPDATE/DELETE/TRUNCATE on append-only AuditLog & AuditExport
+  const appMutGrants = await prisma.$queryRaw<
+    Array<{ table_name: string; privilege_type: string }>
+  >`
+    SELECT table_name::text AS table_name, privilege_type::text AS privilege_type
+    FROM information_schema.role_table_grants
+    WHERE table_schema = 'public'
+      AND grantee = 'hims_app'
+      AND table_name IN ('AuditLog', 'AuditExport')
+      AND privilege_type IN ('UPDATE', 'DELETE', 'TRUNCATE')
+  `;
+  if (appMutGrants.length > 0) {
+    throw new Error(
+      `AUDIT APPEND-ONLY VIOLATION: hims_app holds prohibited grants: ${JSON.stringify(appMutGrants)}`
+    );
+  }
+
   console.log(
-    `PG_OBJECTS OK: ${REQUIRED_PARTIAL_INDEXES.length} partial unique indexes, ${REQUIRED_E1_INDEXES.length} security/identity indexes, ${REQUIRED_GATE3_INDEXES.length} Gate 3 performance indexes, ${REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES.length} payment idempotency unique index, ${REQUIRED_CHECK_CONSTRAINTS.length} CHECK constraints, ${REQUIRED_SEQUENCES.length} sequences, ${REQUIRED_FUNCTIONS.length} SECURITY DEFINER helpers, AuditLog immutability trigger, and nullable ON DELETE SET NULL FKs verified.`
+    `PG_OBJECTS OK: ${REQUIRED_PARTIAL_INDEXES.length} partial unique indexes, ${REQUIRED_E1_INDEXES.length} security/identity indexes, ${REQUIRED_GATE3_INDEXES.length} Gate 3 performance indexes, ${REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES.length} payment idempotency unique index, ${REQUIRED_CHECK_CONSTRAINTS.length} CHECK constraints, ${REQUIRED_SEQUENCES.length} sequences (headroom through ${Math.min(maxUhidYear, maxBillYear)}), ${REQUIRED_FUNCTIONS.length} SECURITY DEFINER helpers, AuditLog immutability trigger, AuditExport append-only grant check, and nullable ON DELETE SET NULL FKs verified.`
   );
 }
 

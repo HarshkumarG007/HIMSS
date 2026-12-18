@@ -19,13 +19,15 @@ import type { Prisma } from "@/generated/prisma/client";
 import { assertRole } from "@/lib/rbac";
 
 describe("UHID and Bill number formatting", () => {
-  it("formats UHID with 5-digit zero padding", () => {
+  it("formats UHID with 5-digit zero padding up to 99,999", () => {
     expect(formatUhid(2026, 1)).toBe("HIMS-2026-00001");
     expect(formatUhid(2026, 42)).toBe("HIMS-2026-00042");
+    expect(formatUhid(2030, 99_999)).toBe("HIMS-2030-99999");
   });
 
-  it("formats bill numbers with 5-digit zero padding", () => {
+  it("formats bill numbers with 5-digit zero padding up to 99,999", () => {
     expect(formatBillNumber(2026, 7)).toBe("BILL-2026-00007");
+    expect(formatBillNumber(2030, 99_999)).toBe("BILL-2030-99999");
   });
 
   it("rejects non-positive and >99999 sequence numbers", () => {

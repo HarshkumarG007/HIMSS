@@ -12,6 +12,7 @@ const { prismaMock } = vi.hoisted(() => ({
       findFirst: vi.fn(),
       create: vi.fn(),
     },
+    $queryRaw: vi.fn(),
   },
 }));
 
@@ -59,45 +60,40 @@ describe("Batch 1 B1.1 — Audit Export Decoupling, Failure Safety & BigInt Seri
     expect(prismaMock.auditLog.create).not.toHaveBeenCalled();
   });
 
-  it("rejects non-numeric cursors with 400 BAD_REQUEST before querying PostgreSQL", async () => {
-    await expect(
-      exportAuditLogsSnapshot(adminActor, { cursor: "abc-not-bigint" })
-    ).rejects.toMatchObject({
-      statusCode: 400,
-      code: "BAD_REQUEST",
-    });
-
-    await expect(
-      exportAuditLogsSnapshot(adminActor, { cursor: "-5" })
-    ).rejects.toMatchObject({
-      statusCode: 400,
-      code: "BAD_REQUEST",
-    });
+  it("rejects non-numeric, zero, negative, empty, and INT8-overflow cursors with 400 BAD_REQUEST before querying PostgreSQL", async () => {
+    for (const badCursor of ["abc-not-bigint", "-5", "-1", "0", "", "99999999999999999999999"]) {
+      await expect(
+        exportAuditLogsSnapshot(adminActor, { cursor: badCursor })
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        code: "BAD_REQUEST",
+      });
+    }
 
     expect(prismaMock.auditLog.findMany).not.toHaveBeenCalled();
   });
 
-  it("defaults limit to 2000, caps max at 5000, returns BigInt-safe JSON with cursor stitching", async () => {
-    // 1. Default take = 2000 + 1
-    prismaMock.auditLog.count.mockResolvedValueOnce(0);
+  it("defaults limit to 2000, caps max at 5000, uses approxRowCount on non-truncated cursor tail, and returns BigInt-safe JSON", async () => {
+    // 1. Default take = 2000 + 1 (page 1 fits entirely -> exact total = 0 without extra count())
     prismaMock.auditLog.findMany.mockResolvedValueOnce([]);
     const emptySnap = await exportAuditLogsSnapshot(adminActor);
     expect(prismaMock.auditLog.findMany).toHaveBeenLastCalledWith(
       expect.objectContaining({ take: 2001 })
     );
+    expect(prismaMock.auditLog.count).not.toHaveBeenCalled();
+    expect(emptySnap.totalRecordsExact).toBe(true);
     expect(() => JSON.stringify(emptySnap)).not.toThrow();
     expect(emptySnap.nextCursor).toBeNull();
     expect(emptySnap.hasMore).toBe(false);
 
     // 2. Excess limit clamps to 5000 (+1 probe)
-    prismaMock.auditLog.count.mockResolvedValueOnce(0);
     prismaMock.auditLog.findMany.mockResolvedValueOnce([]);
     await exportAuditLogsSnapshot(adminActor, { limit: 99_999 });
     expect(prismaMock.auditLog.findMany).toHaveBeenLastCalledWith(
       expect.objectContaining({ take: 5001 })
     );
 
-    // 3. Cursor chaining uses completed AuditExport checkpoint hash & startSeq cleanly
+    // 3. Truncated cursor continuation -> exact count() + predecessor anchor + nextExpectedDbSeq
     prismaMock.auditLog.count.mockResolvedValueOnce(5);
     prismaMock.auditLog.findMany.mockResolvedValueOnce([
       {
@@ -135,11 +131,43 @@ describe("Batch 1 B1.1 — Audit Export Decoupling, Failure Safety & BigInt Seri
 
     expect(() => JSON.stringify(page2)).not.toThrow();
     expect(page2.manifest.metadata.chainStartAnchor).toBe("a".repeat(64));
+    expect(page2.manifest.metadata.predecessorLastRecordHash).toBe("a".repeat(64));
+    expect(page2.manifest.metadata.nextExpectedDbSeq).toBe("9007199254740994");
+    expect(page2.manifest.metadata.totalRecordsExact).toBe(true);
     expect(page2.manifest.integrity.firstSeq).toBe(3);
     expect(page2.manifest.integrity.lastSeq).toBe(3);
     expect(page2.nextCursor).toBe("9007199254740993");
     expect(page2.hasMore).toBe(true);
     expect(prismaMock.auditLog.create).not.toHaveBeenCalled();
+
+    // 4. Non-truncated tail cursor page -> approx reltuples estimate without count() seq scan
+    prismaMock.auditLog.count.mockClear();
+    prismaMock.auditLog.findMany.mockResolvedValueOnce([
+      {
+        id: "aud_p3_1",
+        seq: BigInt("9007199254740994"),
+        actorUserId: "admin_decouple_1",
+        action: "DISCHARGE_COMPLETED",
+        entityType: "Discharge",
+        entityId: "d_1",
+        details: {},
+        createdAt: new Date("2026-12-18T01:01:00.000Z"),
+      },
+    ]);
+    prismaMock.auditExport.findFirst.mockResolvedValueOnce({
+      lastRecordHash: "b".repeat(64),
+      startSeq: 3,
+      recordCount: 1,
+    });
+    prismaMock.$queryRaw.mockResolvedValueOnce([{ est: BigInt(500000) }]);
+    const tailPage = await exportAuditLogsSnapshot(adminActor, {
+      limit: 50,
+      cursor: "9007199254740993",
+    });
+    expect(prismaMock.auditLog.count).not.toHaveBeenCalled();
+    expect(tailPage.totalRecords).toBe(500000);
+    expect(tailPage.totalRecordsExact).toBe(false);
+    expect(tailPage.manifest.metadata.totalRecordsExact).toBe(false);
   });
 
   it("projects listAuditLogs cleanly without raw BigInt seq columns", async () => {

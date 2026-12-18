@@ -28,6 +28,7 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
 };
 
 const EXPECTED_AUDIT_READER_GRANTS: Record<string, string[]> = {
+  AuditExport: ["SELECT"],
   AuditLog: ["SELECT"],
 };
 
@@ -221,7 +222,7 @@ async function main() {
     }
 
     console.log(
-      `PRIVILEGES OK: hims_app (16 operational tables; 6 append-only; 2 deletable; ${sequencePrivs.length} USAGE-only sequences; 2 SECURITY DEFINER sequence helpers; 0 _prisma_migrations) & hims_audit_reader (AuditLog SELECT-only) verified.`
+      `PRIVILEGES OK: hims_app (16 operational tables; 6 append-only; 2 deletable; ${sequencePrivs.length} USAGE-only sequences; 2 SECURITY DEFINER sequence helpers; 0 _prisma_migrations) & hims_audit_reader (AuditLog + AuditExport SELECT-only) verified.`
     );
   } finally {
     await prisma.$disconnect();

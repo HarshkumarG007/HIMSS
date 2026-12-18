@@ -1,6 +1,7 @@
 import { Prisma, type AppointmentStatus } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getIstDayRange } from "@/lib/ist";
+import { MAX_BOOKING_HORIZON_DAYS } from "@/validators/appointment";
 import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 import { normalizePagination } from "@/validators/common";
@@ -99,6 +100,15 @@ export async function createAppointment(
     throw unprocessable(
       "Appointment date and time cannot be more than 1 hour in the past",
       "PAST_APPOINTMENT_DATE"
+    );
+  }
+  const maxHorizon = new Date(
+    Date.now() + MAX_BOOKING_HORIZON_DAYS * 24 * 60 * 60 * 1000
+  );
+  if (slot > maxHorizon) {
+    throw unprocessable(
+      `Appointment date and time cannot be more than ${MAX_BOOKING_HORIZON_DAYS} days in the future`,
+      "TOO_FAR_FUTURE_APPOINTMENT"
     );
   }
 

@@ -1,5 +1,8 @@
 import type { PrismaClient } from "@/generated/prisma/client";
-import { createPgPrismaClient } from "@/lib/prisma-factory";
+import {
+  createPgPrismaClient,
+  type CreatePgPrismaClientOptions,
+} from "@/lib/prisma-factory";
 import { parseDatabaseHostname } from "@/lib/db-safety";
 
 const SAFE_PG_TEST_HOSTS = new Set([
@@ -20,18 +23,27 @@ export function assertSafePgTestDatabaseUrl(): string {
   const host = parseDatabaseHostname(url);
   if (!SAFE_PG_TEST_HOSTS.has(host)) {
     throw new Error(
-      `SAFETY ABORT: Refusing to run real PostgreSQL tests against unrecognized/production host "${host}". Point DATABASE_URL to audit-staging or local Postgres.`
+      `SAFETY ABORT: Refusing to run real PostgreSQL tests against unrecognized/production host "${host}". Point DATABASE_URL to audit-staging (direct endpoint) or local Postgres.`
     );
   }
 
-  // Ensure process.env.DATABASE_URL uses the validated URL for PrismaClient in services
+  // Ensure service transactions and test clients share fail-fast PG pool settings:
+  // max: 16 headroom for concurrency bursts + connectionTimeoutMillis: 10s (< 15s maxWait / 25s TX timeout).
   process.env.DATABASE_URL = url;
+  process.env.HIMSS_PG_POOL_MAX = "16";
+  process.env.HIMSS_PG_CONNECTION_TIMEOUT_MS = "10000";
   return host;
 }
 
-export function createTestPrismaClient(): PrismaClient {
+export function createTestPrismaClient(
+  options?: CreatePgPrismaClientOptions
+): PrismaClient {
   const url = process.env.PG_TEST_DATABASE_URL || process.env.DATABASE_URL || "";
-  return createPgPrismaClient(url);
+  return createPgPrismaClient(url, {
+    max: 16,
+    connectionTimeoutMillis: 10_000,
+    ...options,
+  });
 }
 
 /**

@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
+  AUDIT_GENESIS_PREV_HASH,
   verifyAuditExportBundle,
   type AuditCheckpointExpectation,
   type AuditExportManifest,
@@ -45,6 +46,7 @@ function main() {
       ? path.resolve(process.cwd(), defaultDirPubKey)
       : undefined;
   const checkpointPath = getArg("--checkpoint");
+  const prevManifestPath = getArg("--prev-manifest");
 
   const jsonlContent = readFileSync(jsonlPath, "utf8");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as AuditExportManifest;
@@ -64,6 +66,14 @@ function main() {
       readFileSync(path.resolve(process.cwd(), checkpointPath), "utf8")
     ) as AuditCheckpointExpectation;
     checkpoint = cpRaw;
+  } else if (prevManifestPath) {
+    const prevManifest = JSON.parse(
+      readFileSync(path.resolve(process.cwd(), prevManifestPath), "utf8")
+    ) as AuditExportManifest;
+    checkpoint = {
+      expectedPrevHashBeforeFirst:
+        prevManifest.integrity.lastRecordHash ?? AUDIT_GENESIS_PREV_HASH,
+    };
   }
 
   const result = verifyAuditExportBundle({

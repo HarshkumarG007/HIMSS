@@ -1,0 +1,10 @@
+{
+  "advisories": [
+    {
+      "id": "GHSA-7589-6fvf-x4pw",
+      "package": "effect",
+      "expires": "2027-03-31",
+      "reason": "CLI/build-time only via prisma -> @prisma/config (never bundled into Next.js server runtime)"
+    }
+  ]
+}

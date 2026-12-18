@@ -1,4 +1,5 @@
 import { createPublicKey, randomUUID } from "node:crypto";
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { badRequest } from "@/lib/errors";
 import { getIstDayRange } from "@/lib/ist";
@@ -211,19 +212,58 @@ export async function listAuditLogs(
 const DEFAULT_UI_AUDIT_EXPORT_LIMIT = 2000;
 const MAX_UI_AUDIT_EXPORT_LIMIT = 5000;
 
+const MAX_INT8_CURSOR = BigInt("9223372036854775807");
+
+const auditExportCursorSchema = z
+  .string()
+  .trim()
+  .regex(
+    /^[1-9]\d{0,18}$/,
+    "Invalid audit export cursor; expected positive 64-bit integer sequence"
+  )
+  .transform((val) => BigInt(val))
+  .refine(
+    (val) => val <= MAX_INT8_CURSOR,
+    "Invalid audit export cursor; exceeds PostgreSQL INT8 range"
+  );
+
 function parseAuditExportCursor(rawCursor?: string): bigint | null {
   if (rawCursor === undefined) {
     return null;
   }
-  const trimmed = rawCursor.trim();
-  if (!trimmed) {
-    return null;
+  const parsed = auditExportCursorSchema.safeParse(rawCursor);
+  if (!parsed.success) {
+    throw badRequest(
+      parsed.error.issues[0]?.message ??
+        "Invalid audit export cursor; expected positive integer sequence"
+    );
   }
-  if (!/^[0-9]+$/.test(trimmed)) {
-    throw badRequest("Invalid audit export cursor; expected positive integer sequence");
+  return parsed.data;
+}
+
+async function approxAuditLogRowCount(fallbackCount: number): Promise<number> {
+  if (typeof (prisma as { $queryRaw?: unknown }).$queryRaw !== "function") {
+    return fallbackCount;
   }
-  const parsed = BigInt(trimmed);
-  return parsed > BigInt(0) ? parsed : null;
+  try {
+    const rows = await prisma.$queryRaw<Array<{ est: bigint | number | null }>>`
+      SELECT CASE
+        WHEN c.reltuples < 0 THEN -1::bigint
+        ELSE c.reltuples::bigint
+      END AS est
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relname = 'AuditLog'
+      LIMIT 1
+    `;
+    const raw = rows[0]?.est;
+    const est = raw !== null && raw !== undefined ? Number(raw) : -1;
+    return Number.isFinite(est) && est >= 0
+      ? Math.max(est, fallbackCount)
+      : fallbackCount;
+  } catch {
+    return fallbackCount;
+  }
 }
 
 function normalizePemEnv(raw?: string): string | undefined {
@@ -277,8 +317,7 @@ export async function exportAuditLogsSnapshot(
       : DEFAULT_UI_AUDIT_EXPORT_LIMIT;
   const fromSeq = parseAuditExportCursor(params?.cursor);
 
-  const [totalRecords, fetchedRows, prevCheckpoint] = await Promise.all([
-    prisma.auditLog.count(),
+  const [fetchedRows, prevCheckpoint] = await Promise.all([
     prisma.auditLog.findMany({
       where: fromSeq !== null ? { seq: { gt: fromSeq } } : {},
       orderBy: [{ seq: "asc" }],
@@ -309,6 +348,7 @@ export async function exportAuditLogsSnapshot(
 
   const hasMore = fetchedRows.length > limit;
   const records = hasMore ? fetchedRows.slice(0, limit) : fetchedRows;
+  const nextBoundaryRow = hasMore ? fetchedRows[limit] : null;
   const lastDbSeq =
     records.length > 0 && records[records.length - 1].seq !== undefined
       ? BigInt(records[records.length - 1].seq)
@@ -324,12 +364,25 @@ export async function exportAuditLogsSnapshot(
       ? prevCheckpoint.startSeq + prevCheckpoint.recordCount
       : 0;
 
+  let totalRecords: number;
+  let totalRecordsExact: boolean;
+  if (hasMore) {
+    totalRecords = await prisma.auditLog.count();
+    totalRecordsExact = true;
+  } else if (fromSeq === null) {
+    totalRecords = records.length;
+    totalRecordsExact = true;
+  } else {
+    totalRecords = await approxAuditLogRowCount(startSeq + records.length);
+    totalRecordsExact = false;
+  }
+
   const exportId = `exp_${randomUUID()}`;
   const { signing, publicKeyPem } = resolveRuntimeAuditSigning();
   const bundle = buildAuditExportBundle(
     records.map((r, idx) => ({
       id: r.id,
-      dbSeq: r.seq !== undefined ? Number(r.seq) : idx,
+      dbSeq: r.seq !== undefined ? BigInt(r.seq) : idx,
       actorUserId: r.actorUserId,
       action: r.action,
       entityType: r.entityType,
@@ -341,6 +394,12 @@ export async function exportAuditLogsSnapshot(
       exportId,
       sourceRole: "hims_app",
       chainStartAnchor,
+      predecessorLastRecordHash:
+        fromSeq !== null ? (prevCheckpoint?.lastRecordHash ?? null) : null,
+      nextExpectedDbSeq:
+        nextBoundaryRow?.seq !== undefined ? String(nextBoundaryRow.seq) : null,
+      totalRecords,
+      totalRecordsExact,
       startSeq,
       ordering: "seq ASC",
       signing,
@@ -370,6 +429,7 @@ export async function exportAuditLogsSnapshot(
     exportId,
     filePrefix: `audit-export-${exportId}`,
     jsonlContent: bundle.jsonlContent,
+    records: bundle.records,
     manifest: bundle.manifest,
     publicKeyPem,
     keyCustody: {
@@ -383,6 +443,7 @@ export async function exportAuditLogsSnapshot(
             : "Runtime connects as restricted hims_app without external signing private keys (Milestone 03 key separation). Snapshot is deterministically SHA-256 hash-chained (level: hash-chain-only); run npm run audit:verify -- --allow-unsigned or execute npm run audit:export outside Neon with an Ed25519 key.",
     },
     totalRecords,
+    totalRecordsExact,
     truncated: hasMore,
     hasMore,
     nextCursor,

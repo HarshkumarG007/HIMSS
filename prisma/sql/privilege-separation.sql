@@ -117,6 +117,6 @@ BEGIN
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.next_bill_seq(integer) TO "hims_app"';
   END IF;
 
-  -- 5) hims_audit_reader: Read-only SELECT strictly on AuditLog (0 PII/PHI/credential tables, 0 sequences, 0 mutations)
-  EXECUTE 'GRANT SELECT ON "AuditLog" TO "hims_audit_reader"';
+  -- 5) hims_audit_reader: Read-only SELECT strictly on AuditLog & AuditExport (0 PII/PHI/credential tables, 0 sequences, 0 mutations)
+  EXECUTE 'GRANT SELECT ON "AuditLog", "AuditExport" TO "hims_audit_reader"';
 END $$;

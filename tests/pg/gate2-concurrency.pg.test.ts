@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { withTransaction } from "@/lib/prisma";
 import { createPatient } from "@/services/patient-service";
@@ -6,6 +7,7 @@ import { createAdmission } from "@/services/ward-admission-service";
 import { createBill, recordPayment } from "@/services/billing-service";
 import { processDischarge } from "@/services/discharge-service";
 import { updateUser } from "@/services/user-service";
+import { MAX_BOOKING_HORIZON_DAYS } from "@/validators/appointment";
 import type { AuthenticatedUser } from "@/lib/rbac";
 import {
   assertSafePgTestDatabaseUrl,
@@ -111,50 +113,63 @@ describe("Gate 2 — Real PostgreSQL Concurrency, Rollback, Trigger & Constraint
   });
 
   it("CC-01: prevents appointment double-booking under 8-way concurrent burst on the same doctor & slot", async () => {
-    const ts = Date.now();
     const patients = await createTestPatientsBatch(`cc01`, 8);
-
-    const slot = new Date(
-      Date.now() + (3 * 24 * 60 + (ts % 300)) * 60 * 1000
-    );
+    const offsetMinutes = randomInt(2 * 24 * 60, (MAX_BOOKING_HORIZON_DAYS - 1) * 24 * 60);
+    const slot = new Date(Date.now() + offsetMinutes * 60 * 1000);
     slot.setSeconds(0, 0);
     const slotIso = slot.toISOString();
+    console.info(`[CC-01] slotAt=${slotIso}`);
 
-    const settled = await runWithBarrier(
-      patients.map((pat, idx) => () =>
-        createAppointment(
-          {
-            patientId: pat.id,
-            doctorId: doctorSharma.id,
-            department: doctorSharma.department,
-            scheduledAt: slotIso,
-            reason: `Concurrent slot booking ${idx}`,
-          },
-          receptionActor
+    let createdAppointmentId: string | null = null;
+    try {
+      const settled = await runWithBarrier(
+        patients.map((pat, idx) => () =>
+          createAppointment(
+            {
+              patientId: pat.id,
+              doctorId: doctorSharma.id,
+              department: doctorSharma.department,
+              scheduledAt: slotIso,
+              reason: `Concurrent slot booking ${idx}`,
+            },
+            receptionActor
+          )
         )
-      )
-    );
+      );
 
-    const fulfilled = settled.filter((r) => r.status === "fulfilled");
-    const rejected = settled.filter((r) => r.status === "rejected");
+      const fulfilled = settled.filter(
+        (r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof createAppointment>>> =>
+          r.status === "fulfilled"
+      );
+      const rejected = settled.filter((r) => r.status === "rejected");
 
-    expect(fulfilled).toHaveLength(1);
-    expect(rejected).toHaveLength(7);
-    for (const fail of rejected) {
-      expect((fail as PromiseRejectedResult).reason).toMatchObject({
-        statusCode: 409,
-        code: "SLOT_ALREADY_BOOKED",
+      createdAppointmentId = fulfilled[0]?.value.id ?? null;
+
+      expect(fulfilled, `slotAt=${slotIso}`).toHaveLength(1);
+      expect(rejected, `slotAt=${slotIso}`).toHaveLength(7);
+      for (const fail of rejected) {
+        expect((fail as PromiseRejectedResult).reason, `slotAt=${slotIso}`).toMatchObject({
+          statusCode: 409,
+          code: "SLOT_ALREADY_BOOKED",
+        });
+      }
+
+      const activeSlotRows = await prisma.appointment.count({
+        where: {
+          doctorId: doctorSharma.id,
+          scheduledAt: slot,
+          status: { not: "CANCELLED" },
+        },
+      });
+      expect(activeSlotRows, `slotAt=${slotIso}`).toBe(1);
+    } finally {
+      if (createdAppointmentId) {
+        await prisma.appointment.deleteMany({ where: { id: createdAppointmentId } });
+      }
+      await prisma.patient.deleteMany({
+        where: { id: { in: patients.map((p) => p.id) } },
       });
     }
-
-    const activeSlotRows = await prisma.appointment.count({
-      where: {
-        doctorId: doctorSharma.id,
-        scheduledAt: slot,
-        status: { not: "CANCELLED" },
-      },
-    });
-    expect(activeSlotRows).toBe(1);
   });
 
   it("CC-02: serializes 8-way bed allocation burst with FOR UPDATE NOWAIT (0 internal 500s) and blocks duplicate patient admissions", async () => {

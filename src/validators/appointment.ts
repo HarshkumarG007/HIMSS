@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const MAX_BOOKING_HORIZON_DAYS = 90;
+
 export const appointmentStatuses = [
   "BOOKED",
   "CONFIRMED",

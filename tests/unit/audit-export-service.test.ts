@@ -73,11 +73,11 @@ describe("UI-triggered audit export snapshot service (exportAuditLogsSnapshot)",
   });
 
   it("defaults cleanly to unsigned SHA-256 chain mode when runtime lacks signing keys", async () => {
-    prismaMock.auditLog.count.mockResolvedValueOnce(2);
     prismaMock.auditLog.findMany.mockResolvedValueOnce(SAMPLE_ROWS);
-    prismaMock.auditLog.create.mockResolvedValueOnce({ id: "aud_exp_log_1" });
 
     const snap = await exportAuditLogsSnapshot(ADMIN);
+
+    expect(prismaMock.auditLog.count).not.toHaveBeenCalled();
 
     expect(snap.keyCustody.runtimeSigned).toBe(false);
     expect(snap.keyCustody.algorithm).toBe("unsigned");
@@ -133,11 +133,11 @@ describe("UI-triggered audit export snapshot service (exportAuditLogsSnapshot)",
     const hmacSecret = "super-secret-hmac-signing-key-2026";
     vi.stubEnv("AUDIT_EXPORT_HMAC_KEY", hmacSecret);
 
-    prismaMock.auditLog.count.mockResolvedValueOnce(2);
     prismaMock.auditLog.findMany.mockResolvedValueOnce(SAMPLE_ROWS);
-    prismaMock.auditLog.create.mockResolvedValueOnce({ id: "aud_exp_log_3" });
 
     const snap = await exportAuditLogsSnapshot(ADMIN);
+
+    expect(prismaMock.auditLog.count).not.toHaveBeenCalled();
 
     expect(snap.keyCustody.runtimeSigned).toBe(true);
     expect(snap.keyCustody.algorithm).toBe("hmac-sha256");

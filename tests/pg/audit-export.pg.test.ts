@@ -183,11 +183,28 @@ describe("Milestone 03 — Real PostgreSQL Audit Export & Offline CLI Verificati
     expect(m2.metadata.chainStartAnchor).toBe(m1.integrity.lastRecordHash);
     expect(m2.metadata.recordCount).toBeGreaterThanOrEqual(1);
 
+    // R1: standalone non-genesis CLI verification without predecessor fails closed
+    const ver2Isolated = await runCli(
+      [
+        "scripts/verify-audit-export.ts",
+        "--dir",
+        outDir2,
+        "--public-key",
+        path.join(outDir2, "public-key.pem"),
+      ],
+      { DATABASE_URL: "", PG_TEST_DATABASE_URL: "", AUDIT_EXPORT_DATABASE_URL: "" }
+    );
+    expect(ver2Isolated.code, ver2Isolated.out).toBe(1);
+    expect(ver2Isolated.out).toContain("NON_GENESIS_PAGE_UNVERIFIED");
+
+    // Passing --prev-manifest provides the predecessor anchor cleanly offline
     const ver2 = await runCli(
       [
         "scripts/verify-audit-export.ts",
         "--dir",
         outDir2,
+        "--prev-manifest",
+        path.join(outDir1, "manifest.json"),
         "--public-key",
         path.join(outDir2, "public-key.pem"),
       ],

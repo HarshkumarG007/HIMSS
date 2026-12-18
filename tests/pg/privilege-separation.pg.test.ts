@@ -320,11 +320,16 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
     );
   });
 
-  it("enforces strict AuditLog SELECT-only scope on hims_audit_reader (zero PII or mutation access)", async () => {
+  it("enforces strict AuditLog + AuditExport SELECT-only scope on hims_audit_reader (zero PII or mutation access)", async () => {
     const auditRows = await execAsAuditReader((c) =>
       c.$queryRaw<Array<{ total: number }>>`SELECT count(*)::int AS total FROM "AuditLog"`
     );
     expect(auditRows[0]?.total).toBeGreaterThanOrEqual(0);
+
+    const exportRows = await execAsAuditReader((c) =>
+      c.$queryRaw<Array<{ total: number }>>`SELECT count(*)::int AS total FROM "AuditExport"`
+    );
+    expect(exportRows[0]?.total).toBeGreaterThanOrEqual(0);
 
     for (const restrictedTable of [
       "User",
@@ -351,6 +356,11 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
       "reader"
     );
     await expectSqlDenied((c) => c.$executeRawUnsafe(`DELETE FROM "AuditLog" WHERE 1 = 0`), "reader");
+    await expectSqlDenied((c) => c.$executeRawUnsafe(`DELETE FROM "AuditExport" WHERE 1 = 0`), "reader");
+    await expectSqlDenied(
+      (c) => c.$executeRawUnsafe(`UPDATE "AuditExport" SET "status" = 'TAMPERED' WHERE 1 = 0`),
+      "reader"
+    );
     await expectSqlDenied(
       (c) => c.$executeRawUnsafe(`CREATE TABLE public."rogue_reader_table" (id text)`),
       "reader"
@@ -381,11 +391,17 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
       await c.loginAttempt.deleteMany({ where: { key: loginKey } });
     });
 
-    // 2. Patient registration (advisory lock + lock-free uhid_seq + AuditLog) + permitted Patient UPDATE
+    // 2. Patient registration (advisory lock + lock-free per-year next_uhid_seq + AuditLog) + zero CREATE privilege assertion
     const pat = await execAsApp(async (c) => {
+      const [privRow] = await c.$queryRaw<Array<{ has_create: boolean }>>`
+        SELECT has_schema_privilege('hims_app', 'public', 'CREATE') AS has_create
+      `;
+      expect(privRow?.has_create).toBe(false);
       await c.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(${`priv_pat_${ts}`}, 0))) AS _l`;
       const seqRows = await c.$queryRaw<Array<{ seq: bigint }>>`SELECT public.next_uhid_seq(2026)::bigint AS seq`;
       expect(Number(seqRows[0]?.seq ?? 0)).toBeGreaterThan(0);
+      const nextYearSeq = await c.$queryRaw<Array<{ seq: bigint }>>`SELECT public.next_uhid_seq(2027)::bigint AS seq`;
+      expect(Number(nextYearSeq[0]?.seq ?? 0)).toBeGreaterThan(0);
       const created = await c.patient.create({
         data: {
           id: `priv-pat-${ts}`,
@@ -634,9 +650,17 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
       (c) => c.$executeRawUnsafe(`SELECT nextval('"uhid_2026_seq"')`),
       "reader"
     );
+    const readerExportCount = await execAsAuditReader((c) =>
+      c.$queryRaw<Array<{ total: number }>>`SELECT count(*)::int AS total FROM "AuditExport"`
+    );
+    expect(readerExportCount[0]?.total).toBeGreaterThanOrEqual(0);
     await expectSqlDenied(
-      (c) => c.$executeRawUnsafe(`SELECT count(*) FROM "AuditExport"`),
+      (c) => c.$executeRawUnsafe(`DELETE FROM "AuditExport" WHERE 1 = 0`),
       "reader"
+    );
+    await expectSqlDenied(
+      (c) => c.$executeRawUnsafe(`DELETE FROM "AuditExport" WHERE 1 = 0`),
+      "app"
     );
     await expectSqlDenied(
       (c) => c.$executeRawUnsafe(`UPDATE "AuditExport" SET "status" = 'VOID' WHERE 1 = 0`),

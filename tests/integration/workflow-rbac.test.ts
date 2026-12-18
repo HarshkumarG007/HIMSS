@@ -283,6 +283,21 @@ describe("API RBAC and business rule enforcement", () => {
     expect(res.status).toBe(409);
     const json = await res.json();
     expect(json.error.code).toBe("SLOT_ALREADY_BOOKED");
+
+    // Dates beyond MAX_BOOKING_HORIZON_DAYS (90d) must reject with 422 TOO_FAR_FUTURE_APPOINTMENT
+    const farFutureIso = new Date(Date.now() + 91 * 24 * 60 * 60 * 1000).toISOString();
+    const farRes = await createAppointment(
+      jsonReq("/api/appointments", "POST", {
+        patientId: "p1",
+        doctorId: "doc_1",
+        department: "Cardiology",
+        scheduledAt: farFutureIso,
+        reason: "Far future booking check",
+      })
+    );
+    expect(farRes.status).toBe(422);
+    const farJson = await farRes.json();
+    expect(farJson.error.code).toBe("TOO_FAR_FUTURE_APPOINTMENT");
   });
 
   it("prevents allocating an occupied/unavailable bed atomically (409)", async () => {
@@ -524,6 +539,104 @@ describe("API RBAC and business rule enforcement", () => {
     expect(noItemsRes.status).toBe(409);
     const noItemsJson = await noItemsRes.json();
     expect(noItemsJson.error.code).toBe("NO_BILL_ITEMS");
+
+    // 3rd block case: missing bill (!bill) -> 409 OUTSTANDING_DUES_BLOCKED
+    txMock.admission.findUnique.mockResolvedValueOnce({
+      id: "adm_no_bill",
+      bedId: "bed_nb",
+      status: "ADMITTED",
+      discharge: null,
+      bed: { id: "bed_nb", bedNumber: "GW-110" },
+      bill: null,
+    });
+    const noBillRes = await createDischarge(
+      jsonReq("/api/discharges", "POST", {
+        admissionId: "adm_no_bill",
+        diagnosis: "Observation complete",
+        summary: "Missing bill admission test",
+        advice: "Rest at home",
+      })
+    );
+    expect(noBillRes.status).toBe(409);
+    expect((await noBillRes.json()).error.code).toBe("OUTSTANDING_DUES_BLOCKED");
+
+    // Admin override reason boundary: 9 chars rejected (400), 10 chars accepted (201)
+    mockState.currentUser = {
+      id: "admin_1",
+      name: "Admin",
+      email: "admin@hims.demo",
+      role: "ADMIN",
+      active: true,
+    };
+    txMock.admission.findUnique.mockResolvedValueOnce({
+      id: "adm_override_9",
+      bedId: "bed_ov9",
+      status: "ADMITTED",
+      discharge: null,
+      bed: { id: "bed_ov9", bedNumber: "GW-111" },
+      bill: {
+        id: "bill_ov9",
+        billNumber: "BILL-2026-00111",
+        grandTotalPaise: 0,
+        amountPaidPaise: 0,
+        balancePaise: 0,
+        items: [],
+      },
+    });
+    const len9Res = await createDischarge(
+      jsonReq("/api/discharges", "POST", {
+        admissionId: "adm_override_9",
+        diagnosis: "Recovered",
+        summary: "9-char override reason check",
+        advice: "Rest",
+        allowPendingDuesOverride: true,
+        overrideReason: "123456789",
+      })
+    );
+    expect(len9Res.status).toBe(400);
+    expect((await len9Res.json()).error.code).toBe("BAD_REQUEST");
+
+    txMock.admission.findUnique.mockResolvedValueOnce({
+      id: "adm_override_10",
+      bedId: "bed_ov10",
+      status: "ADMITTED",
+      discharge: null,
+      bed: { id: "bed_ov10", bedNumber: "GW-112" },
+      bill: {
+        id: "bill_ov10",
+        billNumber: "BILL-2026-00112",
+        grandTotalPaise: 0,
+        amountPaidPaise: 0,
+        balancePaise: 0,
+        items: [],
+      },
+    });
+    txMock.discharge.create.mockResolvedValueOnce({
+      id: "dis_ov10",
+      adminOverrideUsed: true,
+      overrideReason: "1234567890",
+    });
+    txMock.admission.update.mockResolvedValueOnce({
+      id: "adm_override_10",
+      status: "DISCHARGED",
+    });
+    txMock.bed.update.mockResolvedValueOnce({
+      id: "bed_ov10",
+      bedNumber: "GW-112",
+      status: "AVAILABLE",
+    });
+    const len10Res = await createDischarge(
+      jsonReq("/api/discharges", "POST", {
+        admissionId: "adm_override_10",
+        diagnosis: "Recovered",
+        summary: "10-char override reason check",
+        advice: "Rest",
+        allowPendingDuesOverride: true,
+        overrideReason: "1234567890",
+      })
+    );
+    expect(len10Res.status).toBe(201);
+    expect(txMock.auditLog.create).toHaveBeenCalledTimes(1);
   });
 
   it("auto-creates an admission bill atomically when allocating an available bed", async () => {

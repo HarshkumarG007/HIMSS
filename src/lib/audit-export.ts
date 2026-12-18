@@ -5,7 +5,7 @@ export const AUDIT_GENESIS_PREV_HASH = "0".repeat(64);
 
 export interface AuditRecordInput {
   id: string;
-  dbSeq?: number;
+  dbSeq?: number | bigint;
   actorUserId: string | null;
   action: string;
   entityType: string;
@@ -16,6 +16,7 @@ export interface AuditRecordInput {
 
 export interface SerializedAuditExportRecord {
   seq: number;
+  dbSeq?: string;
   id: string;
   createdAt: string;
   actorUserId: string | null;
@@ -45,6 +46,11 @@ export interface AuditExportManifest {
     sourceRole: string;
     recordCount: number;
     chainStartAnchor: string;
+    predecessorLastRecordHash?: string | null;
+    nextExpectedDbSeq?: string | null;
+    totalRecords?: number;
+    totalRecordsExact?: boolean;
+    verificationCommand?: string;
   };
   integrity: {
     firstSeq: number | null;
@@ -146,9 +152,16 @@ export function sortAuditRecordsByDbSeq<T extends AuditRecordInput>(
   records: readonly T[]
 ): T[] {
   return [...records].sort((a, b) => {
-    const seqA = typeof a.dbSeq === "number" ? a.dbSeq : Number.MAX_SAFE_INTEGER;
-    const seqB = typeof b.dbSeq === "number" ? b.dbSeq : Number.MAX_SAFE_INTEGER;
-    if (seqA !== seqB) return seqA - seqB;
+    const hasA = a.dbSeq !== undefined;
+    const hasB = b.dbSeq !== undefined;
+    if (hasA && hasB) {
+      const seqA = BigInt(a.dbSeq!);
+      const seqB = BigInt(b.dbSeq!);
+      if (seqA < seqB) return -1;
+      if (seqA > seqB) return 1;
+    } else if (hasA !== hasB) {
+      return hasA ? -1 : 1;
+    }
     const isoA = normalizeIsoTimestamp(a.createdAt);
     const isoB = normalizeIsoTimestamp(b.createdAt);
     if (isoA < isoB) return -1;
@@ -223,6 +236,11 @@ export function buildAuditExportBundle(
     exportedAt?: Date | string;
     sourceRole?: string;
     chainStartAnchor?: string;
+    predecessorLastRecordHash?: string | null;
+    nextExpectedDbSeq?: string | null;
+    totalRecords?: number;
+    totalRecordsExact?: boolean;
+    verificationCommand?: string;
     startSeq?: number;
     ordering?: AuditOrderingMode;
     signing: AuditSigningConfig;
@@ -256,6 +274,9 @@ export function buildAuditExportBundle(
 
     const serialized: SerializedAuditExportRecord = {
       seq,
+      ...(ordering === "seq ASC" && row.dbSeq !== undefined
+        ? { dbSeq: String(row.dbSeq) }
+        : {}),
       id: row.id,
       createdAt: createdAtIso,
       actorUserId: row.actorUserId ?? null,
@@ -275,6 +296,13 @@ export function buildAuditExportBundle(
   const jsonlContent = jsonLines.length > 0 ? `${jsonLines.join("\n")}\n` : "";
   const recordsSha256 = sha256Hex(Buffer.from(jsonlContent, "utf8"));
 
+  const defaultVerificationCommand =
+    options.signing.mode === "ed25519"
+      ? `npm run audit:verify -- --dir audit-export-${options.exportId} --public-key audit-export-${options.exportId}/public-key.pem --require-signature`
+      : options.signing.mode === "hmac-sha256"
+        ? `npm run audit:verify -- --dir audit-export-${options.exportId} --require-signature`
+        : `npm run audit:verify -- --dir audit-export-${options.exportId} --allow-unsigned`;
+
   const metadata: AuditExportManifest["metadata"] = {
     exportId: options.exportId,
     exportedAt: normalizeIsoTimestamp(options.exportedAt ?? new Date()),
@@ -284,6 +312,17 @@ export function buildAuditExportBundle(
     sourceRole: options.sourceRole ?? "hims_audit_reader",
     recordCount: serializedRecords.length,
     chainStartAnchor: startAnchor,
+    ...(options.predecessorLastRecordHash !== undefined
+      ? { predecessorLastRecordHash: options.predecessorLastRecordHash }
+      : {}),
+    ...(options.nextExpectedDbSeq !== undefined
+      ? { nextExpectedDbSeq: options.nextExpectedDbSeq }
+      : {}),
+    ...(options.totalRecords !== undefined ? { totalRecords: options.totalRecords } : {}),
+    ...(options.totalRecordsExact !== undefined
+      ? { totalRecordsExact: options.totalRecordsExact }
+      : {}),
+    verificationCommand: options.verificationCommand ?? defaultVerificationCommand,
   };
 
   const first = serializedRecords[0] ?? null;
@@ -356,10 +395,21 @@ export function verifyAuditExportBundle(input: {
   hmacSecret?: string;
   allowUnsigned?: boolean;
   requireSignature?: boolean;
+  allowPartialChain?: boolean;
   checkpoint?: AuditCheckpointExpectation;
 }): AuditBundleVerificationResult {
   const errors: string[] = [];
   const { manifest, jsonlContent } = input;
+
+  if (
+    manifest.metadata.chainStartAnchor !== AUDIT_GENESIS_PREV_HASH &&
+    !input.checkpoint &&
+    !input.allowPartialChain
+  ) {
+    errors.push(
+      `NON_GENESIS_PAGE_UNVERIFIED: chainStartAnchor '${manifest.metadata.chainStartAnchor}' requires a predecessor checkpoint or verifyPageSet()`
+    );
+  }
 
   // 1. Validate raw records SHA-256 digest before parsing individual lines
   const actualRecordsSha256 = sha256Hex(Buffer.from(jsonlContent, "utf8"));
@@ -599,4 +649,195 @@ export function verifyAuditExportBundle(input: {
     recordsSha256: actualRecordsSha256,
     errors,
   };
+}
+
+export interface PageBundleInput {
+  jsonlContent?: string;
+  records?: readonly SerializedAuditExportRecord[];
+  manifest: AuditExportManifest;
+  totalRecords?: number;
+  hasMore?: boolean;
+}
+
+export interface PageSetVerificationResult {
+  ok: boolean;
+  brokenAtPage: number | null;
+  errors: string[];
+}
+
+/**
+ * Verifies an ordered multi-page audit export sequence end-to-end across page boundaries,
+ * enforcing hash linkage, sequential indexing, next-row peek consistency, and non-shrinking totals.
+ */
+export function verifyPageSet(
+  pages: readonly PageBundleInput[],
+  options?: {
+    publicKeyPem?: string;
+    hmacSecret?: string;
+    allowUnsigned?: boolean;
+    requireSignature?: boolean;
+    requireContiguousDbSeq?: boolean;
+  }
+): PageSetVerificationResult {
+  if (pages.length === 0) {
+    return {
+      ok: false,
+      brokenAtPage: 0,
+      errors: ["EMPTY_PAGE_SET: expected at least one audit export page"],
+    };
+  }
+
+  const allErrors: string[] = [];
+  let cumulativeRecords = 0;
+  let initialExactTotal: number | null = null;
+  let highestExactTotal: number | null = null;
+
+  const parsePageRecords = (page: PageBundleInput): SerializedAuditExportRecord[] => {
+    if (page.records) return [...page.records];
+    if (!page.jsonlContent) return [];
+    return page.jsonlContent
+      .split(/\r?\n/)
+      .filter((l) => l.length > 0)
+      .map((l) => JSON.parse(l) as SerializedAuditExportRecord);
+  };
+
+  for (let i = 0; i < pages.length; i++) {
+    const page = pages[i];
+    const jsonlContent =
+      page.jsonlContent ??
+      (page.records && page.records.length > 0
+        ? `${page.records.map((r) => canonicalizeJson(r)).join("\n")}\n`
+        : "");
+
+    const bundleRes = verifyAuditExportBundle({
+      jsonlContent,
+      manifest: page.manifest,
+      publicKeyPem: options?.publicKeyPem,
+      hmacSecret: options?.hmacSecret,
+      allowUnsigned: options?.allowUnsigned ?? !options?.requireSignature,
+      requireSignature: options?.requireSignature,
+      allowPartialChain: i > 0,
+    });
+
+    if (!bundleRes.valid) {
+      allErrors.push(
+        ...bundleRes.errors.map((e) => `page[${i}]: ${e}`)
+      );
+      return { ok: false, brokenAtPage: i, errors: allErrors };
+    }
+
+    const parsedRecords = parsePageRecords(page);
+    cumulativeRecords += parsedRecords.length;
+
+    const metaTotalExact = page.manifest.metadata.totalRecordsExact;
+    const effectiveTotal = page.manifest.metadata.totalRecords ?? page.totalRecords;
+    if (metaTotalExact === true && typeof effectiveTotal === "number") {
+      if (i === 0) {
+        initialExactTotal = effectiveTotal;
+      }
+      if (highestExactTotal !== null && effectiveTotal < highestExactTotal) {
+        const msg = `page[${i}]: LEDGER_SHRINK_PURGE_DETECTED (totalRecords dropped ${highestExactTotal} -> ${effectiveTotal})`;
+        allErrors.push(msg);
+        return { ok: false, brokenAtPage: i, errors: allErrors };
+      }
+      highestExactTotal = Math.max(highestExactTotal ?? 0, effectiveTotal);
+    }
+
+    if (i > 0) {
+      const prevPage = pages[i - 1];
+      const prevLastHash = prevPage.manifest.integrity.lastRecordHash;
+      const prevLastSeq = prevPage.manifest.integrity.lastSeq;
+      const prevRecords = parsePageRecords(prevPage);
+
+      if (page.manifest.metadata.chainStartAnchor !== prevLastHash) {
+        allErrors.push(
+          `page[${i}]: CHAIN_ANCHOR_BREAK (chainStartAnchor=${page.manifest.metadata.chainStartAnchor} != prev.lastRecordHash=${prevLastHash})`
+        );
+        return { ok: false, brokenAtPage: i, errors: allErrors };
+      }
+
+      if (
+        page.manifest.metadata.predecessorLastRecordHash !== undefined &&
+        page.manifest.metadata.predecessorLastRecordHash !== prevLastHash
+      ) {
+        allErrors.push(
+          `page[${i}]: PREDECESSOR_HASH_MISMATCH (predecessor=${page.manifest.metadata.predecessorLastRecordHash} != prev.lastRecordHash=${prevLastHash})`
+        );
+        return { ok: false, brokenAtPage: i, errors: allErrors };
+      }
+
+      if (parsedRecords.length === 0) {
+        allErrors.push(`page[${i}]: EMPTY_CONTINUATION_PAGE`);
+        return { ok: false, brokenAtPage: i, errors: allErrors };
+      }
+
+      if (parsedRecords[0].prevHash !== prevLastHash) {
+        allErrors.push(
+          `page[${i}]: PREV_HASH_MISMATCH (records[0].prevHash=${parsedRecords[0].prevHash} != prev.lastRecordHash=${prevLastHash})`
+        );
+        return { ok: false, brokenAtPage: i, errors: allErrors };
+      }
+
+      if (
+        prevLastSeq !== null &&
+        parsedRecords[0].seq !== prevLastSeq + 1
+      ) {
+        allErrors.push(
+          `page[${i}]: SEQ_CONTINUITY_GAP (records[0].seq=${parsedRecords[0].seq} != ${prevLastSeq + 1})`
+        );
+        return { ok: false, brokenAtPage: i, errors: allErrors };
+      }
+
+      if (
+        prevPage.manifest.metadata.nextExpectedDbSeq &&
+        parsedRecords[0].dbSeq !== prevPage.manifest.metadata.nextExpectedDbSeq
+      ) {
+        allErrors.push(
+          `page[${i}]: DB_BOUNDARY_PURGE_DETECTED (first dbSeq=${parsedRecords[0].dbSeq ?? "missing"} != expected ${prevPage.manifest.metadata.nextExpectedDbSeq})`
+        );
+        return { ok: false, brokenAtPage: i, errors: allErrors };
+      }
+
+      if (options?.requireContiguousDbSeq && prevRecords.length > 0) {
+        const prevTailDb = prevRecords[prevRecords.length - 1].dbSeq;
+        const currHeadDb = parsedRecords[0].dbSeq;
+        if (prevTailDb && currHeadDb && BigInt(currHeadDb) !== BigInt(prevTailDb) + BigInt(1)) {
+          allErrors.push(
+            `page[${i}]: DB_SEQ_GAP (${prevTailDb} -> ${currHeadDb})`
+          );
+          return { ok: false, brokenAtPage: i, errors: allErrors };
+        }
+      }
+    }
+
+    if (options?.requireContiguousDbSeq) {
+      for (let rIdx = 1; rIdx < parsedRecords.length; rIdx++) {
+        const prevDb = parsedRecords[rIdx - 1].dbSeq;
+        const currDb = parsedRecords[rIdx].dbSeq;
+        if (prevDb && currDb && BigInt(currDb) !== BigInt(prevDb) + BigInt(1)) {
+          allErrors.push(
+            `page[${i}]: DB_SEQ_GAP (${prevDb} -> ${currDb})`
+          );
+          return { ok: false, brokenAtPage: i, errors: allErrors };
+        }
+      }
+    }
+
+    // If this final page reports !hasMore (or caller ended page set on tail) from genesis page 0,
+    // exported cumulative record count cannot drop below page 0's exact snapshot count.
+    if (
+      i === pages.length - 1 &&
+      page.hasMore === false &&
+      initialExactTotal !== null &&
+      pages[0].manifest.metadata.chainStartAnchor === AUDIT_GENESIS_PREV_HASH &&
+      cumulativeRecords < initialExactTotal
+    ) {
+      allErrors.push(
+        `page[${i}]: LEDGER_PURGE_COUNT_DEFICIT (exported ${cumulativeRecords} cumulative records < initial page exact total ${initialExactTotal})`
+      );
+      return { ok: false, brokenAtPage: i, errors: allErrors };
+    }
+  }
+
+  return { ok: true, brokenAtPage: null, errors: [] };
 }

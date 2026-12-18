@@ -61,13 +61,19 @@ export function setup() {
   );
   check(loginRes, { "setup login 200": (r) => r.status === 200 });
 
-  const sessionCookie = loginRes.cookies.hims_session?.[0]?.value;
-  if (!sessionCookie) {
+  const hostCookie = loginRes.cookies["__Host-hims_session"]?.[0]?.value;
+  const plainCookie = loginRes.cookies.hims_session?.[0]?.value;
+  const cookieHeader = hostCookie
+    ? `__Host-hims_session=${hostCookie}`
+    : plainCookie
+      ? `hims_session=${plainCookie}`
+      : "";
+  if (!cookieHeader) {
     throw new Error("Failed to obtain synthetic reception session cookie");
   }
 
   const headers = {
-    Cookie: `hims_session=${sessionCookie}`,
+    Cookie: cookieHeader,
     "Content-Type": "application/json",
     Origin: BASE_URL,
   };
@@ -95,7 +101,7 @@ export function setup() {
   );
 
   return {
-    cookie: sessionCookie,
+    cookieHeader,
     doctorId: doc.id,
     department: doc.department,
     samplePatientId: pat.id,
@@ -106,7 +112,7 @@ export function setup() {
 
 export default function himssWorkload(data) {
   const headers = {
-    Cookie: `hims_session=${data.cookie}`,
+    Cookie: data.cookieHeader,
     "Content-Type": "application/json",
     Origin: BASE_URL,
   };

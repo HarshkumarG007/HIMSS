@@ -95,7 +95,7 @@ export async function POST(request: NextRequest) {
       ver: user.sessionVersion ?? 1,
     });
 
-    await setSessionCookie(token);
+    await setSessionCookie(token, request);
 
     return ok({
       user: {

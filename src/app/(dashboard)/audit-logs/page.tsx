@@ -34,6 +34,8 @@ interface AuditExportManifest {
     sourceRole: string;
     recordCount: number;
     chainStartAnchor: string;
+    totalRecordsExact?: boolean;
+    verificationCommand?: string;
   };
   integrity: {
     firstSeq: number | null;
@@ -332,8 +334,17 @@ export default function AuditLogsPage() {
               <dt className="font-medium text-slate-500">Records Exported</dt>
               <dd className="mt-0.5 font-mono text-slate-900">
                 {snapshot.manifest.metadata.recordCount} / {snapshot.totalRecords}
+                {snapshot.manifest.metadata.totalRecordsExact === false ? " (approx)" : ""}
               </dd>
             </div>
+            {snapshot.manifest.metadata.verificationCommand && (
+              <div className="sm:col-span-2">
+                <dt className="font-medium text-slate-500">Offline CLI Verification</dt>
+                <dd className="mt-0.5 break-all font-mono text-slate-900">
+                  {snapshot.manifest.metadata.verificationCommand}
+                </dd>
+              </div>
+            )}
             <div>
               <dt className="font-medium text-slate-500">Records SHA-256</dt>
               <dd className="mt-0.5 break-all font-mono text-slate-900">

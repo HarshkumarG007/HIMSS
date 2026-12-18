@@ -76,11 +76,20 @@ export function createPgPrismaClient(
   options?: CreatePgPrismaClientOptions
 ): PrismaClient {
   const normalized = normalizePgConnectionString(connectionString);
+  const envMax = Number(process.env.HIMSS_PG_POOL_MAX);
+  const envConnectTimeoutMs = Number(process.env.HIMSS_PG_CONNECTION_TIMEOUT_MS);
+  const max =
+    options?.max ?? (Number.isInteger(envMax) && envMax > 0 ? envMax : 15);
+  const connectionTimeoutMillis =
+    options?.connectionTimeoutMillis ??
+    (Number.isInteger(envConnectTimeoutMs) && envConnectTimeoutMs > 0
+      ? envConnectTimeoutMs
+      : 30000);
   const adapter = new PrismaPg({
     connectionString: normalized,
-    max: options?.max ?? 15,
+    max,
     idleTimeoutMillis: options?.idleTimeoutMillis ?? 20000,
-    connectionTimeoutMillis: options?.connectionTimeoutMillis ?? 30000,
+    connectionTimeoutMillis,
   });
 
   return new PrismaClient({

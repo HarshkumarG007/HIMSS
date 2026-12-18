@@ -1,0 +1,342 @@
+import fs from "node:fs";
+import path from "node:path";
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hasPermission, type AuthenticatedUser, type Permission } from "@/lib/rbac";
+
+const { mockState, prismaMock } = vi.hoisted(() => {
+  const mockState = {
+    currentUser: null as AuthenticatedUser | null,
+  };
+
+  const chainProxy: Record<string, unknown> = new Proxy(
+    {},
+    {
+      get: (_target, prop: string) => {
+        if (prop === "$queryRaw") {
+          return vi.fn(async () => [{ "?column?": 1 }]);
+        }
+        if (prop === "$transaction") {
+          return vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(chainProxy));
+        }
+        return new Proxy(
+          {},
+          {
+            get: (_m, method: string) => {
+              if (method === "findMany") return vi.fn(async () => []);
+              if (method === "count") return vi.fn(async () => 0);
+              return vi.fn(async () => null);
+            },
+          }
+        );
+      },
+    }
+  );
+
+  return { mockState, prismaMock: chainProxy };
+});
+
+vi.mock("@/lib/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/auth")>();
+  const { assertAuthenticated, assertPermission, assertRole } = await import("@/lib/rbac");
+  return {
+    ...actual,
+    setSessionCookie: vi.fn(async () => {}),
+    clearSessionCookie: vi.fn(async () => {}),
+    getCurrentUser: vi.fn(async () => mockState.currentUser),
+    requireAuth: vi.fn(async () => assertAuthenticated(mockState.currentUser)),
+    requireRole: vi.fn(async (roles) => assertRole(mockState.currentUser, roles)),
+    requirePermission: vi.fn(async (permission) =>
+      assertPermission(mockState.currentUser, permission)
+    ),
+  };
+});
+
+vi.mock("@/lib/prisma", () => ({
+  prisma: prismaMock,
+  withTransaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prismaMock)),
+}));
+
+import * as admissionsRoute from "@/app/api/admissions/route";
+import * as admissionIdRoute from "@/app/api/admissions/[id]/route";
+import * as appointmentsRoute from "@/app/api/appointments/route";
+import * as appointmentIdRoute from "@/app/api/appointments/[id]/route";
+import * as appointmentStatusRoute from "@/app/api/appointments/[id]/status/route";
+import * as auditLogsRoute from "@/app/api/audit-logs/route";
+import * as auditLogsExportRoute from "@/app/api/audit-logs/export/route";
+import * as authLoginRoute from "@/app/api/auth/login/route";
+import * as authLogoutRoute from "@/app/api/auth/logout/route";
+import * as authMeRoute from "@/app/api/auth/me/route";
+import * as bedsRoute from "@/app/api/beds/route";
+import * as bedIdRoute from "@/app/api/beds/[id]/route";
+import * as billsRoute from "@/app/api/bills/route";
+import * as billIdRoute from "@/app/api/bills/[id]/route";
+import * as billItemsRoute from "@/app/api/bills/[id]/items/route";
+import * as billItemIdRoute from "@/app/api/bills/[id]/items/[itemId]/route";
+import * as billPaymentsRoute from "@/app/api/bills/[id]/payments/route";
+import * as consultationsRoute from "@/app/api/consultations/route";
+import * as dashboardRoute from "@/app/api/dashboard/route";
+import * as dischargesRoute from "@/app/api/discharges/route";
+import * as doctorsRoute from "@/app/api/doctors/route";
+import * as doctorIdRoute from "@/app/api/doctors/[id]/route";
+import * as healthRoute from "@/app/api/health/route";
+import * as patientsRoute from "@/app/api/patients/route";
+import * as patientIdRoute from "@/app/api/patients/[id]/route";
+import * as reportsOverviewRoute from "@/app/api/reports/overview/route";
+import * as usersRoute from "@/app/api/users/route";
+import * as userIdRoute from "@/app/api/users/[id]/route";
+import * as wardsRoute from "@/app/api/wards/route";
+
+type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+type RouteHandler = (...args: never[]) => Promise<Response>;
+
+interface RouteMatrixSpec {
+  file: string;
+  method: HttpMethod;
+  access: "PUBLIC" | "AUTH" | Permission;
+  call: () => Promise<Response>;
+}
+
+function makeReq(urlPath: string, method: HttpMethod, body?: unknown) {
+  return new NextRequest(new URL(urlPath, "http://localhost:3000"), {
+    method,
+    headers: {
+      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+}
+
+const idCtx = () => ({ params: Promise.resolve({ id: "test_id" }) });
+const billItemCtx = () => ({
+  params: Promise.resolve({ id: "bill_id", itemId: "item_id" }),
+});
+
+const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
+  { file: "admissions/route.ts", method: "GET", access: "admissions:read", call: () => admissionsRoute.GET(makeReq("/api/admissions", "GET")) },
+  { file: "admissions/route.ts", method: "POST", access: "admissions:write", call: () => admissionsRoute.POST(makeReq("/api/admissions", "POST", {})) },
+  { file: "admissions/[id]/route.ts", method: "GET", access: "admissions:read", call: () => admissionIdRoute.GET(makeReq("/api/admissions/test_id", "GET"), idCtx()) },
+  { file: "appointments/route.ts", method: "GET", access: "appointments:read", call: () => appointmentsRoute.GET(makeReq("/api/appointments", "GET")) },
+  { file: "appointments/route.ts", method: "POST", access: "appointments:write", call: () => appointmentsRoute.POST(makeReq("/api/appointments", "POST", {})) },
+  { file: "appointments/[id]/route.ts", method: "GET", access: "appointments:read", call: () => appointmentIdRoute.GET(makeReq("/api/appointments/test_id", "GET"), idCtx()) },
+  { file: "appointments/[id]/status/route.ts", method: "PATCH", access: "appointments:status_own", call: () => appointmentStatusRoute.PATCH(makeReq("/api/appointments/test_id/status", "PATCH", {}), idCtx()) },
+  { file: "audit-logs/route.ts", method: "GET", access: "audit:read", call: () => auditLogsRoute.GET(makeReq("/api/audit-logs", "GET")) },
+  { file: "audit-logs/export/route.ts", method: "GET", access: "audit:read", call: () => auditLogsExportRoute.GET(makeReq("/api/audit-logs/export", "GET")) },
+  { file: "auth/login/route.ts", method: "POST", access: "PUBLIC", call: () => authLoginRoute.POST(makeReq("/api/auth/login", "POST", {})) },
+  { file: "auth/logout/route.ts", method: "POST", access: "PUBLIC", call: () => authLogoutRoute.POST() },
+  { file: "auth/me/route.ts", method: "GET", access: "AUTH", call: () => authMeRoute.GET() },
+  { file: "beds/route.ts", method: "POST", access: "wards:manage", call: () => bedsRoute.POST(makeReq("/api/beds", "POST", {})) },
+  { file: "beds/[id]/route.ts", method: "PATCH", access: "beds:status_manage", call: () => bedIdRoute.PATCH(makeReq("/api/beds/test_id", "PATCH", {}), idCtx()) },
+  { file: "bills/route.ts", method: "GET", access: "billing:read", call: () => billsRoute.GET(makeReq("/api/bills", "GET")) },
+  { file: "bills/route.ts", method: "POST", access: "billing:write", call: () => billsRoute.POST(makeReq("/api/bills", "POST", {})) },
+  { file: "bills/[id]/route.ts", method: "GET", access: "billing:read", call: () => billIdRoute.GET(makeReq("/api/bills/test_id", "GET"), idCtx()) },
+  { file: "bills/[id]/route.ts", method: "PATCH", access: "billing:write", call: () => billIdRoute.PATCH(makeReq("/api/bills/test_id", "PATCH", {}), idCtx()) },
+  { file: "bills/[id]/items/route.ts", method: "POST", access: "billing:write", call: () => billItemsRoute.POST(makeReq("/api/bills/test_id/items", "POST", {}), idCtx()) },
+  { file: "bills/[id]/items/[itemId]/route.ts", method: "PATCH", access: "billing:write", call: () => billItemIdRoute.PATCH(makeReq("/api/bills/bill_id/items/item_id", "PATCH", {}), billItemCtx()) },
+  { file: "bills/[id]/items/[itemId]/route.ts", method: "DELETE", access: "billing:write", call: () => billItemIdRoute.DELETE(makeReq("/api/bills/bill_id/items/item_id", "DELETE"), billItemCtx()) },
+  { file: "bills/[id]/payments/route.ts", method: "POST", access: "payments:record", call: () => billPaymentsRoute.POST(makeReq("/api/bills/test_id/payments", "POST", {}), idCtx()) },
+  { file: "consultations/route.ts", method: "GET", access: "consultations:read", call: () => consultationsRoute.GET(makeReq("/api/consultations", "GET")) },
+  { file: "consultations/route.ts", method: "POST", access: "consultations:write", call: () => consultationsRoute.POST(makeReq("/api/consultations", "POST", {})) },
+  { file: "dashboard/route.ts", method: "GET", access: "dashboard:read", call: () => dashboardRoute.GET() },
+  { file: "discharges/route.ts", method: "GET", access: "discharge:process", call: () => dischargesRoute.GET(makeReq("/api/discharges", "GET")) },
+  { file: "discharges/route.ts", method: "POST", access: "discharge:process", call: () => dischargesRoute.POST(makeReq("/api/discharges", "POST", {})) },
+  { file: "doctors/route.ts", method: "GET", access: "doctors:read", call: () => doctorsRoute.GET(makeReq("/api/doctors", "GET")) },
+  { file: "doctors/route.ts", method: "POST", access: "doctors:manage", call: () => doctorsRoute.POST(makeReq("/api/doctors", "POST", {})) },
+  { file: "doctors/[id]/route.ts", method: "PATCH", access: "doctors:manage", call: () => doctorIdRoute.PATCH(makeReq("/api/doctors/test_id", "PATCH", {}), idCtx()) },
+  { file: "health/route.ts", method: "GET", access: "PUBLIC", call: () => healthRoute.GET() },
+  { file: "patients/route.ts", method: "GET", access: "patients:read", call: () => patientsRoute.GET(makeReq("/api/patients", "GET")) },
+  { file: "patients/route.ts", method: "POST", access: "patients:write", call: () => patientsRoute.POST(makeReq("/api/patients", "POST", {})) },
+  { file: "patients/[id]/route.ts", method: "GET", access: "patients:read", call: () => patientIdRoute.GET(makeReq("/api/patients/test_id", "GET"), idCtx()) },
+  { file: "patients/[id]/route.ts", method: "PATCH", access: "patients:write", call: () => patientIdRoute.PATCH(makeReq("/api/patients/test_id", "PATCH", {}), idCtx()) },
+  { file: "reports/overview/route.ts", method: "GET", access: "reports:read", call: () => reportsOverviewRoute.GET(makeReq("/api/reports/overview", "GET")) },
+  { file: "users/route.ts", method: "GET", access: "users:manage", call: () => usersRoute.GET(makeReq("/api/users", "GET")) },
+  { file: "users/route.ts", method: "POST", access: "users:manage", call: () => usersRoute.POST(makeReq("/api/users", "POST", {})) },
+  { file: "users/[id]/route.ts", method: "PATCH", access: "users:manage", call: () => userIdRoute.PATCH(makeReq("/api/users/test_id", "PATCH", {}), idCtx()) },
+  { file: "wards/route.ts", method: "GET", access: "wards:read", call: () => wardsRoute.GET(makeReq("/api/wards", "GET")) },
+  { file: "wards/route.ts", method: "POST", access: "wards:manage", call: () => wardsRoute.POST(makeReq("/api/wards", "POST", {})) },
+];
+
+const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
+  "admissions/route.ts": admissionsRoute,
+  "admissions/[id]/route.ts": admissionIdRoute,
+  "appointments/route.ts": appointmentsRoute,
+  "appointments/[id]/route.ts": appointmentIdRoute,
+  "appointments/[id]/status/route.ts": appointmentStatusRoute,
+  "audit-logs/route.ts": auditLogsRoute,
+  "audit-logs/export/route.ts": auditLogsExportRoute,
+  "auth/login/route.ts": authLoginRoute,
+  "auth/logout/route.ts": authLogoutRoute,
+  "auth/me/route.ts": authMeRoute,
+  "beds/route.ts": bedsRoute,
+  "beds/[id]/route.ts": bedIdRoute,
+  "bills/route.ts": billsRoute,
+  "bills/[id]/route.ts": billIdRoute,
+  "bills/[id]/items/route.ts": billItemsRoute,
+  "bills/[id]/items/[itemId]/route.ts": billItemIdRoute,
+  "bills/[id]/payments/route.ts": billPaymentsRoute,
+  "consultations/route.ts": consultationsRoute,
+  "dashboard/route.ts": dashboardRoute,
+  "discharges/route.ts": dischargesRoute,
+  "doctors/route.ts": doctorsRoute,
+  "doctors/[id]/route.ts": doctorIdRoute,
+  "health/route.ts": healthRoute,
+  "patients/route.ts": patientsRoute,
+  "patients/[id]/route.ts": patientIdRoute,
+  "reports/overview/route.ts": reportsOverviewRoute,
+  "users/route.ts": usersRoute,
+  "users/[id]/route.ts": userIdRoute,
+  "wards/route.ts": wardsRoute,
+};
+
+function collectRouteFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...collectRouteFiles(full));
+    else if (entry.name === "route.ts") out.push(full);
+  }
+  return out;
+}
+
+function findUnguardedRouteSources(
+  routes: Array<{ rel: string; src: string }>,
+  publicRoutes: Set<string>
+): string[] {
+  const unguarded: string[] = [];
+  for (const { rel, src } of routes) {
+    if (publicRoutes.has(rel)) continue;
+    const blocks = src.split(/(?=export\s+async\s+function\s+(?:GET|POST|PATCH|PUT|DELETE)\b)/g);
+    const handlerBlocks = blocks.filter((b) =>
+      /^export\s+async\s+function\s+(?:GET|POST|PATCH|PUT|DELETE)\b/.test(b)
+    );
+    if (handlerBlocks.length === 0) {
+      unguarded.push(rel);
+      continue;
+    }
+    for (const block of handlerBlocks) {
+      const m = /^export\s+async\s+function\s+(GET|POST|PATCH|PUT|DELETE)\b/.exec(block);
+      const method = m?.[1] ?? "?";
+      if (
+        !block.includes("requirePermission(") &&
+        !block.includes("requireRole(") &&
+        !block.includes("requireAuth(")
+      ) {
+        unguarded.push(`${method} ${rel}`);
+      }
+    }
+  }
+  return unguarded;
+}
+
+const ROLE_ACTORS: Record<"ADMIN" | "RECEPTION" | "DOCTOR", AuthenticatedUser> = {
+  ADMIN: { id: "u_adm", name: "Admin", email: "admin@hims.demo", role: "ADMIN", active: true },
+  RECEPTION: { id: "u_rec", name: "Reception", email: "reception@hims.demo", role: "RECEPTION", active: true },
+  DOCTOR: {
+    id: "u_doc",
+    name: "Doctor",
+    email: "dr.sharma@hims.demo",
+    role: "DOCTOR",
+    active: true,
+    doctorId: "doc_1",
+  },
+};
+
+describe("Step 1 — Exhaustive Route Authorization Matrix (41 HTTP handlers × Unauth / 3 Roles)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockState.currentUser = null;
+  });
+
+  it("maintains 100% parity between filesystem API handlers and ROUTE_AUTHZ_MATRIX, and catches deliberately unguarded routes", () => {
+    const apiRoot = path.resolve(process.cwd(), "src/app/api");
+    const discoveredFiles = collectRouteFiles(apiRoot)
+      .map((f) => path.relative(apiRoot, f).replace(/\\/g, "/"))
+      .sort();
+
+    expect(Object.keys(ROUTE_MODULES).sort()).toEqual(discoveredFiles);
+
+    const discoveredPairs: string[] = [];
+    const httpMethods: HttpMethod[] = ["GET", "POST", "PATCH", "PUT", "DELETE"];
+    for (const rel of discoveredFiles) {
+      const mod = ROUTE_MODULES[rel];
+      for (const method of httpMethods) {
+        if (typeof mod[method] === "function") {
+          discoveredPairs.push(`${method} ${rel}`);
+        }
+      }
+    }
+
+    const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
+    expect(matrixPairs).toEqual(discoveredPairs.sort());
+    expect(matrixPairs).toHaveLength(41);
+
+    const publicRoutes = new Set([
+      "auth/login/route.ts",
+      "auth/logout/route.ts",
+      "health/route.ts",
+    ]);
+    const liveSources = discoveredFiles.map((rel) => ({
+      rel,
+      src: fs.readFileSync(path.join(apiRoot, rel), "utf8"),
+    }));
+    expect(findUnguardedRouteSources(liveSources, publicRoutes)).toEqual([]);
+
+    // Deliberately strip requirePermission from ONE handler inside a multi-handler route file
+    // to verify per-handler granularity catches single unguarded methods immediately
+    const mutatedSources = liveSources.map((entry) =>
+      entry.rel === "bills/route.ts"
+        ? { ...entry, src: entry.src.replace(/requirePermission\([^)]+\)/, "Promise.resolve(null)") }
+        : entry
+    );
+    expect(findUnguardedRouteSources(mutatedSources, publicRoutes)).toEqual([
+      "GET bills/route.ts",
+    ]);
+  });
+
+  it("enforces exact 401 unauthenticated and 403/non-403 role authorization across every protected handler", async () => {
+    for (const entry of ROUTE_AUTHZ_MATRIX) {
+      if (entry.access === "PUBLIC") {
+        mockState.currentUser = null;
+        const pubRes = await entry.call();
+        expect(pubRes.status).not.toBe(401);
+        expect(pubRes.status).not.toBe(403);
+        continue;
+      }
+
+      // Unauthenticated -> strictly 401
+      mockState.currentUser = null;
+      const unauthRes = await entry.call();
+      expect(
+        unauthRes.status,
+        `${entry.method} ${entry.file} must return 401 unauthenticated`
+      ).toBe(401);
+
+      // Inactive user -> strictly 401
+      mockState.currentUser = { ...ROLE_ACTORS.ADMIN, active: false };
+      const inactiveRes = await entry.call();
+      expect(
+        inactiveRes.status,
+        `${entry.method} ${entry.file} must reject inactive users with 401`
+      ).toBe(401);
+
+      // Evaluate ADMIN, RECEPTION, DOCTOR against ROLE_PERMISSIONS
+      for (const role of ["ADMIN", "RECEPTION", "DOCTOR"] as const) {
+        mockState.currentUser = ROLE_ACTORS[role];
+        const allowed =
+          entry.access === "AUTH" ? true : hasPermission(role, entry.access);
+        const roleRes = await entry.call();
+        if (allowed) {
+          expect(
+            [401, 403].includes(roleRes.status),
+            `${entry.method} ${entry.file} unexpectedly denied allowed role ${role} (${roleRes.status})`
+          ).toBe(false);
+        } else {
+          expect(
+            roleRes.status,
+            `${entry.method} ${entry.file} must forbid ${role} with 403`
+          ).toBe(403);
+        }
+      }
+    }
+  });
+});

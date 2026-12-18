@@ -685,7 +685,7 @@ export async function recordPaymentWithStatus(
             ${actorUserId},
             NOW()
           )
-          ON CONFLICT ("billId", "idempotencyKey") DO NOTHING
+          ON CONFLICT DO NOTHING
           RETURNING "id"
         `;
 

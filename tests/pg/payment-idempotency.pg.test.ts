@@ -15,6 +15,11 @@ import {
 
 assertSafePgTestDatabaseUrl();
 const prisma = createTestPrismaClient();
+// Isolated single-connection client for holding row locks in P2028 tests without consuming burst pool slots
+const lockHolderPrisma = createTestPrismaClient({
+  max: 1,
+  connectionTimeoutMillis: 10_000,
+});
 
 let receptionActor!: AuthenticatedUser;
 const createdPatientIds: string[] = [];
@@ -103,7 +108,7 @@ describe("Milestone 01 — Real PostgreSQL Payment Idempotency & Retry Safety", 
         }
       });
     }
-    await prisma.$disconnect();
+    await Promise.all([prisma.$disconnect(), lockHolderPrisma.$disconnect()]);
   });
 
   it("handles retries after successful partial and final-settlement commits without duplicate charges", async () => {
@@ -166,18 +171,20 @@ describe("Milestone 01 — Real PostgreSQL Payment Idempotency & Retry Safety", 
     expect(auditPayments).toBe(2);
   });
 
-  it("serializes a 10-way simultaneous burst with identical Idempotency-Key into 1 charge and 9 replays", async () => {
-    const { bill } = await createTestBillFixture("burst10", 200_000);
-    const burstKey = `pay_burst10_${Date.now()}`;
+  it("serializes an 8-way simultaneous burst with identical Idempotency-Key into 1 charge and 7 replays", async () => {
+    const { bill } = await createTestBillFixture("burst8", 200_000);
+    const burstKey = `pay_burst8_${Date.now()}`;
+    // Eight concurrent callers on one (billId, idempotencyKey) proves mutual exclusion while leaving pool headroom
+    const BURST_CONCURRENCY = 8;
 
     const results = await runWithBarrier(
-      Array.from({ length: 10 }, () => () =>
+      Array.from({ length: BURST_CONCURRENCY }, () => () =>
         recordPaymentWithStatus(
           bill.id,
           {
             amountPaise: 60_000,
             mode: "UPI",
-            reference: "UPI-BURST-10",
+            reference: "UPI-BURST-8",
             idempotencyKey: burstKey,
           },
           receptionActor
@@ -186,15 +193,29 @@ describe("Milestone 01 — Real PostgreSQL Payment Idempotency & Retry Safety", 
     );
 
     type PaymentResult = Awaited<ReturnType<typeof recordPaymentWithStatus>>;
-    const rejected = results.filter((r) => r.status === "rejected");
+    const rejected = results.filter(
+      (r): r is PromiseRejectedResult => r.status === "rejected"
+    );
     const fulfilled = results
       .filter((r): r is PromiseFulfilledResult<PaymentResult> => r.status === "fulfilled")
       .map((r) => r.value);
 
-    expect(rejected).toHaveLength(0);
-    expect(fulfilled).toHaveLength(10);
+    expect(
+      rejected,
+      JSON.stringify(
+        rejected.map((r) => {
+          const err = r.reason as { code?: unknown; message?: string; meta?: unknown };
+          return {
+            code: err?.code,
+            tail: err?.message?.slice(-350),
+            meta: err?.meta,
+          };
+        })
+      )
+    ).toHaveLength(0);
+    expect(fulfilled).toHaveLength(BURST_CONCURRENCY);
     expect(fulfilled.filter((r) => !r.replayed)).toHaveLength(1);
-    expect(fulfilled.filter((r) => r.replayed)).toHaveLength(9);
+    expect(fulfilled.filter((r) => r.replayed)).toHaveLength(BURST_CONCURRENCY - 1);
 
     const dbBill = await prisma.bill.findUniqueOrThrow({ where: { id: bill.id } });
     const dbPayments = await prisma.payment.findMany({ where: { billId: bill.id } });
@@ -411,8 +432,8 @@ describe("Milestone 01 — Real PostgreSQL Payment Idempotency & Retry Safety", 
       releaseSessionA = resolve;
     });
 
-    // Session A acquires Bill FOR UPDATE, signals lockHeld, waits until Session B hits 55P03, then commits
-    const sessionA = withTransaction(async (tx) => {
+    // Session A acquires Bill FOR UPDATE on isolated lockHolderPrisma so burst pool slots remain free
+    const sessionA = lockHolderPrisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "Bill" WHERE "id" = ${bill.id} FOR UPDATE`;
       markLockHeld();
       await sessionBCanFinish;

@@ -17,6 +17,7 @@ import {
   computeManifestCoreDigest,
   sha256Hex,
   verifyAuditExportBundle,
+  verifyPageSet,
 } from "@/lib/audit-export";
 import type { AuthenticatedUser } from "@/lib/rbac";
 import {
@@ -177,6 +178,21 @@ describe("Batch 1 (B1.1–B1.5) — Real PostgreSQL Correctness, Recovery, Finan
     const p3 = await exportAuditLogsSnapshot(adminActor, {
       limit: 5000,
       cursor: p2.nextCursor ?? p1.nextCursor!,
+    });
+
+    // R1: standalone non-genesis page 2 must fail closed without checkpoint; verifyPageSet verifies whole sequence
+    const standaloneP2 = verifyAuditExportBundle({
+      jsonlContent: p2.jsonlContent,
+      manifest: p2.manifest,
+      allowUnsigned: true,
+    });
+    expect(standaloneP2.valid).toBe(false);
+    expect(standaloneP2.errors.join(" ")).toContain("NON_GENESIS_PAGE_UNVERIFIED");
+
+    expect(verifyPageSet([p1, p2, p3])).toEqual({
+      ok: true,
+      brokenAtPage: null,
+      errors: [],
     });
 
     const combinedJsonl = `${p1.jsonlContent}${p2.jsonlContent}${p3.jsonlContent}`;
@@ -424,7 +440,7 @@ describe("Batch 1 (B1.1–B1.5) — Real PostgreSQL Correctness, Recovery, Finan
           ${receptionActor.id},
           NOW()
         )
-        ON CONFLICT ("billId", "idempotencyKey") DO NOTHING
+        ON CONFLICT DO NOTHING
         RETURNING "id"
       `;
       expect(payConflict).toHaveLength(0);
@@ -816,5 +832,17 @@ describe("Batch 1 (B1.1–B1.5) — Real PostgreSQL Correctness, Recovery, Finan
       SELECT public.next_uhid_seq(2027::integer)::bigint AS seq
     `;
     expect(Number(next2027B[0].seq)).toBe(Number(next2027A[0].seq) + 1);
+
+    // R8: Ensure provisioned sequence window retains >= 1 full calendar year of headroom
+    const provisionedSeqs = await prisma.$queryRaw<Array<{ sequencename: string }>>`
+      SELECT sequencename::text AS sequencename
+      FROM pg_sequences
+      WHERE schemaname = 'public'
+        AND (sequencename LIKE 'uhid\\_%\\_seq' ESCAPE '\\' OR sequencename LIKE 'bill\\_%\\_seq' ESCAPE '\\')
+    `;
+    const maxYear = Math.max(
+      ...provisionedSeqs.map((s) => Number(/(\d{4})/.exec(s.sequencename)?.[1] ?? 0))
+    );
+    expect(new Date().getUTCFullYear()).toBeLessThan(maxYear);
   }, 90_000);
 });
