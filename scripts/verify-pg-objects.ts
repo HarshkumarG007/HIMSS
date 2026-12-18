@@ -42,6 +42,20 @@ const REQUIRED_TENANT_INDEXES = [
   "Bill_facilityId_billNumber_key",
   "AuditLog_organizationId_facilityId_createdAt_idx",
   "AuditExport_organizationId_facilityId_createdAt_idx",
+  "Room_facilityId_code_key",
+  "Room_org_fac_status_idx",
+  "Resource_facilityId_code_key",
+  "Resource_org_fac_kind_status_idx",
+  "PriorityPolicy_org_fac_active_idx",
+  "uniq_priority_policy_fac_default",
+  "uniq_priority_policy_dept_active",
+  "SchedTpl_fac_doc_day_start_key",
+  "SchedTpl_org_fac_day_active_idx",
+  "SchedExc_org_fac_date_idx",
+  "SlotInst_fac_doc_start_key",
+  "SlotInst_org_fac_date_stat_idx",
+  "QueueSess_fac_doc_date_key",
+  "QueueSess_org_fac_date_stat_idx",
 ] as const;
 
 const REQUIRED_RLS_TABLES = [
@@ -64,6 +78,13 @@ const REQUIRED_RLS_TABLES = [
   "Discharge",
   "AuditLog",
   "AuditExport",
+  "Room",
+  "Resource",
+  "PriorityPolicy",
+  "ScheduleTemplate",
+  "ScheduleException",
+  "SlotInstance",
+  "QueueSession",
 ] as const;
 
 const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [
@@ -99,6 +120,31 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "AuditLog_prev_hash_hex",
   "AuditLog_record_hash_hex",
   "AuditLog_tenant_or_anon_login",
+  "Room_capacity_positive",
+  "Resource_max_concurrent_positive",
+  "PriorityPolicy_pct_bounds",
+  "PriorityPolicy_release_bounds",
+  "PriorityPolicy_consecutive_bounds",
+  "PriorityPolicy_grace_bounds",
+  "PriorityPolicy_guest_cap_bounds",
+  "SchedTpl_weekday_bounds",
+  "SchedTpl_minute_bounds",
+  "SchedTpl_slot_dur_bounds",
+  "SchedTpl_capacity_bounds",
+  "SchedTpl_release_bounds",
+  "SchedTpl_version_positive",
+  "SchedExc_date_format",
+  "SchedExc_minute_pair",
+  "SchedExc_override_nonneg",
+  "SchedExc_reason_len",
+  "SlotInst_date_format",
+  "SlotInst_window_valid",
+  "SlotInst_quota_bounds",
+  "SlotInst_booked_no_oversell",
+  "SlotInst_version_positive",
+  "QueueSess_date_format",
+  "QueueSess_prefix_len",
+  "QueueSess_counters_valid",
 ] as const;
 
 const REQUIRED_SEQUENCES = [
@@ -114,6 +160,7 @@ const REQUIRED_FUNCTIONS = [
   "audit_log_purge_sync",
   "lookup_user_for_login",
   "load_session_user_context",
+  "list_user_facilities",
   "record_anonymous_login_failure",
   "create_user_with_membership",
 ] as const;
@@ -163,6 +210,7 @@ async function main() {
           'audit_log_purge_sync',
           'lookup_user_for_login',
           'load_session_user_context',
+          'list_user_facilities',
           'record_anonymous_login_failure',
           'create_user_with_membership'
         )

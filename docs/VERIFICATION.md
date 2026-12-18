@@ -139,7 +139,42 @@ This document records **exact executed commands, CI runs, database migration sta
 
 ---
 
-## 6. Open Deferred Items (Human / Non-Code Sign-Offs)
+## 6. Phase 17 Slice A — Facility Switcher & OPD Scheduling/Capacity Engine (`ADR-030` · `himss2-dev` ONLY)
+
+> **Isolation Note:** Strictly on branch `feat/himss-2-clinical-foundation` and isolated Neon branch `himss2-dev` (`br-lucky-queen-avvzdh6e`, PG 18). Zero changes to `main`, tag `v0.1.0-rc.1` (`06c03ca`), Vercel production, Neon `production`, `audit-staging`, or `pre-increment2-20261219`.
+
+### Schema, Migration & Rollback Drill (`18` Migrations on `himss2-dev`)
+- **Migration:** `20261221000000_opd_scheduling_capacity_foundation` (strictly additive — zero breaking changes to v0.1 `Appointment`, `Consultation`, `Billing`, or `IPD`):
+  - Creates `5` enums (`RoomStatus`, `ResourceKind`, `ScheduleExceptionKind`, `SlotStatus`, `QueueSessionStatus`), nullable `Doctor.departmentId` FK (`ON DELETE SET NULL`), and `7` multi-tenant tables (`Room`, `Resource`, `PriorityPolicy`, `ScheduleTemplate`, `ScheduleException`, `SlotInstance`, `QueueSession`), all carrying `NOT NULL` `organizationId`/`facilityId` (no defaults) and `ENABLE` + `FORCE ROW LEVEL SECURITY`.
+  - Adds SQL `CHECK` anti-oversell (`SlotInst_booked_no_oversell`) and quota-bound invariants, `2` partial unique indexes on `PriorityPolicy` (`uniq_priority_policy_fac_default`, `uniq_priority_policy_dept_active`), narrow `SECURITY DEFINER` RPC `public.list_user_facilities(text)` (granted strictly to `hims_app`), and idempotent default `PriorityPolicy` (`pp_default_fac`, `50/25/25`, `maxConsecutiveOnsite = 2`) for `org_default`/`fac_default`.
+- **Rollback Drill (`prisma/sql/rollback-slice-a-scheduling.sql`):** Verified `SLICE A ROLLBACK DRILL OK: {"sliceATablesLeft":0,"rlsTablesRemaining":19,"doctorDeptColLeft":0,"listUserFacilitiesFnLeft":0,"sliceAEnumsLeft":0}`, then cleanly re-deployed `20261221000000_opd_scheduling_capacity_foundation`.
+- **Post-Re-Deploy Catalog & Drift Verification:**
+  - `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code`: **`No difference detected.`**
+  - `npx tsx scripts/apply-privilege-separation.ts`: **`PRIVILEGES APPLIED`**.
+  - `npm run verify:pg-objects`: **`PG_OBJECTS OK`** (`3` partial unique, `4` security/identity, `7` Gate 3 perf, `25` tenant unique/composite indexes, **`26` `ENABLE+FORCE RLS` tables with policies**, `2` payment idempotency indexes, `45` CHECK constraints, `21` sequences through `2035`, `9` `SECURITY DEFINER` helpers).
+  - `npm run verify:privileges`: **`PRIVILEGES OK`** (`hims_app`: `27` operational/tenant tables, `6` append-only, `2` deletable, `21` USAGE-only sequences, `7` `SECURITY DEFINER` helpers, `0` `_prisma_migrations`; `hims_audit_reader`: `AuditLog` + `AuditExport` SELECT-only, `0` functions).
+
+### Automated Verification Matrix (`Slice A` + Regression Checks)
+- **`npm run typecheck && npm run lint && npm run build:webpack`:** Exit `0` (`0` errors, `0` warnings).
+- **`npx vitest run`:** **`31` files / `157` tests passed** (`2.06s`), incl. new `tests/unit/timezone.test.ts` (`4` tests), `tests/unit/scheduling.test.ts` (`4` tests), and expanded **`64`-handler** `tests/integration/authz-matrix.test.ts` (`100%` filesystem parity across all `12` new Slice A API route files).
+- **Real PostgreSQL (`himss2-dev` direct endpoint, `3/3` suites / `18/18` tests, `223.75s`):**
+  - `tests/pg/privilege-separation.pg.test.ts`: **`6/6` passed** (`109.38s`).
+  - `tests/pg/tenant-rls.pg.test.ts`: **`8/8` passed** (`49.68s`).
+  - `tests/pg/slice-a-scheduling.pg.test.ts` (`scheduling-service.ts` executed as `hims_app` + owner invariants + `hims_audit_reader` denial): **`4/4` passed** (`63.74s`) — `list_user_facilities` + immediate membership revocation, concurrent double-run idempotent 14-day slot/session generation (`effectiveCapacity = min(template, room)`), `SlotInst_booked_no_oversell` `23514` + `409 CAPACITY_BELOW_BOOKED` + `LEAVE` closure preserving booked count, and RLS isolation across all `7` new tables + `42501` denial for `hims_audit_reader`.
+  - _(Note: the other `6` unchanged v0.1 PG suites remain verified at `06af0d8` above and were not re-run during Slice A since `Appointment`, `Billing`, `Admission`, and `AuditLog` DDL were untouched.)_
+- **Playwright Chromium E2E & Mobile Overflow Fix (`hims_app` on Neon PgBouncer `-pooler`):**
+  - First run caught a real **`72px` horizontal overflow on `/dashboard` at `375px`** caused by the new facility badge in `src/components/AppShell.tsx`; fixed with compact mobile facility-code rendering (`sm:hidden` / `hidden sm:inline`), `min-w-0 flex-1` truncation, and `lg:inline-flex` demo badge.
+  - Re-run after rebuild (`task-9734`):
+    - `verify_browser_e2e.py`: **`PASS: Complete browser E2E, CSP nonce, AXTree, WCAG, responsive (375/768/1280), and Increment 2 refund flow succeeded (UHID=HIMS-2026-00123).`**
+    - Focused Slice A `/scheduling` check: **`SLICE A SCHEDULING UI OK: 5 tabs, facility badge, desktop+mobile overflow=0, CSP=0, errors=0`**.
+  - Post-run cleanup: `[cleanup-browser-e2e] Cleaned 1 synthetic [PW-E2E] patient flow(s): HIMS-2026-00123`.
+- **Post-E2E Consistency Checks (`himss2-dev`, `task-9738`):**
+  - `npm run verify:invariants`: **`INVARIANTS OK: 5 occupied bed(s) == 5 active admission(s); 17 bill(s) and 110 AuditLog trigger hash(es) verified cleanly.`**
+  - `npm run audit:verify:exports` (as `hims_audit_reader`, `org_default` / `fac_default`): **`AUDIT EXPORTS RECONCILED OK: verified 10 COMPLETE export checkpoint(s).`**
+
+---
+
+## 7. Open Deferred Items (Human / Non-Code Sign-Offs)
 - **Optional Voiceover Narration:** Silent captioned `1m54s` MP4 walkthrough is recorded in `docs/walkthrough/`; record personal voiceover/upload URL into `docs/submission.md` when ready.
 - **Dev-Only Transitive Advisory:** `effect <=3.22.0` (`GHSA-7589-6fvf-x4pw`) under `prisma -> @prisma/config` (allowlisted until `2027-03-31`; never bundled into runtime).
 - **Pre-Production Clinical/Compliance Sign-Off:** See [docs/compliance/ENTERPRISE_READINESS_CHECKLIST.md](compliance/ENTERPRISE_READINESS_CHECKLIST.md) (manual NVDA/VoiceOver/TalkBack review, external `180`-day CERT-In SIEM log archival, scheduled automated DR drills, private Vercel/Neon IAM review, and formal `DPDP Act 2023` governance).

@@ -203,6 +203,53 @@ export async function requireRole(
   return assertRole(user, allowedRoles);
 }
 
+export interface UserFacilityOption {
+  organizationId: string;
+  organizationName: string;
+  facilityId: string;
+  facilityCode: string;
+  facilityName: string;
+  timezone: string;
+  role: UserRole;
+  departmentId: string | null;
+  doctorId: string | null;
+}
+
+interface UserFacilityRow {
+  organization_id: string;
+  organization_name: string;
+  facility_id: string;
+  facility_code: string;
+  facility_name: string;
+  timezone: string;
+  role: UserRole;
+  department_id: string | null;
+  doctor_id: string | null;
+}
+
+export async function listUserFacilities(userId: string): Promise<UserFacilityOption[]> {
+  if (typeof (prisma as unknown as { $queryRaw?: unknown }).$queryRaw !== "function") {
+    return [];
+  }
+  const rows = await prisma.$queryRaw<UserFacilityRow[]>`
+    SELECT
+      organization_id, organization_name, facility_id, facility_code,
+      facility_name, timezone, role, department_id, doctor_id
+    FROM public.list_user_facilities(${userId})
+  `;
+  return rows.map((r) => ({
+    organizationId: r.organization_id,
+    organizationName: r.organization_name,
+    facilityId: r.facility_id,
+    facilityCode: r.facility_code,
+    facilityName: r.facility_name,
+    timezone: r.timezone,
+    role: r.role,
+    departmentId: r.department_id,
+    doctorId: r.doctor_id,
+  }));
+}
+
 export async function requirePermission(
   permission: Permission
 ): Promise<AuthenticatedUser> {

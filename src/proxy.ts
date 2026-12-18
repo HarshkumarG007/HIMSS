@@ -14,6 +14,7 @@ const PROTECTED_PREFIXES = [
   "/reports",
   "/users",
   "/audit-logs",
+  "/scheduling",
 ];
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);

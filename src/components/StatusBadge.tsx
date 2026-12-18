@@ -41,6 +41,10 @@ const STATUS_STYLES: Record<string, string> = {
   DOCTOR: "bg-sky-50 text-sky-800 border-sky-200",
   ACTIVE: "bg-emerald-50 text-emerald-800 border-emerald-200",
   INACTIVE: "bg-slate-100 text-slate-700 border-slate-300",
+  // Scheduling slots & sessions
+  OPEN: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  PAUSED: "bg-amber-50 text-amber-900 border-amber-300",
+  CLOSED: "bg-slate-100 text-slate-700 border-slate-300",
 };
 
 const STATUS_ICONS: Record<

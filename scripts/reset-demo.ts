@@ -44,6 +44,13 @@ async function main() {
       await tx.appointment.deleteMany();
       await tx.bed.deleteMany();
       await tx.ward.deleteMany();
+      await tx.queueSession.deleteMany();
+      await tx.slotInstance.deleteMany();
+      await tx.scheduleException.deleteMany();
+      await tx.scheduleTemplate.deleteMany();
+      await tx.priorityPolicy.deleteMany();
+      await tx.resource.deleteMany();
+      await tx.room.deleteMany();
       await tx.patient.deleteMany();
       await tx.doctor.deleteMany();
       await tx.facilityMembership.deleteMany();

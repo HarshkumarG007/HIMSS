@@ -6,7 +6,9 @@ import { useState } from "react";
 import {
   Activity,
   BedDouble,
+  Building2,
   CalendarClock,
+  CalendarRange,
   ClipboardCheck,
   FileBarChart2,
   FileText,
@@ -21,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import type { AuthenticatedUser } from "@/lib/rbac";
+import type { DashboardFacility } from "./DashboardAuthProvider";
 import { LogoutButton } from "./LogoutButton";
 import { StatusBadge } from "./StatusBadge";
 
@@ -35,6 +38,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: LayoutDashboard },
   { href: "/patients", label: "Patients", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: Users },
   { href: "/appointments", label: "Appointments", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: CalendarClock },
+  { href: "/scheduling", label: "Schedule & Capacity", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: CalendarRange },
   { href: "/consultations", label: "Consultations", roles: ["ADMIN", "DOCTOR"], icon: Stethoscope },
   { href: "/admissions", label: "IPD Admissions", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: Hospital },
   { href: "/wards", label: "Wards & Beds", roles: ["ADMIN", "RECEPTION"], icon: BedDouble },
@@ -48,13 +52,43 @@ const NAV_ITEMS: NavItem[] = [
 
 export function AppShell({
   user,
+  facilities = [],
   children,
 }: {
   user: AuthenticatedUser;
+  facilities?: DashboardFacility[];
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [switchingFacility, setSwitchingFacility] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
+
+  const activeFacility = facilities.find((f) => f.facilityId === user.facilityId);
+
+  async function handleFacilityChange(nextFacilityId: string) {
+    if (!nextFacilityId || nextFacilityId === user.facilityId) return;
+    setSwitchingFacility(true);
+    setSwitchError(null);
+    try {
+      const res = await fetch("/api/auth/switch-facility", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ facilityId: nextFacilityId }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.error?.message ?? "Failed to switch facility");
+      }
+      // Hard navigation intentionally clears all client memory/caches across the tenant boundary.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign("/dashboard");
+    } catch (err) {
+      setSwitchError(err instanceof Error ? err.message : "Failed to switch facility");
+    } finally {
+      setSwitchingFacility(false);
+    }
+  }
 
   const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(user.role));
 
@@ -165,22 +199,59 @@ export function AppShell({
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 sm:gap-3 sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 md:hidden"
+              className="shrink-0 rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 md:hidden"
               aria-label="Open navigation menu"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <span className="hidden rounded bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900 ring-1 ring-amber-200 sm:inline-flex">
+            <span className="hidden shrink-0 rounded bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900 ring-1 ring-amber-200 lg:inline-flex">
               Clinical Operations Suite • Synthetic Demo Data
             </span>
+            {facilities.length > 1 ? (
+              <div className="flex min-w-0 items-center gap-1.5">
+                <Building2 className="h-4 w-4 shrink-0 text-teal-700" aria-hidden="true" />
+                <label htmlFor="active-facility-select" className="sr-only">
+                  Active facility
+                </label>
+                <select
+                  id="active-facility-select"
+                  value={user.facilityId ?? ""}
+                  disabled={switchingFacility}
+                  onChange={(e) => void handleFacilityChange(e.target.value)}
+                  className="w-full min-w-0 max-w-[110px] rounded-md border border-slate-300 bg-white px-1.5 py-1 text-xs font-medium text-slate-800 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/30 sm:max-w-[240px] sm:px-2"
+                >
+                  {facilities.map((fac) => (
+                    <option key={fac.facilityId} value={fac.facilityId}>
+                      {fac.facilityCode} · {fac.facilityName}
+                    </option>
+                  ))}
+                </select>
+                {switchError && (
+                  <span role="alert" className="truncate text-xs font-medium text-red-700">
+                    {switchError}
+                  </span>
+                )}
+              </div>
+            ) : activeFacility ? (
+              <span
+                className="inline-flex min-w-0 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-slate-700 sm:gap-1.5"
+                title={`${activeFacility.organizationName} (${activeFacility.timezone})`}
+              >
+                <Building2 className="h-3.5 w-3.5 shrink-0 text-teal-700" aria-hidden="true" />
+                <span className="truncate sm:hidden">{activeFacility.facilityCode}</span>
+                <span className="hidden max-w-[220px] truncate sm:inline">
+                  {activeFacility.facilityCode} · {activeFacility.facilityName}
+                </span>
+              </span>
+            ) : null}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <div className="hidden text-right sm:block">
               <p className="text-sm font-medium text-slate-900">{user.name}</p>
               <p className="text-xs text-slate-500">{user.email}</p>

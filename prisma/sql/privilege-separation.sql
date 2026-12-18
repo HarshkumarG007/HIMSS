@@ -67,7 +67,14 @@ BEGIN
     "Ward",
     "Bed",
     "Admission",
-    "Bill"
+    "Bill",
+    "Room",
+    "Resource",
+    "PriorityPolicy",
+    "ScheduleTemplate",
+    "ScheduleException",
+    "SlotInstance",
+    "QueueSession"
   TO "hims_app"';
 
   -- 2) hims_app: Read + Insert + Update + Delete strictly on pre-discharge line items & rate-limit buckets
@@ -147,6 +154,10 @@ BEGIN
   IF to_regprocedure('public.create_user_with_membership(text,text,text,text,text,"UserRole",boolean,text)') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.create_user_with_membership(text,text,text,text,text,"UserRole",boolean,text) FROM PUBLIC, "hims_audit_reader"';
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.create_user_with_membership(text,text,text,text,text,"UserRole",boolean,text) TO "hims_app"';
+  END IF;
+  IF to_regprocedure('public.list_user_facilities(text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.list_user_facilities(text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.list_user_facilities(text) TO "hims_app"';
   END IF;
 
   -- 5) hims_audit_reader: Read-only SELECT strictly on AuditLog & AuditExport (0 PII/PHI/credential tables, 0 sequences, 0 mutations)

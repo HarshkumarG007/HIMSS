@@ -85,6 +85,37 @@ enum PaymentKind {
   REFUND
 }
 
+enum RoomStatus {
+  ACTIVE
+  MAINTENANCE
+  INACTIVE
+}
+
+enum ResourceKind {
+  ROOM
+  EQUIPMENT
+  SUPPORT
+}
+
+enum ScheduleExceptionKind {
+  HOLIDAY
+  LEAVE
+  BLOCK
+  OVERRIDE
+}
+
+enum SlotStatus {
+  OPEN
+  PAUSED
+  CLOSED
+}
+
+enum QueueSessionStatus {
+  OPEN
+  PAUSED
+  CLOSED
+}
+
 model Organization {
   id        String   @id @default(cuid())
   slug      String   @unique
@@ -110,6 +141,13 @@ model Organization {
   discharges         Discharge[]
   auditLogs          AuditLog[]
   auditExports       AuditExport[]
+  rooms              Room[]
+  resources          Resource[]
+  priorityPolicies   PriorityPolicy[]
+  scheduleTemplates  ScheduleTemplate[]
+  scheduleExceptions ScheduleException[]
+  slotInstances      SlotInstance[]
+  queueSessions      QueueSession[]
 }
 
 model Facility {
@@ -139,6 +177,13 @@ model Facility {
   discharges         Discharge[]
   auditLogs          AuditLog[]
   auditExports       AuditExport[]
+  rooms              Room[]
+  resources          Resource[]
+  priorityPolicies   PriorityPolicy[]
+  scheduleTemplates  ScheduleTemplate[]
+  scheduleExceptions ScheduleException[]
+  slotInstances      SlotInstance[]
+  queueSessions      QueueSession[]
 
   @@unique([organizationId, code])
   @@index([organizationId, active])
@@ -154,9 +199,16 @@ model Department {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  facility     Facility             @relation(fields: [facilityId], references: [id], onDelete: Restrict)
-  memberships  FacilityMembership[]
+  organization       Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility           Facility             @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  memberships        FacilityMembership[]
+  doctors            Doctor[]
+  rooms              Room[]
+  resources          Resource[]
+  priorityPolicies   PriorityPolicy[]
+  scheduleTemplates  ScheduleTemplate[]
+  slotInstances      SlotInstance[]
+  queueSessions      QueueSession[]
 
   @@unique([facilityId, code])
   @@index([organizationId, facilityId, active])
@@ -201,9 +253,10 @@ model User {
   recordedPayments      Payment[]            @relation("PaymentRecordedBy")
   dischargesPerformed   Discharge[]          @relation("DischargePerformedBy")
   dischargeOverrides    Discharge[]          @relation("DischargeOverrideBy")
-  authoredConsultations Consultation[]       @relation("ConsultationAuthoredBy")
-  auditLogs             AuditLog[]
-  auditExports          AuditExport[]
+  authoredConsultations      Consultation[]      @relation("ConsultationAuthoredBy")
+  createdScheduleExceptions  ScheduleException[] @relation("ScheduleExceptionCreatedBy")
+  auditLogs                  AuditLog[]
+  auditExports               AuditExport[]
 
   @@index([role, active])
 }
@@ -212,6 +265,7 @@ model Doctor {
   id                   String   @id @default(cuid())
   organizationId       String
   facilityId           String
+  departmentId         String?
   userId               String?
   name                 String
   department           String
@@ -224,12 +278,17 @@ model Doctor {
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
-  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  facility      Facility       @relation(fields: [facilityId], references: [id], onDelete: Restrict)
-  user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
-  appointments  Appointment[]
-  consultations Consultation[]
-  admissions    Admission[]
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility           Facility            @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  departmentRef      Department?         @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  user               User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  appointments       Appointment[]
+  consultations      Consultation[]
+  admissions         Admission[]
+  scheduleTemplates  ScheduleTemplate[]
+  scheduleExceptions ScheduleException[]
+  slotInstances      SlotInstance[]
+  queueSessions      QueueSession[]
 
   @@unique([facilityId, userId])
   @@index([organizationId, facilityId, department, active])
@@ -589,4 +648,205 @@ model LoginAttempt {
 
   @@index([lockedUntil])
   @@index([updatedAt])
+}
+
+model Room {
+  id              String     @id @default(cuid())
+  organizationId  String
+  facilityId      String
+  departmentId    String
+  code            String
+  name            String
+  capacityPerSlot Int        @default(1)
+  status          RoomStatus @default(ACTIVE)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility           Facility            @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  department         Department          @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  scheduleTemplates  ScheduleTemplate[]
+  scheduleExceptions ScheduleException[]
+  slotInstances      SlotInstance[]
+  queueSessions      QueueSession[]
+
+  @@unique([facilityId, code])
+  @@index([organizationId, facilityId, status], map: "Room_org_fac_status_idx")
+}
+
+model Resource {
+  id             String       @id @default(cuid())
+  organizationId String
+  facilityId     String
+  departmentId   String?
+  code           String
+  name           String
+  kind           ResourceKind
+  maxConcurrent  Int          @default(1)
+  status         RoomStatus   @default(ACTIVE)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility           Facility            @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  department         Department?         @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  scheduleTemplates  ScheduleTemplate[]
+  scheduleExceptions ScheduleException[]
+  slotInstances      SlotInstance[]
+
+  @@unique([facilityId, code])
+  @@index([organizationId, facilityId, kind, status], map: "Resource_org_fac_kind_status_idx")
+}
+
+model PriorityPolicy {
+  id                             String   @id @default(cuid())
+  organizationId                 String
+  facilityId                     String
+  departmentId                   String?
+  onsiteQuotaPct                 Int      @default(50)
+  followupQuotaPct               Int      @default(25)
+  remoteQuotaPct                 Int      @default(25)
+  releaseMinutesBeforeEnd        Int      @default(15)
+  maxConsecutiveOnsite           Int      @default(2)
+  checkInGraceMinutes            Int      @default(15)
+  maxActiveGuestBookingsPerPhone Int      @default(2)
+  allowOverbooking               Boolean  @default(false)
+  active                         Boolean  @default(true)
+  createdAt                      DateTime @default(now())
+  updatedAt                      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  department   Department?  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, active], map: "PriorityPolicy_org_fac_active_idx")
+}
+
+model ScheduleTemplate {
+  id                      String   @id @default(cuid())
+  organizationId          String
+  facilityId              String
+  departmentId            String
+  doctorId                String
+  roomId                  String?
+  resourceId              String?
+  weekday                 Int
+  startMinuteLocal        Int
+  endMinuteLocal          Int
+  slotDurationMinutes     Int
+  totalPerSlot            Int
+  onsiteQuota             Int
+  followupQuota           Int
+  remoteQuota             Int
+  releaseMinutesBeforeEnd Int      @default(15)
+  active                  Boolean  @default(true)
+  version                 Int      @default(1)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility      Facility       @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  department    Department     @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  doctor        Doctor         @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  room          Room?          @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  resource      Resource?      @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  slotInstances SlotInstance[]
+
+  @@unique([facilityId, doctorId, weekday, startMinuteLocal], map: "SchedTpl_fac_doc_day_start_key")
+  @@index([organizationId, facilityId, weekday, active], map: "SchedTpl_org_fac_day_active_idx")
+}
+
+model ScheduleException {
+  id                   String                @id @default(cuid())
+  organizationId       String
+  facilityId           String
+  doctorId             String?
+  roomId               String?
+  resourceId           String?
+  serviceDateLocal     String
+  kind                 ScheduleExceptionKind
+  startMinuteLocal     Int?
+  endMinuteLocal       Int?
+  overrideTotalPerSlot Int?
+  reason               String
+  createdById          String
+  createdAt            DateTime              @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  doctor       Doctor?      @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  room         Room?        @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  resource     Resource?    @relation(fields: [resourceId], references: [id], onDelete: Restrict)
+  createdBy    User         @relation("ScheduleExceptionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, serviceDateLocal], map: "SchedExc_org_fac_date_idx")
+}
+
+model SlotInstance {
+  id                String     @id @default(cuid())
+  organizationId    String
+  facilityId        String
+  departmentId      String
+  doctorId          String
+  roomId            String?
+  resourceId        String?
+  templateId        String?
+  serviceDateLocal  String
+  timezone          String
+  startAt           DateTime
+  endAt             DateTime
+  effectiveCapacity Int
+  onsiteQuota       Int
+  followupQuota     Int
+  remoteQuota       Int
+  onsiteBooked      Int        @default(0)
+  followupBooked    Int        @default(0)
+  remoteBooked      Int        @default(0)
+  sharedBooked      Int        @default(0)
+  releaseAt         DateTime
+  status            SlotStatus @default(OPEN)
+  scheduleVersion   Int        @default(1)
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility          @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  department   Department        @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  doctor       Doctor            @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  room         Room?             @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  resource     Resource?         @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  template     ScheduleTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  @@unique([facilityId, doctorId, startAt], map: "SlotInst_fac_doc_start_key")
+  @@index([organizationId, facilityId, serviceDateLocal, status], map: "SlotInst_org_fac_date_stat_idx")
+}
+
+model QueueSession {
+  id                      String             @id @default(cuid())
+  organizationId          String
+  facilityId              String
+  departmentId            String
+  doctorId                String
+  roomId                  String?
+  serviceDateLocal        String
+  timezone                String
+  tokenPrefix             String
+  lastTokenSeq            Int                @default(0)
+  currentTokenId          String?
+  avgConsultSeconds       Int                @default(600)
+  delayMinutes            Int                @default(0)
+  consecutiveOnsiteServed Int                @default(0)
+  version                 Int                @default(1)
+  status                  QueueSessionStatus @default(OPEN)
+  createdAt               DateTime           @default(now())
+  updatedAt               DateTime           @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  department   Department   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  doctor       Doctor       @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  room         Room?        @relation(fields: [roomId], references: [id], onDelete: SetNull)
+
+  @@unique([facilityId, doctorId, serviceDateLocal], map: "QueueSess_fac_doc_date_key")
+  @@index([organizationId, facilityId, serviceDateLocal, status], map: "QueueSess_org_fac_date_stat_idx")
 }
