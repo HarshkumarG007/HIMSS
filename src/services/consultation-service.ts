@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { prisma, withTransaction } from "@/lib/prisma";
 import { conflict, forbidden, notFound } from "@/lib/errors";
 import { lockAppointmentForUpdate } from "@/lib/db-locks";

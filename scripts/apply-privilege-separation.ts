@@ -8,7 +8,8 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "../src/generated/prisma/client";
+import { createPgPrismaClient } from "../src/lib/prisma-factory";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "postgres", "db", "hims_postgres"]);
 
@@ -45,9 +46,7 @@ async function main() {
     throw new Error("Missing DATABASE_URL / MIGRATION_DATABASE_URL");
   }
 
-  const prisma = new PrismaClient({
-    datasources: { db: { url: databaseUrl } },
-  });
+  const prisma = createPgPrismaClient(databaseUrl);
 
   try {
     await ensureLocalRolesIfRequested(prisma, databaseUrl);

@@ -148,27 +148,33 @@ async function incrementBucketAtomic(
   if (hasAtomicExecuteRaw()) {
     await prisma.$executeRaw`
       INSERT INTO "LoginAttempt" ("key", "failures", "windowStart", "lockedUntil", "updatedAt")
-      VALUES (${key}, 1, ${now}, ${initialLockedUntil}, ${now})
+      VALUES (
+        ${key},
+        1,
+        ${now}::timestamp(3),
+        ${initialLockedUntil}::timestamp(3),
+        ${now}::timestamp(3)
+      )
       ON CONFLICT ("key") DO UPDATE SET
         "failures" = CASE
-          WHEN "LoginAttempt"."windowStart" < ${windowCutoff} THEN 1
+          WHEN "LoginAttempt"."windowStart" < ${windowCutoff}::timestamp(3) THEN 1
           ELSE "LoginAttempt"."failures" + 1
         END,
         "windowStart" = CASE
-          WHEN "LoginAttempt"."windowStart" < ${windowCutoff} THEN ${now}
+          WHEN "LoginAttempt"."windowStart" < ${windowCutoff}::timestamp(3) THEN ${now}::timestamp(3)
           ELSE "LoginAttempt"."windowStart"
         END,
         "lockedUntil" = CASE
           WHEN (
             CASE
-              WHEN "LoginAttempt"."windowStart" < ${windowCutoff} THEN 1
+              WHEN "LoginAttempt"."windowStart" < ${windowCutoff}::timestamp(3) THEN 1
               ELSE "LoginAttempt"."failures" + 1
             END
-          ) >= ${maxFailures}
-            THEN ${lockUntilDate}
+          ) >= ${maxFailures}::integer
+            THEN ${lockUntilDate}::timestamp(3)
           ELSE NULL
         END,
-        "updatedAt" = ${now}
+        "updatedAt" = ${now}::timestamp(3)
     `;
     return;
   }

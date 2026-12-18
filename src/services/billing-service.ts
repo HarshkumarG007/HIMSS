@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { prisma, withTransaction } from "@/lib/prisma";
+import { extractP2002TargetString } from "@/lib/prisma-factory";
 import { lockBillForUpdate } from "@/lib/db-locks";
 import { calculateBillTotals, computeLineTotalPaise } from "@/lib/money";
 import { getIstYear } from "@/lib/ist";
@@ -13,7 +14,7 @@ import {
   type BillItemCategory,
   type PaymentMode,
   type PaymentStatus,
-} from "@prisma/client";
+} from "@/generated/prisma/client";
 
 const FULL_BILL_INCLUDE = {
   patient: { select: { id: true, uhid: true, fullName: true, phone: true } },
@@ -315,7 +316,7 @@ export async function createBillInTx(
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
     ) {
-      const target = String(error.meta?.target ?? "");
+      const target = extractP2002TargetString(error);
       if (target.includes("admissionId")) {
         throw conflict(
           "A bill already exists for this IPD admission",
@@ -699,36 +700,35 @@ export async function recordPaymentWithStatus(
         ],
       });
 
-      await Promise.all([
-        tx.auditLog.create({
-          data: {
-            actorUserId,
-            action: "PAYMENT_RECORDED",
-            entityType: "Bill",
-            entityId: billId,
-            details: {
-              amountPaise: input.amountPaise,
-              mode: input.mode,
-              reference: cleanReference,
-              ...(cleanIdempotencyKey ? { idempotencyKey: cleanIdempotencyKey } : {}),
-            },
+      await tx.bill.update({
+        where: { id: billId },
+        data: {
+          subtotalPaise: computed.subtotalPaise,
+          discountPaise: computed.discountPaise,
+          taxRateBps: computed.taxRateBps,
+          taxPaise: computed.taxPaise,
+          grandTotalPaise: computed.grandTotalPaise,
+          amountPaidPaise: computed.amountPaidPaise,
+          balancePaise: computed.balancePaise,
+          paymentStatus: computed.paymentStatus,
+        },
+        select: { id: true },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorUserId,
+          action: "PAYMENT_RECORDED",
+          entityType: "Bill",
+          entityId: billId,
+          details: {
+            amountPaise: input.amountPaise,
+            mode: input.mode,
+            reference: cleanReference,
+            ...(cleanIdempotencyKey ? { idempotencyKey: cleanIdempotencyKey } : {}),
           },
-        }),
-        tx.bill.update({
-          where: { id: billId },
-          data: {
-            subtotalPaise: computed.subtotalPaise,
-            discountPaise: computed.discountPaise,
-            taxRateBps: computed.taxRateBps,
-            taxPaise: computed.taxPaise,
-            grandTotalPaise: computed.grandTotalPaise,
-            amountPaidPaise: computed.amountPaidPaise,
-            balancePaise: computed.balancePaise,
-            paymentStatus: computed.paymentStatus,
-          },
-          select: { id: true },
-        }),
-      ]);
+        },
+      });
 
       return { replayed: false as const };
     });

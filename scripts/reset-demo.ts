@@ -10,11 +10,11 @@
  * Usage:
  *   ALLOW_DEMO_RESET=true npm run db:reset-demo
  */
-import { PrismaClient } from "@prisma/client";
+import { createPgPrismaClient } from "../src/lib/prisma-factory";
 import { seedDemoDatabase } from "../prisma/seed-data";
 import { assertSafeDemoReset } from "../src/lib/db-safety";
 
-const prisma = new PrismaClient();
+const prisma = createPgPrismaClient(process.env.DATABASE_URL || "");
 
 async function main() {
   const target = assertSafeDemoReset({

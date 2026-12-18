@@ -1,7 +1,9 @@
-import { PrismaClient } from "@prisma/client";
+import { createPgPrismaClient } from "../src/lib/prisma-factory";
 import { seedDemoDatabase } from "./seed-data";
 
-const prisma = new PrismaClient();
+const prisma = createPgPrismaClient(
+  process.env.MIGRATION_DATABASE_URL || process.env.DATABASE_URL || ""
+);
 
 seedDemoDatabase(prisma)
   .catch((e) => {

@@ -15,7 +15,7 @@ import {
   nextBillSequence,
   nextUhidSequence,
 } from "@/lib/uhid";
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "@/generated/prisma/client";
 import { assertRole } from "@/lib/rbac";
 
 describe("UHID and Bill number formatting", () => {

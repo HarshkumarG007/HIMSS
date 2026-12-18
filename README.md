@@ -1,12 +1,12 @@
 # HIMSS Portal — Hospital Information & Management System
 
-**A full-stack, transaction-safe clinical operations platform built with Next.js 16, TypeScript, Prisma 6, and PostgreSQL — engineering database-enforced invariants across the complete patient journey from registration to discharge.**
+**A full-stack, transaction-safe clinical operations platform built with Next.js 16, TypeScript, Prisma 7 (`@prisma/adapter-pg`), and PostgreSQL — engineering database-enforced invariants across the complete patient journey from registration to discharge.**
 
 [![Live App](https://img.shields.io/badge/Live_Demo-himss--portal.vercel.app-0F766E?style=flat-square)](https://himss-portal.vercel.app)
 [![CI](https://github.com/HarshkumarG007/HIMSS/actions/workflows/ci.yml/badge.svg)](https://github.com/HarshkumarG007/HIMSS/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/Tests-27_Suites_%C2%B7_150_Passed-15803D?style=flat-square)](#13-testing-evidence--qa-matrix)
+[![Tests](https://img.shields.io/badge/Tests-29_Suites_%C2%B7_157_Passed-15803D?style=flat-square)](#13-testing-evidence--qa-matrix)
 [![Next.js](https://img.shields.io/badge/Next.js-16.5.1-111827?style=flat-square)](next.config.ts)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18.7_Neon_%C2%B7_Prisma_6.19-2563EB?style=flat-square)](prisma/schema.prisma)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18.7_Neon_%C2%B7_Prisma_7.10-2563EB?style=flat-square)](prisma/schema.prisma)
 [![License: MIT](https://img.shields.io/badge/License-MIT-475569?style=flat-square)](LICENSE)
 
 **Live App:** [himss-portal.vercel.app](https://himss-portal.vercel.app) · **Repo:** [HarshkumarG007/HIMSS](https://github.com/HarshkumarG007/HIMSS) · **Walkthrough:** [docs/submission.md](docs/submission.md) · **API Docs:** [docs/api.md](docs/api.md) / [OpenAPI 3.0.3](docs/openapi.yaml) · **Audit Reports (`01`–`14`):** [Executive Summary](docs/audit/01_EXECUTIVE_SECURITY_AUDIT_REPORT.md) · [Gate 4 Release Readiness](docs/audit/14_GATE4_BROWSER_WCAG_DEPENDENCY_AND_RELEASE_READINESS.md)
@@ -44,17 +44,17 @@
 
 Hospital operations break down when handoffs rely on isolated screens or optimistic frontend checks: duplicate registrations across phone formats, double-booked physician slots, colliding inpatient bed assignments, floating-point rounding drift in GST billing, unauthorized visibility into clinical notes or peer doctor patients, and premature discharges before dues settle.
 
-**HIMSS Portal** connects the complete clinical and financial lifecycle around a single PostgreSQL spine inside a **Next.js 16 Modular Monolith** — pairing thin REST adapters (`28` route files, `40` HTTP handlers) with transactional services (`9` modules), PostgreSQL partial unique indexes, `14` SQL `CHECK` constraints, `FOR UPDATE NOWAIT` bed locks, retry-safe `Idempotency-Key` payment deduplication, and an append-only `AuditLog` trigger. Every capability status below is verified directly against source files, test runs, staging probes (`audit-staging`), and read-only production metadata.
+**HIMSS Portal** connects the complete clinical and financial lifecycle around a single PostgreSQL spine inside a **Next.js 16 Modular Monolith** — pairing thin REST adapters (`29` route files, `41` HTTP handlers) with transactional services (`9` modules), PostgreSQL partial unique indexes, `14` SQL `CHECK` constraints, `FOR UPDATE NOWAIT` bed locks, retry-safe `Idempotency-Key` payment deduplication, and an append-only `AuditLog` trigger. Every capability status below is verified directly against source files, test runs, staging probes (`audit-staging`), and read-only production metadata.
 
 | Dimension | Verified Repository Reality | Source Reference |
 | :--- | :--- | :--- |
 | **Architecture** | Next.js App Router Modular Monolith (UI + REST API + Services) | [src/app/](src/app) · [src/services/](src/services) |
 | **UI Footprint** | `16` pages (`/` redirect, `/login`, `14` dashboard routes) + `9` components | [src/app/(dashboard)/](src/app/%28dashboard%29) · [src/components/](src/components) |
-| **API Surface** | `28` route files / `40` HTTP handlers (`37` auth/role-guarded, `3` health/auth endpoints) | [src/app/api/](src/app/api) · [docs/openapi.yaml](docs/openapi.yaml) |
-| **Domain & Validation** | `9` transactional services (`assertPermission`) · `9` Zod `4.6.7` `.strict()` schemas · `18` helpers | [src/validators/](src/validators) · [src/lib/](src/lib) |
-| **Database Layer** | PostgreSQL (`18.7` on Neon / `postgres:16-alpine` local), Prisma `6.19.3`, `17` models, `10` enums | [prisma/schema.prisma](prisma/schema.prisma) |
+| **API Surface** | `29` route files / `41` HTTP handlers (`38` auth/role-guarded, `3` health/auth endpoints) | [src/app/api/](src/app/api) · [docs/openapi.yaml](docs/openapi.yaml) |
+| **Domain & Validation** | `9` transactional services (`assertPermission`) · `9` Zod `4.6.7` `.strict()` schemas · `22` helpers | [src/validators/](src/validators) · [src/lib/](src/lib) |
+| **Database Layer** | PostgreSQL (`18.7` on Neon / `18.6` perf lab / `postgres:18` CI), Prisma `7.10.1` (`@prisma/adapter-pg` + `pg`), `17` models, `10` enums | [prisma/schema.prisma](prisma/schema.prisma) · [prisma.config.ts](prisma.config.ts) |
 | **Schema Integrity** | `9` SQL migrations · `3` partial unique indexes · `12` E1/Gate-3/idempotency indexes · `14` `CHECK`s · `2` sequences · `1` trigger | [prisma/migrations/](prisma/migrations) |
-| **Verification & CI** | `21` Vitest unit/integration files (`110` tests) + `6` real-PostgreSQL suites (`40` tests) + stepped perf lab + WCAG Chrome audit | [tests/](tests) · [.github/workflows/ci.yml](.github/workflows/ci.yml) |
+| **Verification & CI** | `23` Vitest unit/integration files (`117` tests) + `6` real-PostgreSQL suites (`40` tests) + stepped perf lab + WCAG Chrome audit | [tests/](tests) · [.github/workflows/ci.yml](.github/workflows/ci.yml) |
 | **Cloud Runtime** | Vercel (`himss-portal`, region `iad1`, Node `26.x`) + Neon PostgreSQL (`aws-us-east-1`) | [next.config.ts](next.config.ts) · [docs/deployment.md](docs/deployment.md) |
 
 ---
@@ -73,7 +73,7 @@ HIMSS models a single Indian hospital operating in **IST (`Asia/Kolkata`)** and 
 | **IPD Admissions** | `ADMIN`, `RECEPTION` admit; `DOCTOR` own inpatients | Acquires `FOR UPDATE NOWAIT` on `Bed`, runs single compare-and-set update (`AVAILABLE -> OCCUPIED`), enforces 1 active admission/patient & bed, auto-creates primary `Bill` | [ward-admission-service.ts](src/services/ward-admission-service.ts) · [admissions/route.ts](src/app/api/admissions/route.ts) |
 | **Billing & Payments** | `ADMIN`, `RECEPTION` (`DOCTOR` `403`) | `6` charge categories, integer-paise half-up GST, `recalculateBillInTx`, requires non-`CASH` payment references, blocks overpayment & post-discharge bill edits (`409`) | [billing-service.ts](src/services/billing-service.ts) · [payments/route.ts](src/app/api/bills/%5Bid%5D/payments/route.ts) |
 | **Discharge Gate** | `ADMIN`, `RECEPTION` standard; `ADMIN` override | Canonical `Bill -> Admission -> Bed` locks; rejects unpaid discharge (`409 OUTSTANDING_DUES_BLOCKED`) unless `ADMIN` provides `>=10`-char `overrideReason`; frees `Bed -> AVAILABLE` | [discharge-service.ts](src/services/discharge-service.ts) · [discharges/route.ts](src/app/api/discharges/route.ts) |
-| **Dashboard, Reports & Audit** | Dashboard: all (scoped); Reports: `ADMIN`/`RECEPTION`; Audit: `ADMIN` | IST day KPIs (billing cards hidden from `DOCTOR`), filterable inpatient/billing reports, append-only `AuditLog` (`trg_audit_log_immutable`) | [dashboard-service.ts](src/services/dashboard-service.ts) · [audit-logs/route.ts](src/app/api/audit-logs/route.ts) |
+| **Dashboard, Reports & Audit** | Dashboard: all (scoped); Reports: `ADMIN`/`RECEPTION`; Audit: `ADMIN` | IST day KPIs (billing cards hidden from `DOCTOR`), filterable inpatient/billing reports, append-only `AuditLog` (`trg_audit_log_immutable`) + downloadable SHA-256 hash-chained export bundle (`WebCrypto` verified) | [dashboard-service.ts](src/services/dashboard-service.ts) · [audit-logs/export](src/app/api/audit-logs/export/route.ts) |
 
 ---
 
@@ -119,11 +119,11 @@ HIMSS uses a **Modular Monolith** inside Next.js App Router: route handlers stay
 flowchart TB
     Client["Browser / REST Client"] -->|"HTTPS + HttpOnly Cookie"| Proxy["Edge Gate (src/proxy.ts)<br/>Dashboard JWT Verify · API Origin / Sec-Fetch-Site / Referer"]
     Proxy -->|"SSR Login DB Check (login/page.tsx) & Dashboard UI"| UI["App Router UI (src/app/(auth), src/app/(dashboard), src/components)"]
-    Proxy -->|"28 Route Files / 40 Handlers"| API["API Adapters (src/app/api/**)<br/>requireAuth / requireRole · Zod .strict() · normalizePagination"]
+    Proxy -->|"29 Route Files / 41 Handlers"| API["API Adapters (src/app/api/**)<br/>requireAuth / requireRole · Zod .strict() · normalizePagination"]
     UI -->|"SSR DashboardAuthProvider + debounced AbortController fetch"| API
     API --> Lib["Shared Helpers (src/lib/*)<br/>auth · rbac · rate-limit · patient-identity · money · ist · uhid · db-locks"]
-    API --> Services["Domain Services (src/services/*)<br/>assertPermission · withTransaction (10s wait / 20s timeout)"]
-    Services --> Prisma["Prisma Client 6.19.3"]
+    API --> Services["Domain Services (src/services/*)<br/>assertPermission · withTransaction (15s wait / 25s timeout)"]
+    Services --> Prisma["Prisma Client 7.10.1 (@prisma/adapter-pg + pg)"]
     Lib --> Prisma
     Prisma -->|"TLS"| DB[("Neon PostgreSQL 18.7<br/>Partial Indexes · 12 CHECKs · Trigger · LoginAttempt")]
 ```
@@ -137,7 +137,7 @@ flowchart TB
 
 ## 6. Database Design & Structural Invariants
 
-The schema ([prisma/schema.prisma](prisma/schema.prisma)) defines **`17` models** and **`10` enums** evolved through **`7` additive SQL migrations**:
+The schema ([prisma/schema.prisma](prisma/schema.prisma)) defines **`17` models** and **`10` enums** evolved through **`9` additive SQL migrations**:
 
 ```mermaid
 erDiagram
@@ -212,14 +212,14 @@ Stage D (`ca2a423`, `fa63d00`, `67ad5fd`) and subsequent **Phase E1 & Gates 2–
 | **RBAC, Authorship & DTOs** (`R-01`, `GM-03`, `GM-05`, Gate 3) | **Remediated & PG Verified (`fa5d8b7`, `91542f5`):** `assertPermission` enforced directly across all `9` domain services (`service-auth.test.ts`); `saveConsultation` rejects `ADMIN` authorship (`DOCTOR` only), locks `Appointment` via `FOR UPDATE`, and stamps `authoredByUserId`; SQL projections exclude `patient.phone` from `DOCTOR` appointment lists, redact clinical notes from `RECEPTION` / `getBillById`, and omit staff contacts from non-Admin `listDoctors`. | Concurrent `User` role demotions/deactivations preserve `>=1` active `ADMIN` (`tests/pg/gate2-concurrency.pg.test.ts`). |
 | **Patient Identity Concurrency** (`R-11`, `GM-02`) | **Remediated & PG Verified (`48e21d2`, `dc0c4e7`):** `createPatient` and `updatePatient` acquire a transaction advisory lock (`pg_advisory_xact_lock`) keyed by Unicode NFKC + Indian `+91`/`0` canonical `(canonicalName, canonicalPhone)` (`Patient_canonicalName_canonicalPhone_idx`), serializing concurrent duplicate registrations while permitting shared family numbers cleanly; twins require `confirmDuplicate` override, and mutations emit `AuditLog` events. | Historical unlinked records require running `scripts/check-patient-duplicates.ts` prior to production migrations. |
 | **Headers, CSRF & Audit** (`R-06`, `R-07`) | **Implemented & Verified:** Centralized CSP (`frame-ancestors 'none'`), `nosniff`, `XFO: DENY`, `Sec-Fetch-Site: cross-site` & `Referer` CSRF rejection (`403`), `trg_audit_log_immutable` trigger blocking SQL `UPDATE`/`DELETE`. | CSP permits `'unsafe-inline'` for Next.js inline styles/scripts; external SIEM export (`180`-day CERT-In retention) deferred post-MVP. |
-| **Dependencies** (`R-05`, `G4.4`) | **Verified Safe Runtime (`0` critical):** `zod@4.6.7` (`GHSA-mrhx-c7xc-m3w5` resolved). Verified `@prisma/client@6.19.3` runtime & `.next` bundles have zero references/imports to `@prisma/config`, `deepmerge-ts`, or `effect`. | `4 high` Prisma CLI build-time advisories (`deepmerge-ts <8.0.0`, `effect <=3.22.0`) kept intentionally pinned: isolated `prisma@7.10.1` probe failed (`P1012`) **and still flagged `effect@3.20.0` (`GHSA-7589-6fvf-x4pw`)**. |
+| **Dependencies** (`R-05`, `G4.4`, `ADR-022`) | **Upgraded to Prisma `7.10.1` (`0` critical):** `zod@4.6.7` (`GHSA-mrhx-c7xc-m3w5`) and `deepmerge-ts` (`GHSA-ggr8-5vv4-36mx`) resolved. Switched runtime cleanly to Rust-free `@prisma/adapter-pg@7.10.1` + `pg@8.23.1` (`0` `.node` engine binaries in `.next/server` traces). | `3 high` upstream CLI build-time advisories remain solely via devDependency `prisma -> @prisma/config -> effect <=3.22.0` (`GHSA-7589-6fvf-x4pw`; never bundled into Next.js runtime). |
 | **Public Demo Accounts** | Synthetic `@hims.demo` accounts published for evaluation walkthrough only, isolated from cloud IAM and protected from accidental prod resets by `assertSafeDemoReset`. | `/login` remains a public evaluation showcase until demo seed buttons/credentials are disabled for private clinical deployment. |
 
 ---
 
 ## 8. Transaction Safety & Concurrency Engineering
 
-Multi-step writes run via [`withTransaction`](src/lib/prisma.ts#L18-L25) (`maxWait: 10000 ms`, `timeout: 20000 ms`), fetching static validations pre-transaction to minimize lock duration. [db-locks.ts](src/lib/db-locks.ts) enforces one canonical deadlock-free lock hierarchy (**`Bill -> Admission -> Bed`**) and uses **`lockBedNowait` (`FOR UPDATE NOWAIT` catching `SQLSTATE 55P03`)** plus compare-and-set (`UPDATE "Bed" ... WHERE status = 'AVAILABLE'`) so contending inpatient admissions fail immediately with **`409 BED_NOT_AVAILABLE`** instead of queuing into `20s` timeouts.
+Multi-step writes run via [`withTransaction`](src/lib/prisma.ts#L18-L25) (`maxWait: 15000 ms`, `timeout: 25000 ms`; global `createPgPrismaClient` defaults aligned across `@prisma/adapter-pg`), fetching static validations pre-transaction to minimize lock duration. [db-locks.ts](src/lib/db-locks.ts) enforces one canonical deadlock-free lock hierarchy (**`Bill -> Admission -> Bed`**) and uses **`lockBedNowait` (`FOR UPDATE NOWAIT` catching `SQLSTATE 55P03`)** plus compare-and-set (`UPDATE "Bed" ... WHERE status = 'AVAILABLE'`) so contending inpatient admissions fail immediately with **`409 BED_NOT_AVAILABLE`** instead of queuing into `20s+` timeouts.
 
 ```mermaid
 sequenceDiagram
@@ -301,7 +301,7 @@ Measured across `10` sequential requests during the `G0` baseline prior to Gate 
 
 | Challenge Encountered | Root Cause Found | Solution Shipped | Observed Proof |
 | :--- | :--- | :--- | :--- |
-| **Neon Cloud TX Timeouts** | Prisma default `5000 ms` TX expired across WAN hops (`5302 ms` observed) | Pre-TX static reads + `withTransaction` (`maxWait: 10s`, `timeout: 20s`) | [src/lib/prisma.ts](src/lib/prisma.ts) |
+| **Neon Cloud TX Timeouts** | Prisma default `2000–5000 ms` TX expired across WAN hops + cold `-pooler` TLS handshakes | `createPgPrismaClient` IPv4-first DNS + `30s` connect + `withTransaction` (`15s` wait / `25s` timeout) | [prisma-factory.ts](src/lib/prisma-factory.ts) · [prisma.ts](src/lib/prisma.ts) |
 | **8-Way Bed Burst `500`s (`R-10`)** | Blocking `FOR UPDATE` queued contending callers past `20s` (`P2028`) | `lockBedNowait` (`55P03`) + single CAS bed update + `P2028 -> 409` | `audit-staging`: `201=1`, `409=7`, `5xx=0` |
 | **UTC/IST Midnight Drift** | Node server UTC shifted `00:00–05:30 IST` KPIs & Jan 1 UHID rollovers | Explicit `Asia/Kolkata` date/year formatters ([ist.ts](src/lib/ist.ts)) | Unit boundary tests ([rbac-ist.test.ts](tests/unit/rbac-ist.test.ts)) |
 | **Indian Phone & NFKC Dedup (`R-11`, `GM-02`)** | Concurrent & Unicode NFKC variants bypassed literal string equality checks | `pg_advisory_xact_lock` on NFKC `(canonicalName, canonicalPhone)` ([patient-identity.ts](src/lib/patient-identity.ts)) | `test:pg` concurrent identical + twin + NFKC tests pass |
@@ -333,10 +333,12 @@ Chronological records `ADR-001`–`ADR-009` are documented in [docs/decisions.md
 | **ADR-013** | Advisory Lock + Non-Unique NFKC Columns | Unique DB constraint on `(canonicalName, canonicalPhone)` | Preserves shared family numbers & explicit twin override |
 | **ADR-014** | Omit `pg_trgm` GIN Indexes at MVP Scale | Adding GIN indexes despite `Seq Scan` wins | Re-evaluate once `Patient` exceeds `~50k` rows (`5k` benchmark negative) |
 | **ADR-015** | DB-Backed SSR `/login` Redirect (`dce7f80`) | Stateless JWT redirect inside Edge `proxy.ts` | Eliminates revoked-session bounce loop at minor SSR DB read |
-| **ADR-016** | Retain Pinned `prisma@6.19.3` (`G4.4`) | Blind `npm audit --force` upgrade to `7.10.1` | Isolated `7.10.1` probe broke `schema.prisma` (`P1012`) & still had `effect@3.20.0` |
+| **ADR-016** | Initial `G4.4` Deferred Prisma 7 Pin (Superseded by `ADR-022`) | Blind `npm audit --force` before adapter refactor | Preserved green release stability until `ADR-022` migrated to `prisma.config.ts` + `@prisma/adapter-pg` |
 | **ADR-017** | Scoped `(billId, idempotencyKey)` + `requestHash` Inside TX | Separate key-lock table or pre-TX insert | Zero stuck keys on TX rollback; `409` on tampered reuse ([PAYMENT_IDEMPOTENCY.md](docs/finance/PAYMENT_IDEMPOTENCY.md)) |
 | **ADR-018** | Three-Role Postgres Separation (`hims_app` / `hims_audit_reader` / `neondb_owner`) | Single DB-owner `DATABASE_URL`; Neon default `read_write`/`read_only` | Blocks runtime DDL/ledger tamper (deployed to staging, CI & prod; external exports in Milestone 03) ([DATABASE_PRIVILEGE_SEPARATION.md](docs/security/DATABASE_PRIVILEGE_SEPARATION.md)) |
 | **ADR-019** | Offline `Ed25519`/`HMAC` Signed SHA-256 JSONL Audit Exports | Unsigned SQL dumps or storing signing keys inside DB | Detects modification, deletion, insertion, reordering & DB-owner chain rewrites without DB access ([AUDIT_EXPORT_VERIFICATION.md](docs/security/AUDIT_EXPORT_VERIFICATION.md)) |
+| **ADR-022** | Rust-Free Prisma `7.10.1` (`@prisma/adapter-pg` + `pg`) + `prisma.config.ts` | Legacy Prisma 6 Rust engine binary (~32 MB/lambda) | Eliminates `.node` query-engine traces; verified `42804` cast & `driverAdapterError` fixes via `40/40` Neon PG tests |
+| **ADR-023** | Admin `GET /api/audit-logs/export` & Browser WebCrypto Chain Check | Shell-only audit export (`npm run audit:export`) | One-click downloadable bundle preserving Milestone 03 runtime key separation (`mode: "unsigned"` default on runtime) |
 
 ---
 
@@ -345,7 +347,7 @@ Chronological records `ADR-001`–`ADR-009` are documented in [docs/decisions.md
 | Tier | What Is Covered | Executed Command / Artifact | Verified Status & Exact Scope Boundary |
 | :--- | :--- | :--- | :--- |
 | **Typecheck & Lint** | Strict TS (`tsc --noEmit`) & ESLint | `npm run typecheck && npm run lint` | **PASS** — `0` errors observed |
-| **Unit & Mocked Integration (`21` files)** | `17` unit suites (Money/UHID/Sequences, Auth validators, Middleware trace isolation, IST/RBAC, DB safety, Validators, A11y DOM, Service auth, API DB/security alerts, Audit hash-chain export & tamper suite, Perf lab quantile & telemetry math, Payment idempotency, Payment P2028 timeout recovery, DTO/Pagination, Frontend client, Rate limit, Session revocation) + `4` integration suites (`security-routes`, `workflow-rbac`, `concurrency-locks`, `doctor-isolation`) | `npm test` (`npx vitest run`) | **PASS (`21` files / `110` tests)** — Mocked Prisma layer verified offline |
+| **Unit & Mocked Integration (`23` files)** | `19` unit suites (Money/UHID/Sequences, Auth validators, Middleware trace isolation, Driver-adapter URL/`P2002` helpers, IST/RBAC, DB safety, Validators, A11y DOM, Service auth, API DB/security alerts, Audit hash-chain export & UI custody service checks, Perf lab quantile & telemetry math, Payment idempotency, Payment P2028 timeout recovery, DTO/Pagination, Frontend client, Rate limit, Session revocation) + `4` integration suites (`security-routes`, `workflow-rbac`, `concurrency-locks`, `doctor-isolation`) | `npm test` (`npx vitest run`) | **PASS (`23` files / `117` tests)** — Mocked Prisma layer verified offline |
 | **Real PostgreSQL CI Suite (`6` suites)** | Unmocked `CC-01`–`CC-04` races, Milestone 01 `10`-way payment idempotency/timeout-lock/rollback/SQL checks, Milestone 02 role isolation (`hims_app`, `hims_audit_reader`, `PUBLIC`, sequence `USAGE`-only guard, DDL/trigger/purge defense), Milestone 03 `hims_audit_reader` export & offline verify, `LoginAttempt` atomicity/NAT, advisory NFKC identity, `Consultation` lock, `INT4` overflow, `Admin` floor race, DTO redaction & pagination | `npm run test:pg` (`vitest.pg.config.ts`) | **PASS (`6` suites / `40` tests)** — Verified on Neon `audit-staging` (`himss_pg_test` + `-pooler`) and CI `postgres:18` |
 | **Performance Laboratory (`23,172` Post-Opt Reqs)** | Stepped `10 -> 25 -> 50 -> 100 -> 150` VU mixed workload + `50`-way idempotency storm + `30`-way bed `NOWAIT` race on isolated PG 18.6 under `hims_app` | `npm run perf:local` ([PERFORMANCE_LAB_REPORT.md](docs/performance/PERFORMANCE_LAB_REPORT.md)) | **PASS (`0.00%` `5xx`, `50`-VU `p99` `264.64ms` down from `1,195ms`)** — Post-load invariants, privileges & `6,962` audit records verified |
 | **Migrations, Catalog & Privileges** | `migrate deploy` (`9` migrations), `15` custom indexes, `14` CHECKs, `2` lock-free sequences, immutable trigger (`pg_has_role`), and closed-world `18`-table grant check | `npx prisma migrate deploy && npm run verify:pg-objects && npm run verify:privileges` | **PASS (`PG_OBJECTS OK`, `PRIVILEGES OK`)** — Verified on `audit-staging` & `production`, enforced in CI `pg-verify` |
@@ -390,7 +392,7 @@ Chronological records `ADR-001`–`ADR-009` are documented in [docs/decisions.md
    npm run dev                   # http://localhost:3000
    npm run typecheck             # tsc --noEmit
    npm run lint                  # eslint
-   npm test                      # 21 files / 110 unit & integration tests
+   npm test                      # 23 files / 117 unit & integration tests
    npm run test:pg               # 6 suites / 40 real PostgreSQL tests (needs PG_TEST_DATABASE_URL / test DB)
    npm run verify:invariants     # Verify live DB bed & bill consistency
    npm run build                 # prisma generate && next build
@@ -422,7 +424,7 @@ Chronological records `ADR-001`–`ADR-009` are documented in [docs/decisions.md
 
 ```mermaid
 flowchart LR
-    Local["Local Branch / PR"] --> CI["GitHub Actions (.github/workflows/ci.yml)<br/>verify: typecheck · lint · vitest (110) · build · audit<br/>pg-verify: mirror.gcr.io postgres:18 -> migrate -> verify:pg-objects -> privileges -> test:pg (40) -> offline audit verify"]
+    Local["Local Branch / PR"] --> CI["GitHub Actions (.github/workflows/ci.yml)<br/>verify: typecheck · lint · vitest (117) · build · audit<br/>pg-verify: mirror.gcr.io postgres:18 -> migrate -> verify:pg-objects -> privileges -> test:pg (40) -> offline audit verify"]
     CI -->|"Isolated QA"| Staging["Neon audit-staging (br-wild-block-av7xfwnw)<br/>EXPLAIN · Concurrency · Headless Chrome · CI Drills"]
     CI -->|"Snapshot -> Migrate DB -> Push main"| ProdDB["Neon production (br-snowy-mountain-avv99u0g)<br/>Additive prisma migrate deploy BEFORE push"]
     ProdDB -->|"Vercel Auto-Deploy"| Vercel["Vercel himss-portal (iad1 / Node 26.x)<br/>https://himss-portal.vercel.app"]
@@ -442,14 +444,15 @@ HIMSS/
 ├── docker-compose.yml            # Local postgres:16-alpine container on port 55432
 ├── next.config.ts                # Centralized CSP & HTTP security headers
 ├── package.json                  # Exact scripts & runtime/dev dependencies
+├── prisma.config.ts              # Prisma 7 CLI datasource & migration/seed config
 ├── prisma/
-│   ├── schema.prisma             # 17 models, 10 enums, relations, & indexes
+│   ├── schema.prisma             # 17 models, 10 enums, relations, & indexes (prisma-client CJS)
 │   ├── migrations/               # 9 additive SQL migrations (indexes, CHECKs, triggers, NFKC, perf, idempotency, privilege guard, sequences)
 │   ├── sql/                      # Idempotent PostgreSQL privilege-separation & emergency rollback SQL scripts
 │   ├── seed-data.ts / seed.ts    # Idempotent synthetic hospital seed baseline
 ├── scripts/                      # check-invariants.ts, check-patient-duplicates.ts, reset-demo.ts, verify-live-workflow.ts, verify-pg-objects.ts, apply-privilege-separation.ts, verify-privileges.ts, export-audit-logs.ts, verify-audit-export.ts, perf-lab.ts, run-local-perf-harness.ts, vercel-ignore-build.sh
 ├── tests/
-│   ├── unit/ & integration/      # 17 unit + 4 mocked integration suites (110 tests total)
+│   ├── unit/ & integration/      # 19 unit + 4 mocked integration suites (117 tests total)
 │   ├── perf/                     # Grafana k6 load & contention script (himss-load.k6.js)
 │   └── pg/                       # 6 unmocked PostgreSQL suites (40 tests) + helper
 ├── docs/
@@ -460,18 +463,19 @@ HIMSS/
 │   ├── performance/              # PERFORMANCE_LAB_REPORT.md empirical 10->150 VU benchmark & bottleneck analysis
 │   ├── interview/                # ARCHITECTURE_INTERVIEW_GUIDE.md 50 source-backed engineering Q&As
 │   ├── audit/01..14_*.md         # Complete audit trail: Stage A-D (01-11), G0 Baseline (12), E1 Recovery (13), Gate 4 (14)
-│   ├── api.md / openapi.yaml     # 40-operation REST contract & OpenAPI 3.0.3 spec
-│   ├── postman_collection.json   # 20-request Postman starter collection
+│   ├── api.md / openapi.yaml     # 41-operation REST contract & OpenAPI 3.0.3 spec
+│   ├── postman_collection.json   # 21-request Postman collection
 │   ├── PRD.md / architecture.md  # Product requirements & baseline architecture notes
 │   ├── database.md / security.md # Early planning baseline (historical; see Sec 6-8 for live state)
 │   └── decisions.md / task.md / submission.md / rules.md / testing.md / deployment.md / design.md / memory.md
 └── src/
     ├── proxy.ts                  # Edge dashboard JWT gate & mutating API origin/Sec-Fetch-Site guard
-    ├── lib/                      # 18 utilities (auth, rbac, rate-limit, patient-identity, db-locks, money, ist, uhid, ...)
+    ├── generated/prisma/         # Generated Prisma 7 CJS client (gitignored; compiled by prisma generate)
+    ├── lib/                      # 22 utilities (auth, prisma-factory, rbac, rate-limit, patient-identity, db-locks, money, ist, uhid, ...)
     ├── validators/               # 9 Zod 4.6.7 .strict() request schemas & pagination parser
     ├── services/                 # 9 domain services owning transactions, assertPermission, & row locks
     ├── components/               # 9 UI components (AppShell, BedPickerBoard, ConfirmModal, DashboardAuthProvider, LoginForm, ...)
-    └── app/                      # 16 pages (/, /login, 14 dashboard views), icon.svg, & 28 API route files (40 handlers)
+    └── app/                      # 16 pages (/, /login, 14 dashboard views), icon.svg, & 29 API route files (41 handlers)
 ```
 
 *Documentation Sync Note:* Early milestone documents ([docs/security.md](docs/security.md), [docs/database.md](docs/database.md)) record initial MVP assumptions; `src/`, `prisma/`, `README.md`, and [docs/audit/11_REMEDIATION_VERIFICATION_AND_RELEASE_EVIDENCE.md](docs/audit/11_REMEDIATION_VERIFICATION_AND_RELEASE_EVIDENCE.md)–[14_GATE4_BROWSER_WCAG_DEPENDENCY_AND_RELEASE_READINESS.md](docs/audit/14_GATE4_BROWSER_WCAG_DEPENDENCY_AND_RELEASE_READINESS.md) reflect the live system.
@@ -492,7 +496,7 @@ Follow the 10-screen step-by-step demonstration script in [docs/submission.md](d
 
 ### Remaining Portfolio & Enterprise Readiness Roadmap
 1. **Walkthrough Recording:** Capture the 3–5 minute narrated demo video using the timed script and final submission template in [docs/submission.md](docs/submission.md).
-2. **Enterprise Assistive & Governance Sign-Off (Before Non-Synthetic Clinical Use):** Manual screen-reader assistive verification (NVDA/JAWS/VoiceOver), upstream Prisma 7 migration once `@prisma/config` resolves `effect <= 3.22.0` (`GHSA-7589-6fvf-x4pw`), OpenTelemetry + external `180`-day CERT-In SIEM log export, scheduled Neon PITR restore drills, private Vercel/Neon IAM boundaries, and formal `DPDP Act 2023` legal/DPO sign-off.
+2. **Enterprise Assistive & Governance Sign-Off (Before Non-Synthetic Clinical Use):** Manual screen-reader assistive verification (NVDA/JAWS/VoiceOver), upstream resolution of dev-only CLI advisory `effect <= 3.22.0` (`GHSA-7589-6fvf-x4pw`), OpenTelemetry + external `180`-day CERT-In SIEM log export, scheduled Neon PITR restore drills, private Vercel/Neon IAM boundaries, and formal `DPDP Act 2023` legal/DPO sign-off.
 
 ---
 

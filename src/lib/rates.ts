@@ -1,4 +1,4 @@
-import type { BillItemCategory } from "@prisma/client";
+import type { BillItemCategory } from "@/generated/prisma/client";
 
 export interface SampleChargeRate {
   code: string;

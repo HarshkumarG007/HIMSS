@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import type { PaymentStatus } from "@prisma/client";
+import type { PaymentStatus } from "@/generated/prisma/client";
 import { requirePermission } from "@/lib/auth";
 import { created, handleApiError, ok } from "@/lib/api-response";
 import { createBill, listBills } from "@/services/billing-service";

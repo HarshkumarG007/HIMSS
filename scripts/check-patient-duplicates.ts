@@ -3,10 +3,10 @@
  * Never mutates or auto-merges patient records.
  * Usage: npx tsx scripts/check-patient-duplicates.ts
  */
-import { PrismaClient } from "@prisma/client";
+import { createPgPrismaClient } from "../src/lib/prisma-factory";
 import { normalizeCanonicalName, normalizeCanonicalPhone } from "../src/lib/patient-identity";
 
-const prisma = new PrismaClient();
+const prisma = createPgPrismaClient(process.env.DATABASE_URL || "");
 
 async function main() {
   const patients = await prisma.patient.findMany({

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { Prisma } from "@prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 
 const { mockState, prismaMock } = vi.hoisted(() => {
   const mockState = {
@@ -525,7 +525,7 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
     prismaMock.user.create.mockRejectedValueOnce(
       new Prisma.PrismaClientKnownRequestError("Unique failed", {
         code: "P2002",
-        clientVersion: "6.19.3",
+        clientVersion: "7.10.1",
         meta: { target: ["email"] },
       })
     );
@@ -570,7 +570,7 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
     prismaMock.bill.create.mockRejectedValueOnce(
       new Prisma.PrismaClientKnownRequestError("Unique failed", {
         code: "P2002",
-        clientVersion: "6.19.3",
+        clientVersion: "7.10.1",
         meta: { target: ["admissionId"] },
       })
     );

@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthenticatedUser } from "@/lib/rbac";
 
@@ -39,7 +39,7 @@ function makeP2028Error() {
     "Transaction API error: Transaction already closed",
     {
       code: "P2028",
-      clientVersion: "6.19.3",
+      clientVersion: "7.10.1",
     }
   );
 }

@@ -7,7 +7,7 @@ import {
   buildAuditExportBundle,
   type AuditSigningConfig,
 } from "@/lib/audit-export";
-import type { AdmissionStatus, PaymentStatus } from "@prisma/client";
+import type { AdmissionStatus, PaymentStatus } from "@/generated/prisma/client";
 
 export async function getDashboardSummary(actor: AuthenticatedUser) {
   const verifiedActor = assertPermission(actor, "dashboard:read");

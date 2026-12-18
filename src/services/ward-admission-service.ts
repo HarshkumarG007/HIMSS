@@ -1,5 +1,6 @@
-import { Prisma, type AdmissionStatus, type BedStatus, type BedType, type WardType } from "@prisma/client";
+import { Prisma, type AdmissionStatus, type BedStatus, type BedType, type WardType } from "@/generated/prisma/client";
 import { prisma, withTransaction } from "@/lib/prisma";
+import { extractP2002TargetString } from "@/lib/prisma-factory";
 import { lockBedForUpdate, lockBedNowait } from "@/lib/db-locks";
 import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
 import { getDefaultTaxRateBps } from "@/lib/rates";
@@ -389,8 +390,11 @@ export async function createAdmission(
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === "P2002"
       ) {
-        const target = String(error.meta?.target ?? "");
-        if (target.includes("patientId")) {
+        const target = extractP2002TargetString(error);
+        if (
+          target.includes("patientId") ||
+          target.includes("uniq_active_admission_patient")
+        ) {
           throw conflict(
             "This patient already has an active IPD admission",
             "PATIENT_ALREADY_ADMITTED"

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { Prisma, PrismaClient } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@/generated/prisma/client";
+import { createPgPrismaClient } from "@/lib/prisma-factory";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { computePaymentRequestHash } from "@/services/billing-service";
 import {
@@ -100,16 +101,14 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
       );
       await ownerPrisma.$executeRawUnsafe(sql);
 
-      appPrisma = new PrismaClient({
-        datasources: { db: { url: deriveLocalRoleUrl(ownerUrl, "hims_app", appPassword) } },
-      });
-      auditReaderPrisma = new PrismaClient({
-        datasources: { db: { url: deriveLocalRoleUrl(ownerUrl, "hims_audit_reader", auditPassword) } },
-      });
+      appPrisma = createPgPrismaClient(deriveLocalRoleUrl(ownerUrl, "hims_app", appPassword));
+      auditReaderPrisma = createPgPrismaClient(
+        deriveLocalRoleUrl(ownerUrl, "hims_audit_reader", auditPassword)
+      );
       usingDedicatedRoleConnections = true;
     } else if (explicitAppUrl && explicitReaderUrl) {
-      appPrisma = new PrismaClient({ datasources: { db: { url: explicitAppUrl } } });
-      auditReaderPrisma = new PrismaClient({ datasources: { db: { url: explicitReaderUrl } } });
+      appPrisma = createPgPrismaClient(explicitAppUrl);
+      auditReaderPrisma = createPgPrismaClient(explicitReaderUrl);
       usingDedicatedRoleConnections = true;
     }
   });

@@ -9,7 +9,7 @@ import {
 import { formatUhid, nextUhidSequence } from "@/lib/uhid";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 import { normalizePagination } from "@/validators/common";
-import type { Gender } from "@prisma/client";
+import type { Gender } from "@/generated/prisma/client";
 
 export { normalizeCanonicalName, normalizeCanonicalPhone };
 

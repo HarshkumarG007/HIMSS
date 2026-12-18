@@ -1,4 +1,4 @@
-import { Prisma, type UserRole } from "@prisma/client";
+import { Prisma, type UserRole } from "@/generated/prisma/client";
 import { prisma, withTransaction } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
 import { lockActiveAdminsForUpdate } from "@/lib/db-locks";

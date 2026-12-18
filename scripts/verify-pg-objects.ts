@@ -3,9 +3,9 @@
  * that Prisma schema drift (`migrate diff`) does not natively verify.
  * Usage: npm run verify:pg-objects
  */
-import { PrismaClient } from "@prisma/client";
+import { createPgPrismaClient } from "../src/lib/prisma-factory";
 
-const prisma = new PrismaClient();
+const prisma = createPgPrismaClient(process.env.DATABASE_URL || "");
 
 const REQUIRED_PARTIAL_INDEXES = [
   "uniq_doctor_active_appointment_slot",

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PrismaClient } from "@prisma/client";
+import { createPgPrismaClient } from "@/lib/prisma-factory";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   verifyAuditExportBundle,
@@ -106,7 +106,7 @@ describe("Milestone 03 — Real PostgreSQL Audit Export & Offline CLI Verificati
     tempDirs.push(outDir1, outDir2);
 
     // 1. Confirm role separation: hims_audit_reader succeeds on AuditLog SELECT, fails on Patient SELECT
-    const readerClient = new PrismaClient({ datasources: { db: { url: auditReaderUrl } } });
+    const readerClient = createPgPrismaClient(auditReaderUrl);
     try {
       const [{ count }] = await readerClient.$queryRaw<Array<{ count: number }>>`
         SELECT count(*)::int AS count FROM "AuditLog"
@@ -127,7 +127,7 @@ describe("Milestone 03 — Real PostgreSQL Audit Export & Offline CLI Verificati
         DATABASE_URL: auditReaderUrl,
       }
     );
-    expect(exp1.code).toBe(0);
+    expect(exp1.code, exp1.out).toBe(0);
     expect(exp1.out).toContain("AUDIT EXPORT OK");
     expect(exp1.out).toContain("role=hims_audit_reader");
 
@@ -146,7 +146,7 @@ describe("Milestone 03 — Real PostgreSQL Audit Export & Offline CLI Verificati
         AUDIT_EXPORT_DATABASE_URL: "",
       }
     );
-    expect(ver1.code).toBe(0);
+    expect(ver1.code, ver1.out).toBe(0);
     expect(ver1.out).toContain("AUDIT VERIFY OK");
 
     // 4. Write 1 new AuditLog event and export incremental slice anchored on exp1's manifest
@@ -176,7 +176,7 @@ describe("Milestone 03 — Real PostgreSQL Audit Export & Offline CLI Verificati
         DATABASE_URL: auditReaderUrl,
       }
     );
-    expect(exp2.code).toBe(0);
+    expect(exp2.code, exp2.out).toBe(0);
 
     const m1 = JSON.parse(readFileSync(path.join(outDir1, "manifest.json"), "utf8")) as AuditExportManifest;
     const m2 = JSON.parse(readFileSync(path.join(outDir2, "manifest.json"), "utf8")) as AuditExportManifest;
@@ -193,7 +193,7 @@ describe("Milestone 03 — Real PostgreSQL Audit Export & Offline CLI Verificati
       ],
       { DATABASE_URL: "", PG_TEST_DATABASE_URL: "", AUDIT_EXPORT_DATABASE_URL: "" }
     );
-    expect(ver2.code).toBe(0);
+    expect(ver2.code, ver2.out).toBe(0);
 
     // 5. Mutate exported JSONL file on disk and verify offline verifier exits non-zero cleanly
     const jsonlPath = path.join(outDir1, "records.jsonl");

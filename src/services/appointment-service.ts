@@ -1,4 +1,4 @@
-import { Prisma, type AppointmentStatus } from "@prisma/client";
+import { Prisma, type AppointmentStatus } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getIstDayRange } from "@/lib/ist";
 import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";

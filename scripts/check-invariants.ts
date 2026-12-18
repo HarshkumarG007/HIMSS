@@ -2,10 +2,10 @@
  * Database invariant checker for HIMSS Portal.
  * Usage: npm run verify:invariants
  */
-import { PrismaClient } from "@prisma/client";
+import { createPgPrismaClient } from "../src/lib/prisma-factory";
 import { calculateBillTotals } from "../src/lib/money";
 
-const prisma = new PrismaClient();
+const prisma = createPgPrismaClient(process.env.DATABASE_URL || "");
 
 function assert(cond: unknown, message: string): asserts cond {
   if (!cond) {

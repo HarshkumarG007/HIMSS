@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import type { UserRole } from "@prisma/client";
+import type { UserRole } from "@/generated/prisma/client";
 import { prisma } from "./prisma";
 import { unauthorized } from "./errors";
 import {

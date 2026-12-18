@@ -9,7 +9,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { PrismaClient } from "@prisma/client";
+import { createPgPrismaClient } from "../src/lib/prisma-factory";
 import {
   AUDIT_GENESIS_PREV_HASH,
   buildAuditExportBundle,
@@ -46,9 +46,7 @@ async function main() {
   const allowNonReader = hasFlag("--allow-non-reader-dev");
   const ephemeralKeys = hasFlag("--generate-ephemeral-key");
 
-  const prisma = new PrismaClient({
-    datasources: { db: { url: dbUrl } },
-  });
+  const prisma = createPgPrismaClient(dbUrl);
 
   try {
     const [{ role_name }] = await prisma.$queryRaw<Array<{ role_name: string }>>`

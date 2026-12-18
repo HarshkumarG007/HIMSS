@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "@/generated/prisma/client";
 
 function parsePositiveSequence(
   rows: Array<{ seq: number | bigint }>,

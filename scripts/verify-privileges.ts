@@ -5,7 +5,7 @@
  * Usage:
  *   npm run verify:privileges
  */
-import { PrismaClient } from "@prisma/client";
+import { createPgPrismaClient } from "../src/lib/prisma-factory";
 
 const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   Admission: ["INSERT", "SELECT", "UPDATE"],
@@ -44,9 +44,7 @@ async function main() {
     throw new Error("Missing DATABASE_URL / MIGRATION_DATABASE_URL");
   }
 
-  const prisma = new PrismaClient({
-    datasources: { db: { url } },
-  });
+  const prisma = createPgPrismaClient(url);
 
   try {
     const [roles, memberships, publicTables, publicFuncs, publicSchema, roleGrants, defaultAcls, triggerFn, sequencePrivs] =

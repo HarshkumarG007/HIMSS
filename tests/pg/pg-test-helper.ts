@@ -1,4 +1,5 @@
-import { PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "@/generated/prisma/client";
+import { createPgPrismaClient } from "@/lib/prisma-factory";
 import { parseDatabaseHostname } from "@/lib/db-safety";
 
 const SAFE_PG_TEST_HOSTS = new Set([
@@ -30,9 +31,7 @@ export function assertSafePgTestDatabaseUrl(): string {
 
 export function createTestPrismaClient(): PrismaClient {
   const url = process.env.PG_TEST_DATABASE_URL || process.env.DATABASE_URL || "";
-  return new PrismaClient({
-    datasources: { db: { url } },
-  });
+  return createPgPrismaClient(url);
 }
 
 /**

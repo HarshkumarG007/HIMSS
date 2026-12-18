@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import type { AppointmentStatus } from "@prisma/client";
+import type { AppointmentStatus } from "@/generated/prisma/client";
 import { requirePermission } from "@/lib/auth";
 import { created, handleApiError, ok } from "@/lib/api-response";
 import { createAppointment, listAppointments } from "@/services/appointment-service";

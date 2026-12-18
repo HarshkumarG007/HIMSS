@@ -7,7 +7,8 @@
  */
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "../src/generated/prisma/client";
+import { createPgPrismaClient } from "../src/lib/prisma-factory";
 import {
   summarizeStageMetrics,
   type PostgresTelemetrySnapshot,
@@ -289,7 +290,7 @@ async function runStage(params: {
 
 async function main() {
   const telemetryPrisma = PG_TELEMETRY_URL
-    ? new PrismaClient({ datasources: { db: { url: PG_TELEMETRY_URL } } })
+    ? createPgPrismaClient(PG_TELEMETRY_URL)
     : null;
 
   try {
