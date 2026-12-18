@@ -152,4 +152,20 @@ describe("UI-triggered audit export snapshot service (exportAuditLogsSnapshot)",
     expect(verified.valid).toBe(true);
     expect(verified.verifiedRecords).toBe(2);
   });
+
+  it("fails closed when AuditExport checkpoint persistence fails", async () => {
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    prismaMock.auditLog.findMany.mockResolvedValueOnce(SAMPLE_ROWS);
+    prismaMock.auditExport.create.mockRejectedValueOnce(new Error("DB write denied"));
+
+    try {
+      await expect(exportAuditLogsSnapshot(ADMIN)).rejects.toThrow("DB write denied");
+      expect(consoleSpy).toHaveBeenCalledWith(
+        "[DB_SECURITY_ALERT]",
+        expect.stringContaining("AUDIT_EXPORT_CHECKPOINT_FAILED")
+      );
+    } finally {
+      consoleSpy.mockRestore();
+    }
+  });
 });

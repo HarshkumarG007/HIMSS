@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { requirePermission } from "@/lib/auth";
-import { handleApiError, ok } from "@/lib/api-response";
+import { handleApiError, ok, readJsonBody } from "@/lib/api-response";
 import { deleteBillItem, updateBillItem } from "@/services/billing-service";
 import { updateBillItemSchema } from "@/validators/billing";
 
@@ -11,7 +11,7 @@ export async function PATCH(
   try {
     const actor = await requirePermission("billing:write");
     const { id, itemId } = await params;
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = updateBillItemSchema.parse(body);
     const bill = await updateBillItem(id, itemId, parsed, actor);
     return ok({ bill });

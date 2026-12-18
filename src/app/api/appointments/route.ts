@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import type { AppointmentStatus } from "@/generated/prisma/client";
 import { requirePermission } from "@/lib/auth";
-import { created, handleApiError, ok } from "@/lib/api-response";
+import { created, handleApiError, ok, readJsonBody } from "@/lib/api-response";
 import { createAppointment, listAppointments } from "@/services/appointment-service";
 import { appointmentStatuses, createAppointmentSchema } from "@/validators/appointment";
 import { parseListPagination } from "@/validators/common";
@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const actor = await requirePermission("appointments:write");
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = createAppointmentSchema.parse(body);
     const appointment = await createAppointment(parsed, actor);
     return created({ appointment });

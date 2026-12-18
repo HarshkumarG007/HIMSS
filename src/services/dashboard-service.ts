@@ -422,7 +422,16 @@ export async function exportAuditLogsSnapshot(
       },
     });
   } catch (err) {
-    console.error("[audit-export] Failed to record AuditExport metadata:", err);
+    console.error(
+      "[DB_SECURITY_ALERT]",
+      JSON.stringify({
+        category: "AUDIT_EXPORT_CHECKPOINT_FAILED",
+        exportId,
+        actorUserId: verifiedActor.id,
+        timestamp: new Date().toISOString(),
+      })
+    );
+    throw err;
   }
 
   return {

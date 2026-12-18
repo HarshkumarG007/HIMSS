@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { requirePermission } from "@/lib/auth";
-import { created, handleApiError, ok } from "@/lib/api-response";
+import { created, handleApiError, ok, readJsonBody } from "@/lib/api-response";
 import { createUser, listUsers } from "@/services/user-service";
 import { parseListPagination } from "@/validators/common";
 import { createUserSchema } from "@/validators/auth";
@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const actor = await requirePermission("users:manage");
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = createUserSchema.parse(body);
     const user = await createUser(parsed, actor);
     return created({ user });

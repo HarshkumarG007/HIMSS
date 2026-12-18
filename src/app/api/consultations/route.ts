@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { requirePermission } from "@/lib/auth";
-import { created, handleApiError, ok } from "@/lib/api-response";
+import { created, handleApiError, ok, readJsonBody } from "@/lib/api-response";
 import { listConsultations, saveConsultation } from "@/services/consultation-service";
 import { parseListPagination } from "@/validators/common";
 import { createConsultationSchema } from "@/validators/consultation";
@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const actor = await requirePermission("consultations:write");
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = createConsultationSchema.parse(body);
     const consultation = await saveConsultation(parsed, actor);
     return created({ consultation });

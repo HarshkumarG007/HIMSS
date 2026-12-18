@@ -57,6 +57,12 @@ export function unprocessable(
   return new AppError(422, code, message, details);
 }
 
+export function payloadTooLarge(
+  message = "Request body exceeds maximum allowed size"
+): AppError {
+  return new AppError(413, "PAYLOAD_TOO_LARGE", message);
+}
+
 export function tooManyRequests(
   message = "Too many attempts. Please try again later.",
   retryAfterSeconds = 60

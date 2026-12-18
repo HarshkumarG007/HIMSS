@@ -6,6 +6,9 @@ export const LOGIN_WINDOW_MS = 10 * 60 * 1000; // 10 minutes
 export const LOGIN_LOCK_MS = 5 * 60 * 1000; // 5 minutes cooldown (never permanent lockout)
 export const MAX_FAILURES_PER_IP_EMAIL = 5;
 export const MAX_FAILURES_PER_EMAIL = 10;
+// Require failures from at least 2 distinct IPs before locking an account globally,
+// preventing a single attacker IP from causing a global account lockout DoS.
+export const MIN_DISTINCT_IPS_FOR_EMAIL_LOCK = 2;
 
 // Soft shared-NAT burst control (never locks out unrelated hospital users on low typos)
 export const IP_BURST_WINDOW_MS = 2 * 60 * 1000; // 2 minutes
@@ -23,19 +26,42 @@ function sanitizeIpCandidate(raw: string | null | undefined): string | null {
   return trimmed;
 }
 
+function escapeLikePattern(value: string): string {
+  return value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
+}
+
 /**
- * Resolves the client IP using trusted hosting proxy headers first (`x-vercel-forwarded-for`,
- * `cf-connecting-ip`, `x-real-ip`), falling back only to the rightmost entry of `x-forwarded-for`
- * (closest proxy hop) rather than client-spoofable leftmost entries.
+ * Resolves the client IP using strictly trusted platform proxy headers:
+ * - On Vercel (`VERCEL=1` or `TRUST_PROXY_PLATFORM=vercel`), trusts `x-vercel-forwarded-for` exclusively.
+ * - When `TRUSTED_IP_HEADER` is explicitly configured, trusts only that header.
+ * - Otherwise accepts `x-vercel-forwarded-for` or `x-real-ip`, falling back to the
+ *   rightmost valid entry of `x-forwarded-for` (never blindly trusting `cf-connecting-ip`).
  */
 export function extractClientIp(request: NextRequest): string {
-  const trustedSingleHeaders = [
+  const isVercel =
+    process.env.VERCEL === "1" ||
+    process.env.TRUST_PROXY_PLATFORM === "vercel";
+
+  if (isVercel) {
+    return (
+      sanitizeIpCandidate(request.headers.get("x-vercel-forwarded-for")) ??
+      "unknown"
+    );
+  }
+
+  const configuredHeader = process.env.TRUSTED_IP_HEADER?.trim().toLowerCase();
+  if (configuredHeader) {
+    return (
+      sanitizeIpCandidate(request.headers.get(configuredHeader)) ?? "unknown"
+    );
+  }
+
+  const fallbackSingleHeaders = [
     request.headers.get("x-vercel-forwarded-for"),
-    request.headers.get("cf-connecting-ip"),
     request.headers.get("x-real-ip"),
   ];
 
-  for (const candidate of trustedSingleHeaders) {
+  for (const candidate of fallbackSingleHeaders) {
     const parsed = sanitizeIpCandidate(candidate);
     if (parsed) return parsed;
   }
@@ -134,16 +160,39 @@ export async function checkLoginRateLimit(
   }
 }
 
+interface BucketOptions {
+  emailLikePattern?: string;
+  emailSuffix?: string;
+  minDistinctIps?: number;
+  rateLimitSubject?: "login" | "requests";
+}
+
+function buildRateLimitMessage(
+  retryAfterSec: number,
+  subject: "login" | "requests" = "login"
+): string {
+  if (subject === "requests") {
+    return `Rate limit exceeded. Please try again in ${retryAfterSec} seconds.`;
+  }
+  return `Too many failed sign-in attempts. Please try again in ${retryAfterSec} seconds.`;
+}
+
 async function incrementBucketAtomic(
   key: string,
   windowMs: number,
   maxFailures: number,
   lockMs: number,
-  now: Date
+  now: Date,
+  options?: BucketOptions
 ): Promise<void> {
   const windowCutoff = new Date(now.getTime() - windowMs);
   const lockUntilDate = new Date(now.getTime() + lockMs);
-  const initialLockedUntil = maxFailures <= 1 ? lockUntilDate : null;
+  const initialLockedUntil = maxFailures <= 1 && !options?.emailLikePattern ? lockUntilDate : null;
+  const hasDistinctFilter = Boolean(
+    options?.emailLikePattern && options.minDistinctIps
+  );
+  const emailLikePattern = options?.emailLikePattern ?? "";
+  const minDistinctIps = options?.minDistinctIps ?? 1;
 
   if (hasAtomicExecuteRaw()) {
     await prisma.$executeRaw`
@@ -171,6 +220,15 @@ async function incrementBucketAtomic(
               ELSE "LoginAttempt"."failures" + 1
             END
           ) >= ${maxFailures}::integer
+          AND (
+            ${!hasDistinctFilter}::boolean
+            OR (
+              SELECT COUNT(*)
+              FROM "LoginAttempt" AS "la_ip"
+              WHERE "la_ip"."key" LIKE ${emailLikePattern} ESCAPE '\\'
+                AND "la_ip"."windowStart" >= ${windowCutoff}::timestamp(3)
+            ) >= ${minDistinctIps}::integer
+          )
             THEN ${lockUntilDate}::timestamp(3)
           ELSE NULL
         END,
@@ -189,7 +247,21 @@ async function incrementBucketAtomic(
     existing && now.getTime() - existing.windowStart.getTime() <= windowMs;
   const nextFailures = withinWindow ? existing.failures + 1 : 1;
   const nextWindowStart = withinWindow ? existing.windowStart : now;
-  const lockedUntil = nextFailures >= maxFailures ? lockUntilDate : null;
+  let allowLock = true;
+  if (hasDistinctFilter && options?.emailSuffix) {
+    const ipRows = await prisma.loginAttempt.findMany({
+      where: {
+        key: {
+          startsWith: "login:ip_email:",
+          endsWith: `:${options.emailSuffix}`,
+        },
+        windowStart: { gte: windowCutoff },
+      },
+      select: { key: true },
+    });
+    allowLock = ipRows.length >= minDistinctIps;
+  }
+  const lockedUntil = nextFailures >= maxFailures && allowLock ? lockUntilDate : null;
 
   await prisma.loginAttempt.upsert({
     where: { key },
@@ -213,22 +285,30 @@ export async function recordLoginFailure(
   now: Date = new Date()
 ): Promise<void> {
   if (!hasLoginAttemptTable()) return;
+  const cleanEmail = email.trim().toLowerCase();
   const { ipEmailKey, emailKey, ipKey } = getThrottleKeys(ip, email);
 
+  // Record (ip, email) first so the account-wide distinct-IP check sees the current IP.
+  await incrementBucketAtomic(
+    ipEmailKey,
+    LOGIN_WINDOW_MS,
+    MAX_FAILURES_PER_IP_EMAIL,
+    LOGIN_LOCK_MS,
+    now
+  );
+
   const updates: Promise<void>[] = [
-    incrementBucketAtomic(
-      ipEmailKey,
-      LOGIN_WINDOW_MS,
-      MAX_FAILURES_PER_IP_EMAIL,
-      LOGIN_LOCK_MS,
-      now
-    ),
     incrementBucketAtomic(
       emailKey,
       LOGIN_WINDOW_MS,
       MAX_FAILURES_PER_EMAIL,
       LOGIN_LOCK_MS,
-      now
+      now,
+      {
+        emailLikePattern: `login:ip_email:%:${escapeLikePattern(cleanEmail)}`,
+        emailSuffix: cleanEmail,
+        minDistinctIps: MIN_DISTINCT_IPS_FOR_EMAIL_LOCK,
+      }
     ),
   ];
 
@@ -274,11 +354,18 @@ async function reserveBucketAtomic(
   windowMs: number,
   maxFailures: number,
   lockMs: number,
-  now: Date
+  now: Date,
+  options?: BucketOptions
 ): Promise<void> {
   const windowCutoff = new Date(now.getTime() - windowMs);
   const lockUntilDate = new Date(now.getTime() + lockMs);
-  const initialLockedUntil = maxFailures <= 1 ? lockUntilDate : null;
+  const initialLockedUntil = maxFailures <= 1 && !options?.emailLikePattern ? lockUntilDate : null;
+  const hasDistinctFilter = Boolean(
+    options?.emailLikePattern && options.minDistinctIps
+  );
+  const emailLikePattern = options?.emailLikePattern ?? "";
+  const minDistinctIps = options?.minDistinctIps ?? 1;
+  const subject = options?.rateLimitSubject ?? "login";
 
   if (hasAtomicExecuteRaw() && typeof (prisma as { $queryRaw?: unknown }).$queryRaw === "function") {
     const rows = await prisma.$queryRaw<
@@ -316,6 +403,15 @@ async function reserveBucketAtomic(
               ELSE "LoginAttempt"."failures" + 1
             END
           ) >= ${maxFailures}::integer
+          AND (
+            ${!hasDistinctFilter}::boolean
+            OR (
+              SELECT COUNT(*)
+              FROM "LoginAttempt" AS "la_ip"
+              WHERE "la_ip"."key" LIKE ${emailLikePattern} ESCAPE '\\'
+                AND "la_ip"."windowStart" >= ${windowCutoff}::timestamp(3)
+            ) >= ${minDistinctIps}::integer
+          )
             THEN ${lockUntilDate}::timestamp(3)
           ELSE NULL
         END,
@@ -330,10 +426,7 @@ async function reserveBucketAtomic(
       row.lockedUntil.getTime() > now.getTime()
     ) {
       const retryAfterSec = Math.ceil((row.lockedUntil.getTime() - now.getTime()) / 1000);
-      throw tooManyRequests(
-        `Too many failed sign-in attempts. Please try again in ${retryAfterSec} seconds.`,
-        retryAfterSec
-      );
+      throw tooManyRequests(buildRateLimitMessage(retryAfterSec, subject), retryAfterSec);
     }
     return;
   }
@@ -352,13 +445,10 @@ async function reserveBucketAtomic(
 
   if (activeLock) {
     const retryAfterSec = Math.ceil((activeLock.getTime() - now.getTime()) / 1000);
-    throw tooManyRequests(
-      `Too many failed sign-in attempts. Please try again in ${retryAfterSec} seconds.`,
-      retryAfterSec
-    );
+    throw tooManyRequests(buildRateLimitMessage(retryAfterSec, subject), retryAfterSec);
   }
 
-  await incrementBucketAtomic(key, windowMs, maxFailures, lockMs, now);
+  await incrementBucketAtomic(key, windowMs, maxFailures, lockMs, now, options);
 }
 
 /**
@@ -375,6 +465,7 @@ export async function reserveLoginAttempt(
 
   await checkLoginRateLimit(ip, email, now);
 
+  const cleanEmail = email.trim().toLowerCase();
   const { ipEmailKey, emailKey, ipKey } = getThrottleKeys(ip, email);
   await reserveBucketAtomic(
     ipEmailKey,
@@ -388,7 +479,12 @@ export async function reserveLoginAttempt(
     LOGIN_WINDOW_MS,
     MAX_FAILURES_PER_EMAIL,
     LOGIN_LOCK_MS,
-    now
+    now,
+    {
+      emailLikePattern: `login:ip_email:%:${escapeLikePattern(cleanEmail)}`,
+      emailSuffix: cleanEmail,
+      minDistinctIps: MIN_DISTINCT_IPS_FOR_EMAIL_LOCK,
+    }
   );
   if (ip !== "unknown") {
     await reserveBucketAtomic(
@@ -399,4 +495,31 @@ export async function reserveLoginAttempt(
       now
     );
   }
+}
+
+/**
+ * Enforces a PostgreSQL-backed per-actor rate limit on expensive authenticated routes
+ * (e.g., audit exports, operations reports) reusing the existing `LoginAttempt` bucket table.
+ */
+export async function enforceActorRateLimit(
+  actorId: string,
+  scope: string,
+  maxRequests: number,
+  windowMs: number,
+  now: Date = new Date()
+): Promise<void> {
+  if (!hasLoginAttemptTable()) return;
+
+  if (Math.random() < 0.02) {
+    void pruneExpiredLoginAttempts(now);
+  }
+
+  await reserveBucketAtomic(
+    `rl:${scope}:${actorId}`,
+    windowMs,
+    maxRequests,
+    windowMs,
+    now,
+    { rateLimitSubject: "requests" }
+  );
 }

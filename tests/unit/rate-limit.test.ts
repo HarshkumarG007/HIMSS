@@ -17,16 +17,46 @@ const { bucketStore } = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     loginAttempt: {
-      findMany: vi.fn(async ({ where }: { where: { key: { in: string[] } } }) =>
-        where.key.in
-          .map((key) => bucketStore.get(key))
-          .filter((row): row is NonNullable<typeof row> => Boolean(row))
-          .map((row) => ({ key: row.key, lockedUntil: row.lockedUntil }))
+      findMany: vi.fn(
+        async ({
+          where,
+        }: {
+          where: {
+            key?:
+              | { in: string[] }
+              | { startsWith?: string; endsWith?: string };
+            windowStart?: { gte: Date };
+          };
+        }) => {
+          if (where.key && "in" in where.key) {
+            return where.key.in
+              .map((key) => bucketStore.get(key))
+              .filter((row): row is NonNullable<typeof row> => Boolean(row))
+              .map((row) => ({ key: row.key, lockedUntil: row.lockedUntil }));
+          }
+          const startsWith =
+            where.key && "startsWith" in where.key ? where.key.startsWith : undefined;
+          const endsWith =
+            where.key && "endsWith" in where.key ? where.key.endsWith : undefined;
+          const gte = where.windowStart?.gte;
+          return Array.from(bucketStore.values())
+            .filter((row) => {
+              if (startsWith && !row.key.startsWith(startsWith)) return false;
+              if (endsWith && !row.key.endsWith(endsWith)) return false;
+              if (gte && row.windowStart.getTime() < gte.getTime()) return false;
+              return true;
+            })
+            .map((row) => ({ key: row.key, lockedUntil: row.lockedUntil }));
+        }
       ),
       findUnique: vi.fn(async ({ where }: { where: { key: string } }) => {
         const row = bucketStore.get(where.key);
         return row
-          ? { failures: row.failures, windowStart: row.windowStart }
+          ? {
+              failures: row.failures,
+              windowStart: row.windowStart,
+              lockedUntil: row.lockedUntil,
+            }
           : null;
       }),
       upsert: vi.fn(
@@ -87,6 +117,7 @@ vi.mock("@/lib/prisma", () => ({
 import {
   checkLoginRateLimit,
   clearLoginFailures,
+  enforceActorRateLimit,
   extractClientIp,
   pruneExpiredLoginAttempts,
   recordLoginFailure,
@@ -113,6 +144,87 @@ describe("Login rate limiting", () => {
       headers: { "x-forwarded-for": "203.0.113.10, 10.0.0.2" },
     });
     expect(extractClientIp(reqXffOnly)).toBe("10.0.0.2");
+
+    // Non-Vercel default does not blindly trust cf-connecting-ip
+    const reqSpoofedCf = new NextRequest("http://localhost:3000/api/auth/login", {
+      method: "POST",
+      headers: {
+        "cf-connecting-ip": "198.51.100.1",
+        "x-real-ip": "192.0.2.5",
+      },
+    });
+    expect(extractClientIp(reqSpoofedCf)).toBe("192.0.2.5");
+
+    // On Vercel (VERCEL=1), trust x-vercel-forwarded-for exclusively
+    vi.stubEnv("VERCEL", "1");
+    try {
+      const reqVercelMissing = new NextRequest("http://localhost:3000/api/auth/login", {
+        method: "POST",
+        headers: {
+          "cf-connecting-ip": "198.51.100.1",
+          "x-real-ip": "192.0.2.5",
+          "x-forwarded-for": "203.0.113.99",
+        },
+      });
+      expect(extractClientIp(reqVercelMissing)).toBe("unknown");
+      expect(extractClientIp(reqVercel)).toBe("203.0.113.55");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    // Explicit opt-in TRUSTED_IP_HEADER for Cloudflare deployments
+    vi.stubEnv("TRUSTED_IP_HEADER", "cf-connecting-ip");
+    try {
+      expect(extractClientIp(reqSpoofedCf)).toBe("198.51.100.1");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("prevents a single attacker IP from triggering a global account lockout DoS", async () => {
+    const t0 = new Date("2026-12-18T10:00:00.000Z");
+    const attackerIp = "198.51.100.77";
+    const victimIp = "203.0.113.9";
+
+    for (let i = 0; i < 12; i++) {
+      await recordLoginFailure(attackerIp, "admin@hims.demo", t0);
+    }
+
+    // Attacker IP is locked
+    await expect(
+      checkLoginRateLimit(attackerIp, "admin@hims.demo", t0)
+    ).rejects.toMatchObject({ statusCode: 429, code: "RATE_LIMITED" });
+
+    // Legitimate admin on a distinct IP is NOT locked out
+    await expect(
+      checkLoginRateLimit(victimIp, "admin@hims.demo", t0)
+    ).resolves.toBeUndefined();
+
+    // Once a second distinct IP contributes failures and cumulative >= 10, global email lock engages
+    await recordLoginFailure("203.0.113.88", "admin@hims.demo", t0);
+    await expect(
+      checkLoginRateLimit(victimIp, "admin@hims.demo", t0)
+    ).rejects.toMatchObject({ statusCode: 429, code: "RATE_LIMITED" });
+  });
+
+  it("enforces per-actor rate limits for expensive routes using LoginAttempt buckets", async () => {
+    const t0 = new Date("2026-12-18T10:00:00.000Z");
+    for (let i = 0; i < 3; i++) {
+      await expect(
+        enforceActorRateLimit("adm_1", "audit_export", 3, 60_000, t0)
+      ).resolves.toBeUndefined();
+    }
+    await expect(
+      enforceActorRateLimit("adm_1", "audit_export", 3, 60_000, t0)
+    ).rejects.toMatchObject({
+      statusCode: 429,
+      code: "RATE_LIMITED",
+      headers: { "Retry-After": "60" },
+    });
+    // Separate actor is unaffected
+    await expect(
+      enforceActorRateLimit("adm_2", "audit_export", 3, 60_000, t0)
+    ).resolves.toBeUndefined();
   });
 
   it("locks after 5 consecutive failures for (ip, email), enforces account-scoped cooldown on IP rotation, and resets cleanly", async () => {

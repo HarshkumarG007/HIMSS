@@ -1,13 +1,81 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
 import { ZodError } from "zod";
-import { AppError } from "./errors";
+import { AppError, payloadTooLarge } from "./errors";
+
+export const DEFAULT_MAX_JSON_BYTES = 64 * 1024;
+export const AUTH_MAX_JSON_BYTES = 4 * 1024;
 
 export const API_SECURITY_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate, private",
   Pragma: "no-cache",
   "X-Content-Type-Options": "nosniff",
 } as const;
+
+/**
+ * Reads and parses a JSON request body with a hard UTF-8 byte ceiling
+ * enforced on both Content-Length (fast path) and streamed bytes (chunked/spoofed).
+ */
+export async function readJsonBody(
+  request: Request,
+  maxBytes = DEFAULT_MAX_JSON_BYTES
+): Promise<unknown> {
+  const contentLengthHeader = request.headers?.get("content-length");
+  if (contentLengthHeader !== null && contentLengthHeader !== undefined) {
+    const trimmed = contentLengthHeader.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const declaredLength = Number(trimmed);
+      if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+        throw payloadTooLarge(
+          `Request body exceeds maximum allowed size of ${maxBytes} bytes`
+        );
+      }
+    }
+  }
+
+  let rawText: string;
+  const bodyStream = request.body;
+  if (bodyStream && typeof bodyStream.getReader === "function") {
+    const reader = bodyStream.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        totalBytes += value.byteLength;
+        if (totalBytes > maxBytes) {
+          await reader.cancel().catch(() => undefined);
+          throw payloadTooLarge(
+            `Request body exceeds maximum allowed size of ${maxBytes} bytes`
+          );
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+
+    const merged = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    rawText = new TextDecoder("utf-8").decode(merged);
+  } else {
+    rawText = await request.text();
+    if (Buffer.byteLength(rawText, "utf8") > maxBytes) {
+      throw payloadTooLarge(
+        `Request body exceeds maximum allowed size of ${maxBytes} bytes`
+      );
+    }
+  }
+
+  return JSON.parse(rawText);
+}
 
 export function ok<T>(
   data: T,

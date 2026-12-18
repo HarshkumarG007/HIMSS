@@ -1,0 +1,78 @@
+# HIMSS Portal — Verification Evidence Log (`VERIFICATION.md`)
+
+**Repository:** `HarshkumarG007/HIMSS` · **Live App:** `https://himss-portal.vercel.app` · **Last Updated:** `2026-12-19 IST`
+
+This document records **exact executed commands, CI runs, database migration states, restore-drill metrics, and live smoke-test evidence**. Every number reflects observed tool output rather than target goals.
+
+> **Evaluation Scope:** All tests and live demos run strictly against synthetic `@hims.demo` data. Passing application tests does not constitute legal, clinical, or regulatory certification (`DPDP Act 2023`, `CERT-In`, `ABDM`, `HIPAA`).
+
+---
+
+## 1. Environment & Database Migration Matrix
+
+| Environment | Branch / Host / Engine | Applied Migrations | Catalog & Privilege Checks | Invariants / Reconciliation |
+| :--- | :--- | :--- | :--- | :--- |
+| **Neon `production`** | `br-snowy-mountain-avv99u0g` · `neondb` · PG 18.7 | **`16`** (`20261215000000`–`20261219030000`) | `prisma migrate diff --exit-code`: `No difference detected.` · `PG_OBJECTS OK` · `PRIVILEGES OK` | `INVARIANTS OK`: `1` occupied bed == `1` active admission, `1` bill, `32` `AuditLog` trigger hashes · `AUDIT EXPORTS RECONCILED OK`: `8` `COMPLETE` checkpoints |
+| **Neon `audit-staging`** | `br-wild-block-av7xfwnw` · `himss_pg_test` · PG 18.7 | **`16`** (`20261215000000`–`20261219030000`) | `PG_OBJECTS OK` · `PRIVILEGES OK` | `INVARIANTS OK`: `51` occupied beds == `51` active admissions, `229` bills, `828` `AuditLog` trigger hashes (post-Sprint-1 PG run) |
+| **PITR Backup Branch** | `pre-increment2-20261219` (`br-nameless-term-avvzptk9`, `no_compute`) | Frozen at `12` (`parent_lsn: "0/23B8300"`) | Preserved read-only recovery point | Rehearsed via clone below (never modified directly) |
+| **Restore-Drill Clone** | `restore-drill-inc2-20261219` (`br-aged-moon-avq1tk3q`) | Migrated `12 -> 16` cleanly | `PRIVILEGES APPLIED` · `No difference detected.` · `PG_OBJECTS OK` · `PRIVILEGES OK` | `INVARIANTS OK`: `1` bed == `1` admission, `1` bill, `32` trigger hashes · `8` `COMPLETE` export checkpoints |
+| **GitHub Actions CI** | `mirror.gcr.io/library/postgres:18` (ephemeral container) | **`16`** applied from empty DB | `migrate status` + `migrate diff` + `PG_OBJECTS OK` + `PRIVILEGES OK` | `2x` consecutive full `test:pg` + `browser-verify` Playwright Chromium + `audit:verify:exports` + `verify:invariants` |
+
+---
+
+## 2. Increment 2 Closure & Restore-Drill Evidence (`692ea8f`)
+
+### Root Cause of Earlier CI Failure (`50358249828` / Job `155353200271`)
+- **Defect:** `IDENTITY nextval()` assigned `AuditLog.seq` lock-free *before* `trg_audit_log_seal_chain` acquired `AuditChainState WHERE id = 1 FOR UPDATE`, allowing concurrent inserts to invert `seq` vs serialized `prevHash` ordering (`DB_CHAIN_BREAK: seq=248/249`).
+- **Fix (Additive Migrations):**
+  - `20261219020000_serialize_audit_seq_in_chain_trigger`: assigns `NEW."seq"` inside the `AuditChainState FOR UPDATE` lock.
+  - `20261219030000_prevent_audit_seq_rewind`: guards `pg_catalog.setval` forward-only (`NOT is_called OR last_value < v_next_seq`) plus one-time catch-up block.
+
+### Verified Runs for Increment 2
+- **`audit-staging` Focused Verification:** `3/3` consecutive `increment2.pg.test.ts` runs (`47.89s`, `48.60s`, `47.31s`) covering an `8`-way concurrent `hims_app` barrier, contiguous `seq[i] === seq[i-1] + 1`, `prevHash === prior.recordHash`, TX rollback zero-gap continuity, `AuditLog_seq_seq.last_val >= MAX(seq)`, and `hims_app` `UPDATE`/`DELETE` rejection.
+- **`audit-staging` Full 8-Suite PG Runs:** `2x` consecutive passes (`Pass 1: 650.96s`, `Pass 2: 646.16s` — `8/8` suites, `50/50` tests both times).
+- **GitHub Actions CI Run [`50368591953`](https://github.com/HarshkumarG007/HIMSS/actions/runs/50368591953) (`692ea8f`):** `completed / success` (`verify: success`, `pg-verify: success`, `browser-verify: success`, `release: success`, `pg-staging: skipped`).
+- **PITR Restore Drill (`restore-drill-inc2-20261219`):** Branch became `ready` in `~1s` (`19:18:39Z -> 19:18:40Z`); forward migration `12 -> 16`, `apply-privilege-separation.ts`, `migrate diff`, `verify:pg-objects`, `verify:privileges`, `verify:invariants`, and `audit:verify:exports` all exited `0` in `1m7s`.
+- **Production Rollout (`task-8768`, `1m5s`, exit `0`):** Applied `20261219020000` and `20261219030000` to Neon `production` (`neondb`), verified `PRIVILEGES APPLIED`, `No difference detected.`, `PG_OBJECTS OK`, `PRIVILEGES OK`, `INVARIANTS OK` (`32` hashes), `AUDIT EXPORTS RECONCILED OK` (`8` checkpoints), and live `GET https://himss-portal.vercel.app/api/health` -> `200 OK` (`db: "connected"`).
+
+---
+
+## 3. Milestone 06 Stage B — Sprint 1 Security Hardening (`ADR-027`)
+
+### Source-Verified Findings & Dispositions
+
+| Finding | Severity | Status | Fix / Verification |
+| :--- | :--- | :--- | :--- |
+| **F-01** Single-IP global account lockout DoS (`login:email:*`) | HIGH | **Fixed** | `src/lib/rate-limit.ts`: require `>= 2` distinct active `login:ip_email:%:<email>` buckets in window before locking `login:email:<email>` (`MIN_DISTINCT_IPS_FOR_EMAIL_LOCK = 2`); verified in unit + real PG (`e1-remediation.pg.test.ts`). |
+| **F-02** Blind `cf-connecting-ip` / proxy header spoofing | HIGH | **Fixed** | `extractClientIp`: on Vercel (`VERCEL=1` or `TRUST_PROXY_PLATFORM=vercel`), trust `x-vercel-forwarded-for` exclusively; outside Vercel, honor optional `TRUSTED_IP_HEADER` or `x-vercel-forwarded-for` / `x-real-ip` / rightmost `x-forwarded-for` (dropped blind `cf-connecting-ip`). |
+| **F-03** No rate limit on expensive export/report APIs | HIGH | **Fixed** | Added `enforceActorRateLimit` reusing `"LoginAttempt"` (`rl:<scope>:<actorId>`, zero migration): `GET /api/audit-logs/export` (`10 / 60s`), `GET /api/reports/overview` (`30 / 60s`). |
+| **F-04** Timing oracle skipping `bcrypt.compare` on missing/disabled user | MEDIUM | **Fixed** | Exported precomputed cost-10 `DUMMY_PASSWORD_HASH` in `src/lib/password.ts`; invoked on `!user || !user.active` in `POST /api/auth/login` before returning `401`. |
+| **F-05** Unknown `/api/*` returned HTML 404 | MEDIUM | **Fixed** | Added `src/app/api/[...catchall]/route.ts` (`force-dynamic`) returning JSON `404 NOT_FOUND` with `API_SECURITY_HEADERS` across `GET/POST/PUT/PATCH/DELETE`; `authz-matrix.test.ts` updated to `47` handlers (`31` route files). |
+| **F-07** Missing HSTS, COOP, and CORP headers | MEDIUM | **Fixed** | Added `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`, `Cross-Origin-Opener-Policy: same-origin`, and `Cross-Origin-Resource-Policy: same-origin` in `next.config.ts`. _(CSP `'unsafe-inline'` nonce migration explicitly deferred pending Next.js 16 dynamic-rendering verification.)_ |
+| **F-08** `exportAuditLogsSnapshot` swallowed `AuditExport.create` error | MEDIUM | **Fixed** | Emits structured `[DB_SECURITY_ALERT]` (`AUDIT_EXPORT_CHECKPOINT_FAILED`) and rethrows (fail closed — never returns `"COMPLETE"` without persisted checkpoint). |
+| **F-09** Unvalidated `dateOfBirth` claim | — | **False Positive** | `src/validators/patient.ts` already enforces `Date.parse`, non-future, and 125-year bounds at the HTTP boundary. |
+| **F-10** Unbounded `request.json()` calls across 21 API routes | MEDIUM | **Fixed** | Added `readJsonBody(request, maxBytes)` in `src/lib/api-response.ts` enforcing `Content-Length` + streaming UTF-8 byte ceiling (`413 PAYLOAD_TOO_LARGE`); `4 KB` on `auth/login`, `64 KB` on the other 20 write routes (`0` raw `request.json()` calls remain). |
+| **F-16** `parseListPagination` silently coerced `?page=abc` to `1` | LOW | **Fixed** | Strict integer regex & `Number.isSafeInteger` validation in `src/validators/common.ts` throwing `ZodError` (`400 VALIDATION_ERROR`) while preserving numeric clamping (`page=-1 -> 1`, `limit=999 -> 100`). |
+
+### Local & Staging Verification Evidence (Sprint 1)
+- **Raw `request.json(` scan:** `0` matches remaining under `src/app/api`.
+- **`npm run typecheck && npm run lint`:** Exit `0` (`0` errors).
+- **`npx vitest run`:** **`28` files / `145` tests passed** (`1.93s`).
+- **`npm run audit:deps`:** `AUDIT DEPS OK: critical=0, unallowlistedHigh=0, expiredAllowlist=0, allowlistedHigh=1` (`GHSA-7589-6fvf-x4pw` allowlisted until `2027-03-31`).
+- **`npm run build:webpack`:** Exit `0` (`/api/[...catchall]` registered cleanly as dynamic route).
+- **Real PostgreSQL (`audit-staging` direct endpoint):**
+  - `tests/pg/e1-remediation.pg.test.ts`: **`17/17` passed** (`92.86s`), incl. new real-PG single-IP DoS isolation & `enforceActorRateLimit` burst test.
+  - `tests/pg/increment2.pg.test.ts`: **`3/3` passed** (`47.71s`) as `neondb_owner` + `hims_app`.
+  - `npm run verify:invariants`: `INVARIANTS OK: 51 occupied bed(s) == 51 active admission(s); 229 bill(s) and 828 AuditLog trigger hash(es) verified cleanly.`
+- **Playwright Chromium E2E (`verify_browser_e2e.py` under `hims_app` on `audit-staging`):**
+  - `PASS: Complete browser E2E, WCAG, responsive (375/768/1280), and Increment 2 refund flow succeeded (UHID=HIMS-2026-01354).`
+  - Post-run cleanup: `[cleanup-browser-e2e] Cleaned 1 synthetic [PW-E2E] patient flow(s): HIMS-2026-01354` (append-only `AuditLog` left intact).
+- **Total Automated Test Footprint:** **`36` suites / `196` tests** (`28` Vitest / `145` + `8` real PostgreSQL / `51`) + Playwright Chromium E2E (`browser-verify`).
+
+---
+
+## 4. Open Deferred Items (Explicitly Out of Sprint 1 Scope)
+- **CSP Nonce Migration:** Removing `'unsafe-inline'` from `script-src` / `style-src` requires Next.js 16 dynamic nonce wiring and hydration validation across all 16 pages.
+- **Dev-Only Transitive Advisory:** `effect <=3.22.0` (`GHSA-7589-6fvf-x4pw`) under `prisma -> @prisma/config` (allowlisted until `2027-03-31`; never bundled into runtime).
+- **Walkthrough Video:** Manual 3–5 minute narrated demo recording (`docs/submission.md`).
+- **Pre-Production Clinical/Compliance Sign-Off:** Manual screen-reader testing (NVDA/JAWS/VoiceOver), external `180`-day CERT-In SIEM log archival, scheduled automated DR drills, private Vercel/Neon IAM review, and formal `DPDP Act 2023` governance.

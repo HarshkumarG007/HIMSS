@@ -1,19 +1,19 @@
 import type { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { verifyPassword } from "@/lib/password";
+import { DUMMY_PASSWORD_HASH, verifyPassword } from "@/lib/password";
 import { setSessionCookie, signSessionToken } from "@/lib/auth";
 import {
   clearLoginFailures,
   extractClientIp,
   reserveLoginAttempt,
 } from "@/lib/rate-limit";
-import { handleApiError, ok } from "@/lib/api-response";
+import { AUTH_MAX_JSON_BYTES, handleApiError, ok, readJsonBody } from "@/lib/api-response";
 import { unauthorized } from "@/lib/errors";
 import { loginSchema } from "@/validators/auth";
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const body = await readJsonBody(request, AUTH_MAX_JSON_BYTES);
     const { email, password } = loginSchema.parse(body);
     const clientIp = extractClientIp(request);
 
@@ -36,6 +36,7 @@ export async function POST(request: NextRequest) {
     });
 
     if (!user || !user.active) {
+      await verifyPassword(password, DUMMY_PASSWORD_HASH);
       await prisma.auditLog.create({
         data: {
           actorUserId: null,

@@ -67,6 +67,7 @@ import * as auditLogsExportRoute from "@/app/api/audit-logs/export/route";
 import * as authLoginRoute from "@/app/api/auth/login/route";
 import * as authLogoutRoute from "@/app/api/auth/logout/route";
 import * as authMeRoute from "@/app/api/auth/me/route";
+import * as catchallRoute from "@/app/api/[...catchall]/route";
 import * as bedsRoute from "@/app/api/beds/route";
 import * as bedIdRoute from "@/app/api/beds/[id]/route";
 import * as billsRoute from "@/app/api/bills/route";
@@ -114,6 +115,11 @@ const billItemCtx = () => ({
 });
 
 const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
+  { file: "[...catchall]/route.ts", method: "GET", access: "PUBLIC", call: () => catchallRoute.GET() },
+  { file: "[...catchall]/route.ts", method: "POST", access: "PUBLIC", call: () => catchallRoute.POST() },
+  { file: "[...catchall]/route.ts", method: "PUT", access: "PUBLIC", call: () => catchallRoute.PUT() },
+  { file: "[...catchall]/route.ts", method: "PATCH", access: "PUBLIC", call: () => catchallRoute.PATCH() },
+  { file: "[...catchall]/route.ts", method: "DELETE", access: "PUBLIC", call: () => catchallRoute.DELETE() },
   { file: "admissions/route.ts", method: "GET", access: "admissions:read", call: () => admissionsRoute.GET(makeReq("/api/admissions", "GET")) },
   { file: "admissions/route.ts", method: "POST", access: "admissions:write", call: () => admissionsRoute.POST(makeReq("/api/admissions", "POST", {})) },
   { file: "admissions/[id]/route.ts", method: "GET", access: "admissions:read", call: () => admissionIdRoute.GET(makeReq("/api/admissions/test_id", "GET"), idCtx()) },
@@ -159,6 +165,7 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
 ];
 
 const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
+  "[...catchall]/route.ts": catchallRoute,
   "admissions/route.ts": admissionsRoute,
   "admissions/[id]/route.ts": admissionIdRoute,
   "appointments/route.ts": appointmentsRoute,
@@ -244,7 +251,7 @@ const ROLE_ACTORS: Record<"ADMIN" | "RECEPTION" | "DOCTOR", AuthenticatedUser> =
   },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (42 HTTP handlers × Unauth / 3 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (47 HTTP handlers × Unauth / 3 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -271,9 +278,10 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (42 HTTP handlers × 
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(42);
+    expect(matrixPairs).toHaveLength(47);
 
     const publicRoutes = new Set([
+      "[...catchall]/route.ts",
       "auth/login/route.ts",
       "auth/logout/route.ts",
       "health/route.ts",

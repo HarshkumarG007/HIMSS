@@ -5,6 +5,7 @@ import type { AuthenticatedUser } from "@/lib/rbac";
 import {
   checkLoginRateLimit,
   clearLoginFailures,
+  enforceActorRateLimit,
   extractClientIp,
   recordLoginFailure,
 } from "@/lib/rate-limit";
@@ -170,6 +171,52 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
           OR: [
             { key: { contains: sharedNatIp } },
             { key: { contains: "nat-user-" } },
+          ],
+        },
+      });
+    });
+
+    it("prevents single-IP global lockout DoS and enforces per-actor route throttling in real PostgreSQL", async () => {
+      const attackerIp = "198.51.100.241";
+      const victimIp = "203.0.113.242";
+      const targetEmail = `s1-dos-${Date.now()}@hims.demo`;
+      const actorId = `s1-actor-${Date.now()}`;
+
+      for (let i = 0; i < 12; i++) {
+        await recordLoginFailure(attackerIp, targetEmail);
+      }
+
+      // Attacker IP is blocked, victim IP is NOT blocked
+      await expect(checkLoginRateLimit(attackerIp, targetEmail)).rejects.toMatchObject({
+        statusCode: 429,
+      });
+      await expect(
+        checkLoginRateLimit(victimIp, targetEmail)
+      ).resolves.toBeUndefined();
+
+      // Second distinct IP pushes account into distributed lockout
+      await recordLoginFailure("203.0.113.243", targetEmail);
+      await expect(checkLoginRateLimit(victimIp, targetEmail)).rejects.toMatchObject({
+        statusCode: 429,
+      });
+
+      // Per-actor route throttle allows 3 and blocks 4th atomically
+      for (let i = 0; i < 3; i++) {
+        await expect(
+          enforceActorRateLimit(actorId, "audit_export", 3, 60_000)
+        ).resolves.toBeUndefined();
+      }
+      await expect(
+        enforceActorRateLimit(actorId, "audit_export", 3, 60_000)
+      ).rejects.toMatchObject({ statusCode: 429, code: "RATE_LIMITED" });
+
+      await prisma.loginAttempt.deleteMany({
+        where: {
+          OR: [
+            { key: { contains: targetEmail } },
+            { key: { contains: attackerIp } },
+            { key: { contains: "203.0.113.243" } },
+            { key: { contains: actorId } },
           ],
         },
       });

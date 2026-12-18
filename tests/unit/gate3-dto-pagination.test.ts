@@ -108,6 +108,9 @@ describe("Gate 3: Nested DTO Minimization & Bounded Pagination", () => {
       page: 1,
       limit: 25,
     });
+    expect(() => parseListPagination(new URLSearchParams("page=abc"), 25)).toThrow();
+    expect(() => parseListPagination(new URLSearchParams("limit=1.5"), 25)).toThrow();
+    expect(() => parseListPagination(new URLSearchParams("page=1e5"), 25)).toThrow();
   });
 
   it("excludes staff phone, email, userId, and user metadata from listDoctors for DOCTOR/RECEPTION", async () => {

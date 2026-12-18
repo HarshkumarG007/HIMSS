@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { requirePermission } from "@/lib/auth";
-import { created, handleApiError, ok } from "@/lib/api-response";
+import { created, handleApiError, ok, readJsonBody } from "@/lib/api-response";
 import { badRequest } from "@/lib/errors";
 import { recordPaymentWithStatus } from "@/services/billing-service";
 import { idempotencyKeySchema, recordPaymentSchema } from "@/validators/billing";
@@ -15,7 +15,7 @@ export async function POST(
     const rawHeaderKey = request.headers.get("idempotency-key");
     const headerKey =
       rawHeaderKey !== null ? idempotencyKeySchema.parse(rawHeaderKey) : undefined;
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = recordPaymentSchema.parse(body);
 
     if (headerKey && parsed.idempotencyKey && headerKey !== parsed.idempotencyKey) {

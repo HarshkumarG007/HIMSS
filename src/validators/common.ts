@@ -1,10 +1,40 @@
-import { z } from "zod";
+import { ZodError, z } from "zod";
 
 export const paginationQuerySchema = z.object({
   q: z.string().trim().max(120).optional().default(""),
   page: z.coerce.number().int().min(1).optional().default(1),
   limit: z.coerce.number().int().min(1).max(100).optional().default(20),
 });
+
+function parseStrictIntParam(
+  raw: string | null,
+  field: "page" | "limit",
+  fallback: number
+): number {
+  if (raw === null) return fallback;
+  const trimmed = raw.trim();
+  if (trimmed === "") return fallback;
+  if (!/^-?\d+$/.test(trimmed)) {
+    throw new ZodError([
+      {
+        code: "custom",
+        path: [field],
+        message: `${field} must be an integer`,
+      },
+    ]);
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed)) {
+    throw new ZodError([
+      {
+        code: "custom",
+        path: [field],
+        message: `${field} must be a valid integer`,
+      },
+    ]);
+  }
+  return parsed;
+}
 
 export function normalizePagination(
   params?: { page?: number; limit?: number },
@@ -30,8 +60,8 @@ export function parseListPagination(
 ): { page: number; limit: number } {
   const { page, limit } = normalizePagination(
     {
-      page: Number(searchParams.get("page") ?? 1),
-      limit: Number(searchParams.get("limit") ?? defaultLimit),
+      page: parseStrictIntParam(searchParams.get("page"), "page", 1),
+      limit: parseStrictIntParam(searchParams.get("limit"), "limit", defaultLimit),
     },
     defaultLimit
   );

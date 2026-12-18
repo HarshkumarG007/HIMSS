@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { requirePermission } from "@/lib/auth";
-import { created, handleApiError, ok } from "@/lib/api-response";
+import { created, handleApiError, ok, readJsonBody } from "@/lib/api-response";
 import { createDoctor, listDoctors } from "@/services/doctor-service";
 import { parseListPagination } from "@/validators/common";
 import { createDoctorSchema } from "@/validators/doctor";
@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const actor = await requirePermission("doctors:manage");
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = createDoctorSchema.parse(body);
     const doctor = await createDoctor(parsed, actor);
     return created({ doctor });

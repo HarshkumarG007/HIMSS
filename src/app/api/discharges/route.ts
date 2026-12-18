@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { requirePermission } from "@/lib/auth";
-import { created, handleApiError, ok } from "@/lib/api-response";
+import { created, handleApiError, ok, readJsonBody } from "@/lib/api-response";
 import { listDischarges, processDischarge } from "@/services/discharge-service";
 import { parseListPagination } from "@/validators/common";
 import { createDischargeSchema } from "@/validators/discharge";
@@ -21,7 +21,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const actor = await requirePermission("discharge:process");
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = createDischargeSchema.parse(body);
     const result = await processDischarge(parsed, actor);
     return created(result);

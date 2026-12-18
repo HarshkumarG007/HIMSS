@@ -54,9 +54,21 @@ const { mockState, prismaMock } = vi.hoisted(() => {
     patient: { count: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() },
     discharge: { findMany: vi.fn() },
     loginAttempt: {
-      findMany: vi.fn(async () => []),
-      findUnique: vi.fn(async () => null),
-      upsert: vi.fn(async () => ({})),
+      findMany: vi.fn(async () => [] as Array<{ key: string; lockedUntil: Date | null }>),
+      findUnique: vi.fn<
+        (args: { where: { key: string } }) => Promise<{
+          failures: number;
+          windowStart: Date;
+          lockedUntil: Date | null;
+        } | null>
+      >(async () => null),
+      upsert: vi.fn<
+        (args: {
+          where: { key: string };
+          update: { failures: number; windowStart: Date; lockedUntil: Date | null };
+          create: { failures: number; windowStart: Date; lockedUntil: Date | null };
+        }) => Promise<{ failures: number; windowStart: Date; lockedUntil: Date | null }>
+      >(async ({ create }) => create),
       deleteMany: vi.fn(async () => ({ count: 0 })),
     },
   };
@@ -88,7 +100,13 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 import { hashPassword } from "@/lib/password";
+import * as passwordLib from "@/lib/password";
 import { proxy } from "@/proxy";
+import {
+  GET as catchallGet,
+  POST as catchallPost,
+  DELETE as catchallDelete,
+} from "@/app/api/[...catchall]/route";
 import { GET as getHealth } from "@/app/api/health/route";
 import { POST as loginPost } from "@/app/api/auth/login/route";
 import { GET as getMe } from "@/app/api/auth/me/route";
@@ -157,6 +175,7 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
     expect(routeFiles.length).toBeGreaterThanOrEqual(28);
 
     const publicRoutes = new Set([
+      "[...catchall]/route.ts",
       "auth/login/route.ts",
       "auth/logout/route.ts",
       "health/route.ts",
@@ -679,5 +698,130 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
       );
       expect(badRes.status).toBe(400);
     }
+  });
+
+  it("Sprint 1: returns JSON 404 with security headers for unknown /api/* routes across methods", async () => {
+    for (const handler of [catchallGet, catchallPost, catchallDelete]) {
+      const res = await handler();
+      expect(res.status).toBe(404);
+      expect(res.headers.get("content-type")).toContain("application/json");
+      expect(res.headers.get("cache-control")).toContain("no-store");
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      const json = await res.json();
+      expect(json.error.code).toBe("NOT_FOUND");
+    }
+  });
+
+  it("Sprint 1: rejects oversized JSON payloads with 413 (declared and streamed) and rejects non-numeric pagination with 400", async () => {
+    // 4 KB cap on /api/auth/login (with Content-Length)
+    const oversizedLogin = makeReq("/api/auth/login", "POST", {
+      email: "admin@hims.demo",
+      password: "a".repeat(5000),
+    });
+    const loginRes = await loginPost(oversizedLogin);
+    expect(loginRes.status).toBe(413);
+    expect((await loginRes.json()).error.code).toBe("PAYLOAD_TOO_LARGE");
+
+    // 64 KB cap on /api/patients without Content-Length header (streaming check)
+    mockState.currentUser = {
+      id: "rec_1",
+      name: "Reception",
+      email: "reception@hims.demo",
+      role: "RECEPTION",
+      active: true,
+    };
+    const hugeBody = JSON.stringify({ fullName: "x".repeat(70_000) });
+    const streamReq = new NextRequest("http://localhost:3000/api/patients", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(hugeBody));
+          controller.close();
+        },
+      }),
+    });
+    const patRes = await createPatient(streamReq);
+    expect(patRes.status).toBe(413);
+
+    // Non-numeric pagination returns 400 VALIDATION_ERROR on list routes
+    const badPageRes = await getBills(makeReq("/api/bills?page=abc", "GET"));
+    expect(badPageRes.status).toBe(400);
+    expect((await badPageRes.json()).error.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("Sprint 1: executes dummy bcrypt verification on missing user login for timing equalization", async () => {
+    const spy = vi.spyOn(passwordLib, "verifyPassword");
+    prismaMock.user.findUnique.mockResolvedValueOnce(null);
+    prismaMock.auditLog.create.mockResolvedValueOnce({});
+
+    try {
+      const res = await loginPost(
+        makeReq("/api/auth/login", "POST", {
+          email: "nobody@hims.demo",
+          password: "wrong-password-123",
+        })
+      );
+      expect(res.status).toBe(401);
+      expect(spy).toHaveBeenCalledWith(
+        "wrong-password-123",
+        passwordLib.DUMMY_PASSWORD_HASH
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("Sprint 1: rate-limits GET /api/audit-logs/export (10/min) and GET /api/reports/overview (30/min)", async () => {
+    mockState.currentUser = {
+      id: "admin_rl",
+      name: "Admin RL",
+      email: "admin.rl@hims.demo",
+      role: "ADMIN",
+      active: true,
+    };
+    const buckets = new Map<
+      string,
+      { failures: number; windowStart: Date; lockedUntil: Date | null }
+    >();
+    prismaMock.loginAttempt.findUnique.mockImplementation(
+      async ({ where }: { where: { key: string } }) => buckets.get(where.key) ?? null
+    );
+    prismaMock.loginAttempt.upsert.mockImplementation(
+      async ({
+        where,
+        update,
+        create,
+      }: {
+        where: { key: string };
+        update: { failures: number; windowStart: Date; lockedUntil: Date | null };
+        create: { failures: number; windowStart: Date; lockedUntil: Date | null };
+      }) => {
+        const next = buckets.has(where.key) ? update : create;
+        buckets.set(where.key, next);
+        return next;
+      }
+    );
+    prismaMock.auditLog.findMany.mockResolvedValue([]);
+    prismaMock.bill.findMany.mockResolvedValue([]);
+    prismaMock.admission.findMany.mockResolvedValue([]);
+
+    for (let i = 0; i < 10; i++) {
+      const r = await exportAuditLogs(makeReq("/api/audit-logs/export", "GET"));
+      expect(r.status).toBe(200);
+    }
+    const blockedExport = await exportAuditLogs(
+      makeReq("/api/audit-logs/export", "GET")
+    );
+    expect(blockedExport.status).toBe(429);
+    expect(blockedExport.headers.get("retry-after")).toBeTruthy();
+
+    for (let i = 0; i < 30; i++) {
+      const r = await getReports(makeReq("/api/reports/overview", "GET"));
+      expect(r.status).toBe(200);
+    }
+    const blockedReport = await getReports(makeReq("/api/reports/overview", "GET"));
+    expect(blockedReport.status).toBe(429);
+    expect(blockedReport.headers.get("retry-after")).toBeTruthy();
   });
 });
