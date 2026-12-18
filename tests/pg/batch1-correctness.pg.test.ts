@@ -176,7 +176,7 @@ describe("Batch 1 (B1.1–B1.5) — Real PostgreSQL Correctness, Recovery, Finan
     );
 
     const p3 = await exportAuditLogsSnapshot(adminActor, {
-      limit: 5000,
+      limit: 3000,
       cursor: p2.nextCursor ?? p1.nextCursor!,
     });
 

@@ -63,6 +63,21 @@ async function expectSqlDenied(
   );
 }
 
+async function hasTablePrivilege(
+  role: "hims_app" | "hims_audit_reader",
+  tableName: "AuditExport" | "AuditLog",
+  privilege: "SELECT" | "INSERT" | "UPDATE" | "DELETE"
+): Promise<boolean> {
+  const rows = await ownerPrisma.$queryRaw<Array<{ allowed: boolean }>>`
+    SELECT pg_catalog.has_table_privilege(
+      ${role},
+      ${`public."${tableName}"`},
+      ${privilege}
+    ) AS allowed
+  `;
+  return Boolean(rows[0]?.allowed);
+}
+
 const cleanupPatientIds: string[] = [];
 const cleanupBillIds: string[] = [];
 const cleanupAdmissionIds: string[] = [];
@@ -670,5 +685,22 @@ describe("Milestone 02 — Real PostgreSQL Privilege Separation & Least-Privileg
       SELECT count(*)::int AS count FROM "_prisma_migrations" WHERE finished_at IS NOT NULL
     `;
     expect(migrationRows[0]?.count).toBeGreaterThanOrEqual(9);
+  });
+
+  it("AuditExport is append-only for the runtime role", async () => {
+    expect(await hasTablePrivilege("hims_app", "AuditExport", "INSERT")).toBe(true);
+    expect(await hasTablePrivilege("hims_app", "AuditExport", "UPDATE")).toBe(false);
+    expect(await hasTablePrivilege("hims_app", "AuditExport", "DELETE")).toBe(false);
+    expect(await hasTablePrivilege("hims_audit_reader", "AuditExport", "SELECT")).toBe(true);
+    expect(await hasTablePrivilege("hims_audit_reader", "AuditExport", "UPDATE")).toBe(false);
+    expect(await hasTablePrivilege("hims_audit_reader", "AuditExport", "DELETE")).toBe(false);
+    await expectSqlDenied(
+      (c) => c.$executeRawUnsafe(`UPDATE "AuditExport" SET "lastRecordHash" = 'tamper' WHERE 1 = 0`),
+      "app"
+    );
+    await expectSqlDenied(
+      (c) => c.$executeRawUnsafe(`DELETE FROM "AuditExport" WHERE 1 = 0`),
+      "app"
+    );
   });
 });

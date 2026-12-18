@@ -28,10 +28,10 @@ export function assertSafePgTestDatabaseUrl(): string {
   }
 
   // Ensure service transactions and test clients share fail-fast PG pool settings:
-  // max: 16 headroom for concurrency bursts + connectionTimeoutMillis: 10s (< 15s maxWait / 25s TX timeout).
+  // max: 24 belt headroom (in-tx bill reads keep actual burst demand < 16) + 5s connect timeout to fail starvation fast.
   process.env.DATABASE_URL = url;
-  process.env.HIMSS_PG_POOL_MAX = "16";
-  process.env.HIMSS_PG_CONNECTION_TIMEOUT_MS = "10000";
+  process.env.HIMSS_PG_POOL_MAX = "24";
+  process.env.HIMSS_PG_CONNECTION_TIMEOUT_MS = "5000";
   return host;
 }
 
@@ -40,8 +40,8 @@ export function createTestPrismaClient(
 ): PrismaClient {
   const url = process.env.PG_TEST_DATABASE_URL || process.env.DATABASE_URL || "";
   return createPgPrismaClient(url, {
-    max: 16,
-    connectionTimeoutMillis: 10_000,
+    max: 24,
+    connectionTimeoutMillis: 5_000,
     ...options,
   });
 }

@@ -210,7 +210,7 @@ export async function listAuditLogs(
 }
 
 const DEFAULT_UI_AUDIT_EXPORT_LIMIT = 2000;
-const MAX_UI_AUDIT_EXPORT_LIMIT = 5000;
+const MAX_UI_AUDIT_EXPORT_LIMIT = 3000;
 
 const MAX_INT8_CURSOR = BigInt("9223372036854775807");
 

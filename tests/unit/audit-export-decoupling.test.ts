@@ -73,7 +73,7 @@ describe("Batch 1 B1.1 — Audit Export Decoupling, Failure Safety & BigInt Seri
     expect(prismaMock.auditLog.findMany).not.toHaveBeenCalled();
   });
 
-  it("defaults limit to 2000, caps max at 5000, uses approxRowCount on non-truncated cursor tail, and returns BigInt-safe JSON", async () => {
+  it("defaults limit to 2000, caps max at 3000, uses approxRowCount on non-truncated cursor tail, and returns BigInt-safe JSON", async () => {
     // 1. Default take = 2000 + 1 (page 1 fits entirely -> exact total = 0 without extra count())
     prismaMock.auditLog.findMany.mockResolvedValueOnce([]);
     const emptySnap = await exportAuditLogsSnapshot(adminActor);
@@ -86,11 +86,11 @@ describe("Batch 1 B1.1 — Audit Export Decoupling, Failure Safety & BigInt Seri
     expect(emptySnap.nextCursor).toBeNull();
     expect(emptySnap.hasMore).toBe(false);
 
-    // 2. Excess limit clamps to 5000 (+1 probe)
+    // 2. Excess limit clamps to 3000 (+1 probe)
     prismaMock.auditLog.findMany.mockResolvedValueOnce([]);
     await exportAuditLogsSnapshot(adminActor, { limit: 99_999 });
     expect(prismaMock.auditLog.findMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({ take: 5001 })
+      expect.objectContaining({ take: 3001 })
     );
 
     // 3. Truncated cursor continuation -> exact count() + predecessor anchor + nextExpectedDbSeq

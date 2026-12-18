@@ -56,6 +56,7 @@ async function fetchFullBill(
   const bill = await client.bill.findUnique({
     where: { id: billId },
     include: FULL_BILL_INCLUDE,
+    relationLoadStrategy: "join",
   });
   if (!bill) {
     throw notFound("Bill not found");
@@ -599,50 +600,51 @@ export async function recordPaymentWithStatus(
     );
   }
 
-  // Fast-path lock-free read for already-committed idempotent retries
-  const preExisting = await findIdempotentPayment(
-    prisma,
-    billId,
-    cleanIdempotencyKey
-  );
+  // Fast-path lock-free read for already-committed idempotent retries (single query; no TX held)
+  const preExisting =
+    cleanIdempotencyKey &&
+    typeof (prisma.payment as { findUnique?: unknown }).findUnique === "function"
+      ? await prisma.payment.findUnique({
+          where: {
+            billId_idempotencyKey: {
+              billId,
+              idempotencyKey: cleanIdempotencyKey,
+            },
+          },
+          select: {
+            id: true,
+            requestHash: true,
+            bill: { include: FULL_BILL_INCLUDE },
+          },
+          relationLoadStrategy: "join",
+        })
+      : null;
   if (preExisting) {
     assertMatchingRequestHash(preExisting.requestHash, requestHash);
     return {
-      bill: await fetchFullBill(prisma, billId),
+      bill: preExisting.bill,
       replayed: true,
     };
   }
 
   try {
-    const txOutcome = await withTransaction(async (tx) => {
+    return await withTransaction(async (tx) => {
       await lockBillForUpdate(tx, billId);
 
-      // Fast-path replay check inside lock before reading Bill items/payments relations
-      const existingIdempotent = await findIdempotentPayment(
-        tx,
-        billId,
-        cleanIdempotencyKey
-      );
-      if (existingIdempotent) {
-        assertMatchingRequestHash(existingIdempotent.requestHash, requestHash);
-        return { replayed: true as const };
-      }
+      // Single joined read inside lock checks idempotent replay and supplies calculation inputs
+      const bill = await fetchFullBill(tx, billId);
 
-      const bill = await tx.bill.findUnique({
-        where: { id: billId },
-        select: {
-          id: true,
-          balancePaise: true,
-          grandTotalPaise: true,
-          discountPaise: true,
-          taxRateBps: true,
-          items: { select: { totalPaise: true } },
-          payments: { select: { amountPaise: true } },
-        },
-      });
-
-      if (!bill) {
-        throw notFound("Bill not found");
+      if (cleanIdempotencyKey) {
+        const existingIdempotent = bill.payments.find(
+          (p) => p.idempotencyKey === cleanIdempotencyKey
+        );
+        if (existingIdempotent) {
+          assertMatchingRequestHash(
+            existingIdempotent.requestHash ?? null,
+            requestHash
+          );
+          return { replayed: true as const, bill };
+        }
       }
 
       if (bill.grandTotalPaise <= 0 || bill.balancePaise <= 0) {
@@ -697,7 +699,8 @@ export async function recordPaymentWithStatus(
           );
           if (racedExisting) {
             assertMatchingRequestHash(racedExisting.requestHash, requestHash);
-            return { replayed: true as const };
+            const replayBill = await fetchFullBill(tx, billId);
+            return { replayed: true as const, bill: replayBill };
           }
           throw conflict(
             "Duplicate payment idempotency key conflict occurred",
@@ -757,13 +760,10 @@ export async function recordPaymentWithStatus(
         },
       });
 
-      return { replayed: false as const };
+      // Read full bill inside the same TX connection to avoid post-commit pool contention bursts
+      const updatedBill = await fetchFullBill(tx, billId);
+      return { replayed: false as const, bill: updatedBill };
     });
-
-    return {
-      bill: await fetchFullBill(prisma, billId),
-      replayed: txOutcome.replayed,
-    };
   } catch (error) {
     if (cleanIdempotencyKey && isTxTimeoutError(error)) {
       const committedDuringWait = await findIdempotentPayment(

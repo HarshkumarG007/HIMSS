@@ -41,8 +41,8 @@ async function main() {
     active: true,
   };
 
+  const startTs = new Date();
   try {
-    const startTs = new Date();
     const totalToSeed = 5000;
     const chunkSize = 1000;
     for (let offset = 0; offset < totalToSeed; offset += chunkSize) {
@@ -87,14 +87,22 @@ async function main() {
     console.log(
       `AUDIT SCALE OK: ${pages.length} pages, page1=${(page1Bytes / 1024).toFixed(1)} KB, totalExported=${pages.reduce((a, p) => a + p.records.length, 0)}, verifyPageSet=true`
     );
-
-    await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SET LOCAL hims.allow_audit_purge = 'on'`;
-      await tx.auditExport.deleteMany({ where: { createdAt: { gte: startTs } } });
-      await tx.auditLog.deleteMany({ where: { id: { startsWith: `${runTag}_` } } });
-    });
   } finally {
-    await prisma.$disconnect();
+    try {
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SET LOCAL hims.allow_audit_purge = 'on'`;
+        await tx.auditExport.deleteMany({ where: { createdAt: { gte: startTs } } });
+        await tx.auditLog.deleteMany({ where: { id: { startsWith: `${runTag}_` } } });
+      });
+      const remaining = await prisma.auditLog.count({
+        where: { id: { startsWith: `${runTag}_` } },
+      });
+      if (remaining > 0) {
+        throw new Error(`Scale test cleanup incomplete: ${remaining} synthetic rows remain`);
+      }
+    } finally {
+      await prisma.$disconnect();
+    }
   }
 }
 

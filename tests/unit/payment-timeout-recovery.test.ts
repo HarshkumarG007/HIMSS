@@ -186,15 +186,18 @@ describe("Milestone 01 — Deterministic P2028 Transaction Timeout Recovery", ()
           create: txPaymentCreate,
         },
         bill: {
-          findUnique: vi.fn().mockResolvedValue({
-            id: "bill_1",
-            balancePaise: 150_000,
-            grandTotalPaise: 150_000,
-            discountPaise: 0,
-            taxRateBps: 0,
-            items: [{ totalPaise: 150_000 }],
-            payments: [],
-          }),
+          findUnique: vi
+            .fn()
+            .mockResolvedValueOnce({
+              id: "bill_1",
+              balancePaise: 150_000,
+              grandTotalPaise: 150_000,
+              discountPaise: 0,
+              taxRateBps: 0,
+              items: [{ totalPaise: 150_000 }],
+              payments: [],
+            })
+            .mockResolvedValueOnce(freshBillAfterRetry),
           update: txBillUpdate,
         },
         auditLog: {
@@ -202,7 +205,6 @@ describe("Milestone 01 — Deterministic P2028 Transaction Timeout Recovery", ()
         },
       })
     );
-    mocks.billFindUnique.mockResolvedValueOnce(freshBillAfterRetry);
 
     const retryOutcome = await recordPaymentWithStatus(
       "bill_1",
@@ -218,6 +220,7 @@ describe("Milestone 01 — Deterministic P2028 Transaction Timeout Recovery", ()
     expect(txQueryRaw).toHaveBeenCalledTimes(2);
     expect(txPaymentCreate).not.toHaveBeenCalled();
     expect(txBillUpdate).toHaveBeenCalledTimes(1);
+    expect(mocks.billFindUnique).not.toHaveBeenCalled();
     expect(retryOutcome.bill.amountPaidPaise).toBe(50_000);
   });
 });

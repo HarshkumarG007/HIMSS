@@ -15,10 +15,14 @@ import {
 
 assertSafePgTestDatabaseUrl();
 const prisma = createTestPrismaClient();
-// Isolated single-connection client for holding row locks in P2028 tests without consuming burst pool slots
+// Isolated single-connection clients for lock-hold and pg_stat_activity sampling without consuming burst pool slots
 const lockHolderPrisma = createTestPrismaClient({
   max: 1,
-  connectionTimeoutMillis: 10_000,
+  connectionTimeoutMillis: 5_000,
+});
+const monitorPrisma = createTestPrismaClient({
+  max: 1,
+  connectionTimeoutMillis: 5_000,
 });
 
 let receptionActor!: AuthenticatedUser;
@@ -108,7 +112,11 @@ describe("Milestone 01 — Real PostgreSQL Payment Idempotency & Retry Safety", 
         }
       });
     }
-    await Promise.all([prisma.$disconnect(), lockHolderPrisma.$disconnect()]);
+    await Promise.all([
+      prisma.$disconnect(),
+      lockHolderPrisma.$disconnect(),
+      monitorPrisma.$disconnect(),
+    ]);
   });
 
   it("handles retries after successful partial and final-settlement commits without duplicate charges", async () => {
@@ -222,6 +230,64 @@ describe("Milestone 01 — Real PostgreSQL Payment Idempotency & Retry Safety", 
     expect(dbPayments).toHaveLength(1);
     expect(dbBill.amountPaidPaise).toBe(60_000);
     expect(dbBill.balancePaise).toBe(140_000);
+  });
+
+  it("peak pool demand during an 8-way burst stays under max", async () => {
+    const { bill } = await createTestBillFixture("poolpeak", 200_000);
+    const ts = Date.now();
+    const samples: number[] = [];
+    let sampling = false;
+
+    const sampleOnce = async () => {
+      if (sampling) return;
+      sampling = true;
+      try {
+        const rows = await monitorPrisma.$queryRaw<Array<{ cnt: number }>>`
+          SELECT count(*)::int AS cnt
+          FROM pg_stat_activity
+          WHERE datname = current_database()
+            AND backend_type = 'client backend'
+        `;
+        if (rows[0]?.cnt !== undefined) {
+          samples.push(Number(rows[0].cnt));
+        }
+      } finally {
+        sampling = false;
+      }
+    };
+
+    await sampleOnce();
+    const poll = setInterval(() => {
+      void sampleOnce();
+    }, 100);
+
+    try {
+      const settled = await runWithBarrier(
+        Array.from({ length: 8 }, (_, idx) => () =>
+          recordPaymentWithStatus(
+            bill.id,
+            {
+              amountPaise: 1_000,
+              mode: "UPI",
+              reference: `UPI-PEAK-${idx}`,
+              idempotencyKey: `pay_pool_peak_${ts}_${idx}`,
+            },
+            receptionActor
+          )
+        )
+      );
+      expect(settled.every((r) => r.status === "fulfilled")).toBe(true);
+    } finally {
+      clearInterval(poll);
+    }
+
+    await sampleOnce();
+    const peakConnections = Math.max(...samples);
+    console.info(
+      `[POOL-PEAK] samples=${JSON.stringify(samples)} max=${peakConnections}`
+    );
+    expect(samples.length).toBeGreaterThan(0);
+    expect(peakConnections).toBeLessThan(16);
   });
 
   it("rejects key reuse with different payload (409 IDEMPOTENCY_CONFLICT) and isolates keys per bill", async () => {
