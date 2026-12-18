@@ -5,7 +5,7 @@
  * Usage:
  *   npm run audit:verify -- --dir ./audit-exports/latest --public-key ./audit-exports/latest/public-key.pem
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
   verifyAuditExportBundle,
@@ -35,7 +35,15 @@ function main() {
     process.cwd(),
     getArg("--manifest") || (dir ? path.join(dir, "manifest.json") : "manifest.json")
   );
-  const pubKeyPath = getArg("--public-key") || (dir ? path.join(dir, "public-key.pem") : undefined);
+  const explicitPubKeyArg = getArg("--public-key");
+  const defaultDirPubKey = dir ? path.join(dir, "public-key.pem") : undefined;
+  const resolvedExplicitPubKey = explicitPubKeyArg
+    ? path.resolve(process.cwd(), explicitPubKeyArg)
+    : undefined;
+  const resolvedDefaultPubKey =
+    defaultDirPubKey && existsSync(path.resolve(process.cwd(), defaultDirPubKey))
+      ? path.resolve(process.cwd(), defaultDirPubKey)
+      : undefined;
   const checkpointPath = getArg("--checkpoint");
 
   const jsonlContent = readFileSync(jsonlPath, "utf8");
@@ -43,7 +51,11 @@ function main() {
 
   const publicKeyPem =
     process.env.AUDIT_SIGNING_PUBLIC_KEY_PEM ||
-    (pubKeyPath ? readFileSync(path.resolve(process.cwd(), pubKeyPath), "utf8") : undefined);
+    (resolvedExplicitPubKey
+      ? readFileSync(resolvedExplicitPubKey, "utf8")
+      : resolvedDefaultPubKey
+        ? readFileSync(resolvedDefaultPubKey, "utf8")
+        : undefined);
   const hmacSecret = process.env.AUDIT_EXPORT_HMAC_KEY;
 
   let checkpoint: AuditCheckpointExpectation | undefined;
