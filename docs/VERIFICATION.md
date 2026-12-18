@@ -94,6 +94,13 @@ This document records **exact executed commands, CI runs, database migration sta
 - **Temporary Neon Branch Cleanup:** Deleted `restore-drill-inc2-20261219` (`br-aged-moon-avq1tk3q`, `pending_state: "storage_deleted"`). Frozen recovery point `pre-increment2-20261219` (`br-nameless-term-avvzptk9`) remains intact.
 - **Enterprise Readiness Pack:** Added [docs/compliance/ENTERPRISE_READINESS_CHECKLIST.md](compliance/ENTERPRISE_READINESS_CHECKLIST.md).
 - **Walkthrough Video Asset:** Recorded silent `1280×800` H.264 demo (`1m54s`, `2.08 MB`, `13` chapters with embedded `mov_text` English subtitles + `.srt` sidecar) against isolated `audit-staging` at [docs/walkthrough/himss-demo-walkthrough.mp4](walkthrough/himss-demo-walkthrough.mp4) and [docs/walkthrough/himss-demo-walkthrough.srt](walkthrough/himss-demo-walkthrough.srt); synthetic record `HIMS-2026-01357` cleaned up afterwards.
+- **Stage C Deployment & CI Verification (`ec251d4`):**
+  - **Vercel Production (`dpl_Lb1CvnjnQQsA9xYgY2khWSu2s2pG`):** `READY`.
+  - **Live Production Probes (`https://himss-portal.vercel.app`):**
+    - Two consecutive `GET /login` responses emitted distinct rotating per-request CSP nonces (`'strict-dynamic'`, zero `'unsafe-inline'`); live headless Chromium rendered full Tailwind styling with `csp_viol=[]` and `console_errs=[]`.
+    - `GET /api/health` -> `200`, `default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'`, `db: "connected"`.
+    - `GET /api/nonexistent` -> `404 application/json`; `POST /api/auth/login` (>4 KB) -> `413 PAYLOAD_TOO_LARGE`; cross-origin `POST /api/bills/x/refunds` -> `403 FORBIDDEN_ORIGIN`.
+  - **GitHub Actions CI Run [`50376790883`](https://github.com/HarshkumarG007/HIMSS/actions/runs/50376790883) (`ec251d4`):** `pg-verify: success`, `browser-verify: success` (Linux Chromium CSP nonce + CDP AXTree green). `verify` failed strictly inside `actions/checkout@v4` due to transient GitHub runner outbound connectivity (`Failed to connect to github.com port 443 after 4 ms`); superseded by this verification-log push triggering a clean full CI re-run for pre-release tag **`v0.1.0-rc.1`**.
 
 ---
 
