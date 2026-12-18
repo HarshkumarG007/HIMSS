@@ -14,7 +14,7 @@ const { prismaMock } = vi.hoisted(() => {
     admission: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), count: vi.fn() },
     bill: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), aggregate: vi.fn() },
     discharge: { findMany: vi.fn(), create: vi.fn() },
-    auditLog: { findMany: vi.fn(), create: vi.fn() },
+    auditLog: { findMany: vi.fn(), create: vi.fn(), count: vi.fn() },
   };
   return { prismaMock };
 });
@@ -34,7 +34,7 @@ import { listConsultations, saveConsultation } from "@/services/consultation-ser
 import { createAdmission, createBed, createWard, getAdmissionById, listAdmissions, listWardsWithBeds, updateBedStatus } from "@/services/ward-admission-service";
 import { addBillItem, createBill, deleteBillItem, getBillById, listBills, recordPayment, updateBillAdjustments, updateBillItem } from "@/services/billing-service";
 import { listDischarges, processDischarge } from "@/services/discharge-service";
-import { getDashboardSummary, getOperationsReport, listAuditLogs } from "@/services/dashboard-service";
+import { exportAuditLogsSnapshot, getDashboardSummary, getOperationsReport, listAuditLogs } from "@/services/dashboard-service";
 
 const ADMIN: AuthenticatedUser = { id: "u_adm", name: "Admin", email: "adm@hims.demo", role: "ADMIN", active: true };
 const RECEPTION: AuthenticatedUser = { id: "u_rec", name: "Rec", email: "rec@hims.demo", role: "RECEPTION", active: true };
@@ -57,9 +57,11 @@ describe("Service-Boundary Direct Authorization (Independent of HTTP Route Guard
       await expect(getDashboardSummary(badActor)).rejects.toMatchObject({ statusCode: 401 });
       await expect(getOperationsReport({}, badActor)).rejects.toMatchObject({ statusCode: 401 });
       await expect(listAuditLogs(badActor)).rejects.toMatchObject({ statusCode: 401 });
+      await expect(exportAuditLogsSnapshot(badActor)).rejects.toMatchObject({ statusCode: 401 });
     }
     expect(prismaMock.user.findMany).not.toHaveBeenCalled();
     expect(prismaMock.auditLog.findMany).not.toHaveBeenCalled();
+    expect(prismaMock.auditLog.count).not.toHaveBeenCalled();
   });
 
   it("rejects unauthorized roles directly inside every domain service with 403", async () => {
@@ -105,5 +107,7 @@ describe("Service-Boundary Direct Authorization (Independent of HTTP Route Guard
     await expect(getOperationsReport({}, DOCTOR)).rejects.toMatchObject({ statusCode: 403 });
     await expect(listAuditLogs(RECEPTION)).rejects.toMatchObject({ statusCode: 403 });
     await expect(listAuditLogs(DOCTOR)).rejects.toMatchObject({ statusCode: 403 });
+    await expect(exportAuditLogsSnapshot(RECEPTION)).rejects.toMatchObject({ statusCode: 403 });
+    await expect(exportAuditLogsSnapshot(DOCTOR)).rejects.toMatchObject({ statusCode: 403 });
   });
 });

@@ -73,3 +73,4 @@ Base Path: `/api` | Auth: `hims_session` (`HttpOnly` cookie) | Format: JSON (`{ 
 | `GET` | `/api/dashboard` | `ADMIN, RECEPTION, DOCTOR` | Live DB summary cards + recent appointments/inpatients/pending bills. |
 | `GET` | `/api/reports/overview` | `ADMIN, RECEPTION` | Searchable & status-filterable admissions/billing report. |
 | `GET` | `/api/audit-logs` | `ADMIN` | View audited overrides and user management actions. |
+| `GET` | `/api/audit-logs/export` | `ADMIN` | Generate tamper-evident canonical JSONL + SHA-256 hash-chained `AuditLog` export snapshot (signed when server key is set, else unsigned runtime snapshot) and log `AUDIT_LOG_EXPORTED`. |

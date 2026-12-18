@@ -202,7 +202,8 @@
       "item": [
         { "name": "Dashboard KPIs", "request": { "method": "GET", "url": "{{baseUrl}}/api/dashboard" } },
         { "name": "Operations Report", "request": { "method": "GET", "url": "{{baseUrl}}/api/reports/overview" } },
-        { "name": "Audit Logs (Admin)", "request": { "method": "GET", "url": "{{baseUrl}}/api/audit-logs" } }
+        { "name": "Audit Logs (Admin)", "request": { "method": "GET", "url": "{{baseUrl}}/api/audit-logs" } },
+        { "name": "Export Audit Logs (Admin)", "request": { "method": "GET", "url": "{{baseUrl}}/api/audit-logs/export" } }
       ]
     }
   ]

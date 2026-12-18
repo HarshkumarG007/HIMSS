@@ -1,0 +1,147 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  generateEd25519AuditKeypair,
+  verifyAuditExportBundle,
+} from "@/lib/audit-export";
+import type { AuthenticatedUser } from "@/lib/rbac";
+
+const { prismaMock } = vi.hoisted(() => {
+  return {
+    prismaMock: {
+      auditLog: {
+        count: vi.fn(),
+        findMany: vi.fn(),
+        create: vi.fn(),
+      },
+    },
+  };
+});
+
+vi.mock("@/lib/prisma", () => ({
+  prisma: prismaMock,
+  withTransaction: vi.fn(),
+}));
+
+import { exportAuditLogsSnapshot } from "@/services/dashboard-service";
+
+const ADMIN: AuthenticatedUser = {
+  id: "adm_1",
+  name: "System Admin",
+  email: "admin@hims.demo",
+  role: "ADMIN",
+  active: true,
+};
+
+const SAMPLE_ROWS = [
+  {
+    id: "aud_2",
+    actorUserId: "adm_1",
+    action: "USER_CREATED",
+    entityType: "User",
+    entityId: "u_2",
+    details: { role: "DOCTOR" },
+    createdAt: new Date("2026-12-17T06:00:00.000Z"),
+  },
+  {
+    id: "aud_1",
+    actorUserId: null,
+    action: "LOGIN_FAILED",
+    entityType: "User",
+    entityId: "anon",
+    details: { attempts: 2 },
+    createdAt: new Date("2026-12-17T06:00:00.000Z"),
+  },
+];
+
+describe("UI-triggered audit export snapshot service (exportAuditLogsSnapshot)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllEnvs();
+    vi.stubEnv("AUDIT_SIGNING_PRIVATE_KEY_PEM", "");
+    vi.stubEnv("AUDIT_SIGNING_PUBLIC_KEY_PEM", "");
+    vi.stubEnv("AUDIT_EXPORT_HMAC_KEY", "");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("defaults cleanly to unsigned SHA-256 chain mode when runtime lacks signing keys", async () => {
+    prismaMock.auditLog.count.mockResolvedValueOnce(2);
+    prismaMock.auditLog.findMany.mockResolvedValueOnce(SAMPLE_ROWS);
+    prismaMock.auditLog.create.mockResolvedValueOnce({ id: "aud_exp_log_1" });
+
+    const snap = await exportAuditLogsSnapshot(ADMIN);
+
+    expect(snap.keyCustody.runtimeSigned).toBe(false);
+    expect(snap.keyCustody.algorithm).toBe("unsigned");
+    expect(snap.publicKeyPem).toBeNull();
+    expect(snap.totalRecords).toBe(2);
+    expect(snap.truncated).toBe(false);
+
+    const verified = verifyAuditExportBundle({
+      jsonlContent: snap.jsonlContent,
+      manifest: snap.manifest,
+      allowUnsigned: true,
+    });
+    expect(verified.valid).toBe(true);
+    expect(verified.verifiedRecords).toBe(2);
+  });
+
+  it("derives SPKI publicKeyPem without exposing private key when Ed25519 key is configured and flags truncation", async () => {
+    const kp = generateEd25519AuditKeypair();
+    vi.stubEnv("AUDIT_SIGNING_PRIVATE_KEY_PEM", kp.privateKeyPem.replace(/\n/g, "\\n"));
+    vi.stubEnv("AUDIT_SIGNING_PUBLIC_KEY_PEM", "");
+
+    prismaMock.auditLog.count.mockResolvedValueOnce(5);
+    prismaMock.auditLog.findMany.mockResolvedValueOnce(SAMPLE_ROWS.slice(0, 1));
+    prismaMock.auditLog.create.mockResolvedValueOnce({ id: "aud_exp_log_2" });
+
+    const snap = await exportAuditLogsSnapshot(ADMIN, { limit: 1 });
+
+    expect(prismaMock.auditLog.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        take: 1,
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      })
+    );
+    expect(snap.keyCustody.runtimeSigned).toBe(true);
+    expect(snap.keyCustody.algorithm).toBe("ed25519");
+    expect(snap.publicKeyPem).toContain("BEGIN PUBLIC KEY");
+    expect(JSON.stringify(snap)).not.toContain("PRIVATE KEY");
+    expect(snap.truncated).toBe(true);
+    expect(snap.totalRecords).toBe(5);
+
+    const verified = verifyAuditExportBundle({
+      jsonlContent: snap.jsonlContent,
+      manifest: snap.manifest,
+      publicKeyPem: snap.publicKeyPem!,
+    });
+    expect(verified.valid).toBe(true);
+    expect(verified.verifiedRecords).toBe(1);
+  });
+
+  it("supports HMAC-SHA256 mode without leaking the HMAC secret in the response", async () => {
+    const hmacSecret = "super-secret-hmac-signing-key-2026";
+    vi.stubEnv("AUDIT_EXPORT_HMAC_KEY", hmacSecret);
+
+    prismaMock.auditLog.count.mockResolvedValueOnce(2);
+    prismaMock.auditLog.findMany.mockResolvedValueOnce(SAMPLE_ROWS);
+    prismaMock.auditLog.create.mockResolvedValueOnce({ id: "aud_exp_log_3" });
+
+    const snap = await exportAuditLogsSnapshot(ADMIN);
+
+    expect(snap.keyCustody.runtimeSigned).toBe(true);
+    expect(snap.keyCustody.algorithm).toBe("hmac-sha256");
+    expect(snap.publicKeyPem).toBeNull();
+    expect(JSON.stringify(snap)).not.toContain(hmacSecret);
+
+    const verified = verifyAuditExportBundle({
+      jsonlContent: snap.jsonlContent,
+      manifest: snap.manifest,
+      hmacSecret,
+    });
+    expect(verified.valid).toBe(true);
+    expect(verified.verifiedRecords).toBe(2);
+  });
+});

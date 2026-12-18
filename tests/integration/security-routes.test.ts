@@ -34,7 +34,7 @@ const { mockState, prismaMock } = vi.hoisted(() => {
       update: vi.fn(),
       count: vi.fn(),
     },
-    auditLog: { create: vi.fn(), findMany: vi.fn() },
+    auditLog: { create: vi.fn(), findMany: vi.fn(), count: vi.fn(async () => 0) },
     doctor: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
     ward: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn() },
     bed: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn() },
@@ -86,6 +86,7 @@ import { GET as getHealth } from "@/app/api/health/route";
 import { POST as loginPost } from "@/app/api/auth/login/route";
 import { GET as getMe } from "@/app/api/auth/me/route";
 import { GET as getAuditLogs } from "@/app/api/audit-logs/route";
+import { GET as exportAuditLogs } from "@/app/api/audit-logs/export/route";
 import { GET as getDashboard } from "@/app/api/dashboard/route";
 import { GET as getReports } from "@/app/api/reports/overview/route";
 import { GET as getUsers, POST as createUser } from "@/app/api/users/route";
@@ -195,6 +196,7 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
   it("returns 401 when unauthenticated across every protected endpoint", async () => {
     const checks = [
       getAuditLogs(makeReq("/api/audit-logs", "GET")),
+      exportAuditLogs(makeReq("/api/audit-logs/export", "GET")),
       getDashboard(),
       getReports(makeReq("/api/reports/overview", "GET")),
       getUsers(makeReq("/api/users", "GET")),
@@ -249,6 +251,7 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
     const docForbidden = await Promise.all([
       getUsers(makeReq("/api/users", "GET")),
       getAuditLogs(makeReq("/api/audit-logs", "GET")),
+      exportAuditLogs(makeReq("/api/audit-logs/export", "GET")),
       getReports(makeReq("/api/reports/overview", "GET")),
       getBills(makeReq("/api/bills", "GET")),
       patchBill(makeReq("/api/bills/bill1", "PATCH", { discountPaise: 0 }), {
@@ -290,6 +293,7 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
         params: Promise.resolve({ id: "b1" }),
       }),
       getAuditLogs(makeReq("/api/audit-logs", "GET")),
+      exportAuditLogs(makeReq("/api/audit-logs/export", "GET")),
     ]);
     for (const res of recForbidden) {
       expect(res.status).toBe(403);
@@ -603,5 +607,51 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
     expect(res.status).toBe(500);
     expect(res.headers.get("set-cookie")).toBeNull();
     expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("allows ADMIN to export a tamper-evident SHA-256 hash-chained audit snapshot with no-store headers and AUDIT_LOG_EXPORTED trace", async () => {
+    mockState.currentUser = {
+      id: "admin_1",
+      name: "Admin",
+      email: "admin@hims.demo",
+      role: "ADMIN",
+      active: true,
+    };
+
+    const createdAt = new Date("2026-12-17T08:00:00.000Z");
+    prismaMock.auditLog.count.mockResolvedValueOnce(1);
+    prismaMock.auditLog.findMany.mockResolvedValueOnce([
+      {
+        id: "aud_test_1",
+        actorUserId: "admin_1",
+        action: "USER_CREATED",
+        entityType: "User",
+        entityId: "u_2",
+        details: { role: "RECEPTION" },
+        createdAt,
+      },
+    ]);
+    prismaMock.auditLog.create.mockResolvedValueOnce({ id: "aud_export_log" });
+
+    const res = await exportAuditLogs(makeReq("/api/audit-logs/export", "GET"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+
+    const body = await res.json();
+    expect(body.data.totalRecords).toBe(1);
+    expect(body.data.truncated).toBe(false);
+    expect(body.data.manifest.metadata.recordCount).toBe(1);
+    expect(body.data.manifest.integrity.recordsSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(body.data.jsonlContent).toContain('"action":"USER_CREATED"');
+    expect(prismaMock.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          actorUserId: "admin_1",
+          action: "AUDIT_LOG_EXPORTED",
+          entityType: "AuditLog",
+        }),
+      })
+    );
   });
 });

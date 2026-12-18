@@ -396,3 +396,14 @@ paths:
       summary: View audit logs (ADMIN only)
       responses:
         "200": { description: Audit log entries }
+  /api/audit-logs/export:
+    get:
+      tags: [Discharges, Dashboard & Reports]
+      summary: Generate tamper-evident SHA-256 hash-chained audit export bundle (ADMIN only)
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 10000 }
+      responses:
+        "200": { description: Canonical JSONL + manifest (+ optional Ed25519 public key PEM) }
+        "403": { description: Forbidden for non-ADMIN roles }

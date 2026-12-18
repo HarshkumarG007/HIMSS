@@ -1,7 +1,12 @@
+import { createPublicKey, randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { getIstDayRange } from "@/lib/ist";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 import { normalizePagination } from "@/validators/common";
+import {
+  buildAuditExportBundle,
+  type AuditSigningConfig,
+} from "@/lib/audit-export";
 import type { AdmissionStatus, PaymentStatus } from "@prisma/client";
 
 export async function getDashboardSummary(actor: AuthenticatedUser) {
@@ -192,4 +197,120 @@ export async function listAuditLogs(
       actor: { select: { id: true, name: true, email: true, role: true } },
     },
   });
+}
+
+const MAX_UI_AUDIT_EXPORT_LIMIT = 10000;
+
+function normalizePemEnv(raw?: string): string | undefined {
+  const trimmed = raw?.trim();
+  return trimmed ? trimmed.replace(/\\n/g, "\n") : undefined;
+}
+
+function resolveRuntimeAuditSigning(): {
+  signing: AuditSigningConfig;
+  publicKeyPem: string | null;
+} {
+  const privateKeyPem = normalizePemEnv(process.env.AUDIT_SIGNING_PRIVATE_KEY_PEM);
+  if (privateKeyPem) {
+    const explicitPublicKey = normalizePemEnv(
+      process.env.AUDIT_SIGNING_PUBLIC_KEY_PEM
+    );
+    const publicKeyPem =
+      explicitPublicKey ??
+      createPublicKey(privateKeyPem)
+        .export({ type: "spki", format: "pem" })
+        .toString();
+    return {
+      signing: { mode: "ed25519", privateKeyPem, publicKeyPem },
+      publicKeyPem,
+    };
+  }
+
+  const hmacSecret = process.env.AUDIT_EXPORT_HMAC_KEY?.trim();
+  if (hmacSecret) {
+    return {
+      signing: { mode: "hmac-sha256", secret: hmacSecret },
+      publicKeyPem: null,
+    };
+  }
+
+  return {
+    signing: { mode: "unsigned" },
+    publicKeyPem: null,
+  };
+}
+
+export async function exportAuditLogsSnapshot(
+  actor: AuthenticatedUser,
+  params?: { limit?: number }
+) {
+  const verifiedActor = assertPermission(actor, "audit:read");
+  const rawLimit = params?.limit;
+  const limit =
+    typeof rawLimit === "number" && Number.isFinite(rawLimit) && rawLimit >= 1
+      ? Math.min(MAX_UI_AUDIT_EXPORT_LIMIT, Math.floor(rawLimit))
+      : MAX_UI_AUDIT_EXPORT_LIMIT;
+
+  const [totalRecords, records] = await Promise.all([
+    prisma.auditLog.count(),
+    prisma.auditLog.findMany({
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: limit,
+      select: {
+        id: true,
+        actorUserId: true,
+        action: true,
+        entityType: true,
+        entityId: true,
+        details: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+
+  const exportId = `exp_${randomUUID()}`;
+  const { signing, publicKeyPem } = resolveRuntimeAuditSigning();
+  const bundle = buildAuditExportBundle(records, {
+    exportId,
+    sourceRole: "hims_app",
+    signing,
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      actorUserId: verifiedActor.id,
+      action: "AUDIT_LOG_EXPORTED",
+      entityType: "AuditLog",
+      entityId: exportId,
+      details: {
+        exportedCount: bundle.manifest.metadata.recordCount,
+        totalRecords,
+        truncated: totalRecords > bundle.records.length,
+        algorithm: bundle.manifest.signature.algorithm,
+        lastRecordHash: bundle.manifest.integrity.lastRecordHash,
+        recordsSha256: bundle.manifest.integrity.recordsSha256,
+        manifestSha256: bundle.manifest.integrity.manifestSha256,
+      },
+    },
+  });
+
+  return {
+    exportId,
+    filePrefix: `audit-export-${exportId}`,
+    jsonlContent: bundle.jsonlContent,
+    manifest: bundle.manifest,
+    publicKeyPem,
+    keyCustody: {
+      runtimeSigned: bundle.manifest.signature.algorithm !== "unsigned",
+      algorithm: bundle.manifest.signature.algorithm,
+      note:
+        bundle.manifest.signature.algorithm === "ed25519"
+          ? "Signed with server-configured Ed25519 private key. Verify offline with npm run audit:verify and public-key.pem."
+          : bundle.manifest.signature.algorithm === "hmac-sha256"
+            ? "Signed with server-configured HMAC-SHA256 secret. Verify offline with AUDIT_EXPORT_HMAC_KEY."
+            : "Runtime connects as restricted hims_app without external signing private keys (Milestone 03 key separation). Snapshot is deterministically SHA-256 hash-chained; run npm run audit:verify -- --allow-unsigned or execute npm run audit:export outside Neon with an Ed25519 key.",
+    },
+    totalRecords,
+    truncated: totalRecords > bundle.records.length,
+  };
 }
