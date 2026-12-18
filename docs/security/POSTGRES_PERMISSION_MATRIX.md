@@ -50,8 +50,9 @@ Every `hims_app` grant below is derived directly from scanning all Prisma and `$
 | **`Bed`** | `SELECT`, `INSERT`, `UPDATE` | None | Allocation/release state transitions & `FOR UPDATE NOWAIT`; no `DELETE`. |
 | **`Admission`** | `SELECT`, `INSERT`, `UPDATE` | None | `ADMITTED -> DISCHARGED` transitions & `FOR UPDATE`; no `DELETE`. |
 | **`Bill`** | `SELECT`, `INSERT`, `UPDATE` | None | Ledger total recalculation & `FOR UPDATE` lock; bills are never hard-deleted. |
-| **`UhidCounter`** | `SELECT`, `INSERT`, `UPDATE` | None | Atomic UHID sequence increment. |
-| **`BillCounter`** | `SELECT`, `INSERT`, `UPDATE` | None | Atomic `BILL-YYYY-NNNNN` counter increment. |
+| **`UhidCounter`** | `SELECT`, `INSERT`, `UPDATE` | None | Legacy year-counter compatibility table (superseded on hot path by `uhid_seq`). |
+| **`BillCounter`** | `SELECT`, `INSERT`, `UPDATE` | None | Legacy year-counter compatibility table (superseded on hot path by `bill_seq`). |
+| **`uhid_seq` / `bill_seq`** *(Sequences)* | `USAGE`, `SELECT` (`nextval` / `currval` only; **NO `UPDATE` / `setval`**) | None (`0` grants) | Lock-free monotonic ID allocation (`ADR-021`); runtime cannot rewind sequence counters. |
 | **`_prisma_migrations`** | **None (`0` grants)** | **None (`0` grants)** | Migration state/checksums restricted exclusively to migration operator (`neondb_owner`). |
 
 ---

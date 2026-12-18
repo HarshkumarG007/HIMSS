@@ -62,6 +62,7 @@ const { mockState, txMock, prismaMock } = vi.hoisted(() => {
     },
     uhidCounter: { upsert: vi.fn() },
     billCounter: { upsert: vi.fn() },
+    $queryRaw: vi.fn(async () => [{ seq: 12 }]),
   };
 
   const prismaMock = {

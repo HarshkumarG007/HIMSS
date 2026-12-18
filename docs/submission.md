@@ -37,12 +37,12 @@
 ---
 
 ## Automated Verification Commands
-- Unit & mocked integration suite: `npm test` (`21` files, `109` tests — unit, RBAC, middleware trace isolation, concurrency mocks, isolation, session/rate-limit, payment idempotency, P2028 timeout recovery, DB security/connectivity alerts, tamper-evident hash-chained audit export checks, perf-lab quantile math, frontend client, DTO/pagination & accessibility gates)
+- Unit & mocked integration suite: `npm test` (`21` files, `110` tests — unit, RBAC, middleware trace isolation, lock-free sequence checks, concurrency mocks, isolation, session/rate-limit, payment idempotency, P2028 timeout recovery, DB security/connectivity alerts, tamper-evident hash-chained audit export checks, perf-lab quantile math, frontend client, DTO/pagination & accessibility gates)
 - Real PostgreSQL concurrency & security suite: `npm run test:pg` (`6` suites, `40` tests against live Postgres — `CC-01`..`CC-04`, `10`-way payment idempotency/timeout-lock/rollback retry, three-role PostgreSQL privilege separation & `AuditLog` trigger enforcement, `hims_audit_reader` export & offline verification, NFKC advisory locks, atomic login throttling, DTO projections & triggers)
 - PostgreSQL DDL object verifier: `npm run verify:pg-objects` (`3` partial unique indexes, `1` payment idempotency unique index, `11` security/identity/query indexes, `14` `CHECK` constraints, `AuditLog` trigger)
 - Database & financial invariant audit: `npm run verify:invariants`
 - Live E2E clinical workflow + security suite: `BASE_URL=https://himss-portal.vercel.app npm run verify:e2e` *(runs against synthetic target DB)*
-- GitHub Actions CI (`verify` + `pg-verify` on `mirror.gcr.io/library/postgres:18`): TypeScript, ESLint, `109` Vitest tests, Next build, critical dependency gate, clean migrations (`8`), `verify:pg-objects`, `verify:privileges`, seed, `40` PG tests, offline audit export verification, and `verify:invariants`
+- GitHub Actions CI (`verify` + `pg-verify` on `mirror.gcr.io/library/postgres:18`): TypeScript, ESLint, `110` Vitest tests, Next build, critical dependency gate, clean migrations (`9`), `verify:pg-objects`, `verify:privileges`, seed, `40` PG tests, offline audit export verification, and `verify:invariants`
 - Live Production Chrome & Screenshot Gallery (`docs/screenshots/01..07_*.png`): `22` Chrome checks across `11` routes (`1280px` & `375px`) with `0` console errors, `0` page errors, `0` overflows, and `0` `/api/auth/me` polling calls (`docs/audit/14_GATE4_BROWSER_WCAG_DEPENDENCY_AND_RELEASE_READINESS.md`)
 
 ---
@@ -54,13 +54,13 @@ Record at `1920×1080` or `1280×800` in an incognito Chrome window pointed at *
 | Timestamp | Screen / Action | Concise Talking Point (Why It Matters Architecturally) |
 | :--- | :--- | :--- |
 | **`0:00–0:25`** | `/login` -> click **Fill Reception** -> Sign In | Introduce HIMSS Portal as a Next.js 16 + Prisma + Neon PostgreSQL modular monolith enforcing clinical/financial invariants in PostgreSQL, not just UI state. |
-| **`0:25–0:55`** | `/patients` -> Register new synthetic patient | Show auto-generated `HIMS-YYYY-NNNNN` UHID (`UhidCounter`), plus NFKC + `+91`/`0` `pg_advisory_xact_lock` preventing concurrent duplicates while permitting shared family numbers. |
+| **`0:25–0:55`** | `/patients` -> Register new synthetic patient | Show auto-generated `HIMS-YYYY-NNNNN` UHID (`uhid_seq` lock-free sequence), plus NFKC + `+91`/`0` `pg_advisory_xact_lock` preventing concurrent duplicates while permitting shared family numbers. |
 | **`0:55–1:25`** | `/appointments` -> Pick 30-min IST slot -> book | Highlight explicit `Asia/Kolkata` slotting and PostgreSQL partial unique index (`uniq_doctor_active_appointment_slot`) rejecting double-bookings (`409`). |
 | **`1:25–2:00`** | Sign Out -> **Fill Doctor** (`dr.sharma@hims.demo`) -> `/consultations` | Show strict RBAC (`DOCTOR` cannot open `/billing` or `/users`), save & lock consultation/prescription (`CONSULTATION_LOCKED` on edits), and note `Reception` sees only redacted consultation metadata. |
 | **`2:00–2:35`** | Switch to **Reception** -> `/admissions` -> pick `AVAILABLE` bed on `BedPickerBoard` | Show transaction-safe `SELECT ... FOR UPDATE NOWAIT` + compare-and-set bed allocation (`AVAILABLE -> OCCUPIED`), single-TX auto-bill creation, and 1-active-admission enforcement. |
 | **`2:35–3:15`** | `/billing/[id]` -> Pre-fill Bed Stay + Quick-pick item -> test `/discharges` blocked -> pay via UPI | Emphasize integer-paise math (zero float drift), half-up GST, `14` SQL `CHECK` constraints, retry-safe `Idempotency-Key` payment deduplication, `Discharge Gate: BLOCKED` (`409`), and settlement to `PAID` (`₹0.00`). |
 | **`3:15–3:45`** | `/discharges` -> Finalize discharge -> `/patients/[id]` timeline | Complete discharge cleanly -> watch `Admission` flip to `DISCHARGED`, `Bed` release back to `AVAILABLE`, and the 6-stage `JourneyRail` complete end-to-end. |
-| **`3:45–4:00`** | Sign in as **Admin** -> `/audit-logs` & closing | Show immutable `AuditLog` (`trg_audit_log_immutable` trigger + `hims_app` role isolation + offline `Ed25519` audit verification) + summary of `149` automated tests (`109` Vitest + `40` real PostgreSQL concurrency/idempotency/privilege/security tests), `24,759`-req Performance Lab, and GitHub CI. |
+| **`3:45–4:00`** | Sign in as **Admin** -> `/audit-logs` & closing | Show immutable `AuditLog` (`trg_audit_log_immutable` trigger + `hims_app` role isolation + offline `Ed25519` audit verification) + summary of `150` automated tests (`110` Vitest + `40` real PostgreSQL concurrency/idempotency/privilege/security tests), stepped Performance Lab, and GitHub CI. |
 
 ---
 
@@ -87,7 +87,7 @@ Synthetic Demo Accounts (Synthetic Data Only — No Real PHI):
 Key Engineering Highlights:
 1. Database-Enforced Clinical Integrity: PostgreSQL partial unique indexes preventing appointment slot and active bed/patient double-allocation, FOR UPDATE NOWAIT compare-and-set locking, NFKC transaction advisory locks for canonical patient identity, and an immutable AuditLog trigger.
 2. Exact INR Financial Accuracy & Payment Idempotency: Integer-paise storage across 14 SQL CHECK constraints, half-up integer tax division, single-TX recalculation, scoped (billId, idempotencyKey) PostgreSQL deduplication with SHA-256 payload fingerprinting, and backend Discharge Gate enforcement (with explicit >=10-char audited Admin override).
-3. Security, Privacy & Verification: Role-scoped APIs + centralized service-layer assertPermission(), minimal per-role SQL DTO projections, three-role PostgreSQL privilege separation (hims_app / hims_audit_reader / neondb_owner), offline Ed25519 signed SHA-256 hash-chained AuditLog exports, atomic Postgres LoginAttempt throttling, sessionVersion token revocation, 149 automated tests (109 Vitest unit/integration + 40 unmocked PostgreSQL tests), 24,759-request stepped Performance Laboratory (10->150 VUs, 0% 5xx), headless Chrome WCAG 2.2 AA & responsive verification (1280px/768px/375px), executed Neon snapshot DR drill, and green GitHub Actions CI on PostgreSQL 18.
+3. Security, Privacy & Verification: Role-scoped APIs + centralized service-layer assertPermission(), minimal per-role SQL DTO projections, three-role PostgreSQL privilege separation (hims_app / hims_audit_reader / neondb_owner), offline Ed25519 signed SHA-256 hash-chained AuditLog exports, lock-free Postgres sequence counters (4.5x lower p99 tail latency), atomic Postgres LoginAttempt throttling, sessionVersion token revocation, 150 automated tests (110 Vitest unit/integration + 40 unmocked PostgreSQL tests), stepped Performance Laboratory (10->150 VUs, 0% 5xx), headless Chrome WCAG 2.2 AA & responsive verification (1280px/768px/375px), executed Neon snapshot DR drill, and green GitHub Actions CI on PostgreSQL 18.
 
 Thank you for reviewing the project!
 

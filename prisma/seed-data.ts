@@ -269,6 +269,8 @@ export async function seedDemoDatabase(
       update: { lastNumber: 1 },
       create: { year: currentYear, lastNumber: 1 },
     });
+    await prisma.$executeRaw`SELECT setval('"uhid_seq"', 4, true)`;
+    await prisma.$executeRaw`SELECT setval('"bill_seq"', 1, true)`;
 
     const p1 = await prisma.patient.create({
       data: {

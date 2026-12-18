@@ -48,6 +48,8 @@ async function main() {
       await tx.user.deleteMany();
       await tx.uhidCounter.deleteMany();
       await tx.billCounter.deleteMany();
+      await tx.$executeRaw`SELECT setval('"uhid_seq"', 1, false)`;
+      await tx.$executeRaw`SELECT setval('"bill_seq"', 1, false)`;
 
       await seedDemoDatabase(tx);
     },

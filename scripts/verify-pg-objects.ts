@@ -51,8 +51,10 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "Discharge_override_reason_required",
 ] as const;
 
+const REQUIRED_SEQUENCES = ["uhid_seq", "bill_seq"] as const;
+
 async function main() {
-  const [indexes, checks, triggers, fks, triggerFns] = await Promise.all([
+  const [indexes, checks, triggers, fks, triggerFns, sequences] = await Promise.all([
     prisma.$queryRaw<Array<{ indexname: string }>>`
       SELECT "indexname"
       FROM pg_indexes
@@ -80,12 +82,24 @@ async function main() {
       JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE n.nspname = 'public' AND p.proname = 'prevent_audit_log_mutation'
     `,
+    prisma.$queryRaw<Array<{ sequencename: string }>>`
+      SELECT sequencename::text AS sequencename
+      FROM pg_sequences
+      WHERE schemaname = 'public'
+    `,
   ]);
 
   const indexSet = new Set(indexes.map((r) => r.indexname));
   const checkSet = new Set(checks.map((r) => r.conname));
   const triggerSet = new Set(triggers.map((r) => `${r.relname}:${r.tgname}`));
   const fkMap = new Map(fks.map((r) => [r.conname, r.confdeltype]));
+  const seqSet = new Set(sequences.map((r) => r.sequencename));
+
+  for (const seq of REQUIRED_SEQUENCES) {
+    if (!seqSet.has(seq)) {
+      throw new Error(`MISSING POSTGRES SEQUENCE: ${seq}`);
+    }
+  }
 
   if (!triggerFns.length || !triggerFns[0].prosrc.includes("pg_has_role")) {
     throw new Error("AuditLog trigger function missing owner role verification (pg_has_role)");
@@ -124,7 +138,7 @@ async function main() {
   }
 
   console.log(
-    `PG_OBJECTS OK: ${REQUIRED_PARTIAL_INDEXES.length} partial unique indexes, ${REQUIRED_E1_INDEXES.length} security/identity indexes, ${REQUIRED_GATE3_INDEXES.length} Gate 3 performance indexes, ${REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES.length} payment idempotency unique index, ${REQUIRED_CHECK_CONSTRAINTS.length} CHECK constraints, AuditLog immutability trigger, and nullable ON DELETE SET NULL FKs verified.`
+    `PG_OBJECTS OK: ${REQUIRED_PARTIAL_INDEXES.length} partial unique indexes, ${REQUIRED_E1_INDEXES.length} security/identity indexes, ${REQUIRED_GATE3_INDEXES.length} Gate 3 performance indexes, ${REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES.length} payment idempotency unique index, ${REQUIRED_CHECK_CONSTRAINTS.length} CHECK constraints, ${REQUIRED_SEQUENCES.length} sequences, AuditLog immutability trigger, and nullable ON DELETE SET NULL FKs verified.`
   );
 }
 

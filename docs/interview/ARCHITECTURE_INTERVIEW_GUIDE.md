@@ -70,18 +70,17 @@ Staging `EXPLAIN (ANALYZE, BUFFERS)` benchmarks on `5,000` synthetic patients sh
 
 ### Q13. Why does the test suite use both mocked Prisma unit tests AND unmocked PostgreSQL tests?
 **Source Proof:** [`vitest.config.ts`](../../vitest.config.ts), [`vitest.pg.config.ts`](../../vitest.pg.config.ts), [`tests/pg/`](../../tests/pg)  
-Mocked Prisma tests (`109` tests in Vitest) run fast offline (`~1.5s`) for validators, RBAC, middleware trace isolation, HTTP DTOs, canonical crypto, and metrics math—**but mocks cannot execute SQL `CHECK` constraints, `FOR UPDATE NOWAIT`, partial unique indexes, triggers, or PostgreSQL `GRANT`/`REVOKE` enforcement**. Six unmocked `tests/pg/*.pg.test.ts` suites (`40` tests) run directly against real PostgreSQL 18 (`audit-staging` and CI service container) to prove database guarantees empirically.
+Mocked Prisma tests (`110` tests in Vitest) run fast offline (`~1.9s`) for validators, RBAC, middleware trace isolation, HTTP DTOs, canonical crypto, sequence parsing, and metrics math—**but mocks cannot execute SQL `CHECK` constraints, `FOR UPDATE NOWAIT`, partial unique indexes, triggers, or PostgreSQL `GRANT`/`REVOKE` enforcement**. Six unmocked `tests/pg/*.pg.test.ts` suites (`40` tests) run directly against real PostgreSQL 18 (`audit-staging` and CI service container) to prove database guarantees empirically.
 
 ### Q14. What concurrency and throughput bottlenecks did your Performance Laboratory uncover up to `150` VUs?
 **Source Proof:** [`PERFORMANCE_LAB_REPORT.md`](../performance/PERFORMANCE_LAB_REPORT.md), [`scripts/perf-lab.ts`](../../scripts/perf-lab.ts)  
-Across `24,759` mixed + contention requests on compiled local `next start` + PostgreSQL 18.6 (`max_connections = 100`):
-- Throughput peaked at **`514.51 RPS` (`10` VUs, `p50 = 16.01ms`)** and plateaued at **`~391–414 RPS` (`50–150` VUs, `0.00%` `5xx`)**, with `p50` rising linearly (`51.8ms -> 180.9ms -> 281.8ms`).
-- **`pg_stat_activity` showed connection usage capping flat at `37 / 100`** (`Stage 3–5`) due to Prisma Client's per-process pool cap (`~2 * CPUs + 1`), queuing excess VUs safely rather than failing connections.
-- **`peakWaitingLocks` climbed to `30–31`** primarily from `20%` concurrent `POST /api/patients` updating the single `UhidCounter(year=2026)` row inside transactions.
+Across `24,759` baseline + `23,172` post-optimization mixed + contention requests on compiled local `next start` + PostgreSQL 18.6 (`max_connections = 100`):
+- Throughput stabilized around **`400–515 RPS` (`0.00%` `5xx`)** with `pg_stat_activity` capping cleanly at **`37 / 100`** due to Prisma Client's per-process pool cap (`~2 * CPUs + 1`).
+- In the baseline run, `peakWaitingLocks` climbed to **`30–31`** primarily from `20%` concurrent `POST /api/patients` updating the single `UhidCounter(year=2026)` row inside transactions. After migrating to `uhid_seq` / `bill_seq` (`ADR-021`), lock waits dropped **`90%+`** (`16 -> 1` at `25` VUs, `30 -> 3` at `50` VUs) and `50`-VU `p99` latency fell **`4.52×`** (`1,195.14ms -> 264.64ms`).
 
-### Q15. How would you remove the `UhidCounter` lock-wait bottleneck without losing sequential UHID integrity?
-**Source Proof:** [`src/services/patient-service.ts`](../../src/services/patient-service.ts), [`PERFORMANCE_LAB_REPORT.md` (`Sec 5`)](../performance/PERFORMANCE_LAB_REPORT.md#L50)  
-Replace the single-row `tx.uhidCounter.upsert` (`UPDATE` row lock held until patient `COMMIT`) with a native PostgreSQL `SEQUENCE` (`nextval`) per year or lock-free counter increment outside the multi-query transaction—accepting rare gap numbers on rolled-back registrations while eliminating cross-patient registration serialization completely.
+### Q15. How did you eliminate the `UhidCounter` lock-wait bottleneck without losing sequential UHID integrity (`ADR-021`)?
+**Source Proof:** [`src/lib/uhid.ts`](../../src/lib/uhid.ts), [`20261218000000_sequence_lock_free_counters/migration.sql`](../../prisma/migrations/20261218000000_sequence_lock_free_counters/migration.sql), [`PERFORMANCE_LAB_REPORT.md` (`Sec 2`)](../performance/PERFORMANCE_LAB_REPORT.md)  
+Replaced the single-row `tx.uhidCounter.upsert` / `tx.billCounter.upsert` (`UPDATE` row lock held until `COMMIT`) with native PostgreSQL sequences (`SELECT nextval('"uhid_seq"')` / `nextval('"bill_seq"')`), initialized cleanly above all existing `Patient`/`Bill`/counter rows and granted to `hims_app` strictly with `USAGE, SELECT` (no `UPDATE` / `setval` rewind). This accepts harmless gaps on rolled-back registrations while eliminating cross-patient registration lock queues completely.
 
 ### Q16. Why do all list endpoints enforce bounded pagination (`limit <= 100`)?
 **Source Proof:** [`src/validators/common.ts`](../../src/validators/common.ts#L3-L39), [`tests/unit/gate3-dto-pagination.test.ts`](../../tests/unit/gate3-dto-pagination.test.ts), [`tests/pg/gate3-dto-pagination.pg.test.ts`](../../tests/pg/gate3-dto-pagination.pg.test.ts)  

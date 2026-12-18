@@ -85,6 +85,13 @@ BEGIN
 
   -- _prisma_migrations stays completely inaccessible (0 grants) to both runtime & audit_reader
 
-  -- 4) hims_audit_reader: Read-only SELECT strictly on AuditLog (0 PII/PHI/credential tables, 0 mutations)
+  -- 4) hims_app: Lock-free sequence allocation ONLY (USAGE/SELECT for nextval/currval; ZERO UPDATE/setval)
+  IF NOT EXISTS (SELECT 1 FROM pg_sequences WHERE schemaname = 'public' AND sequencename = 'uhid_seq')
+     OR NOT EXISTS (SELECT 1 FROM pg_sequences WHERE schemaname = 'public' AND sequencename = 'bill_seq') THEN
+    RAISE EXCEPTION 'Required sequences ("uhid_seq", "bill_seq") missing; run prisma migrate deploy first';
+  END IF;
+  EXECUTE 'GRANT USAGE, SELECT ON SEQUENCE "uhid_seq", "bill_seq" TO "hims_app"';
+
+  -- 5) hims_audit_reader: Read-only SELECT strictly on AuditLog (0 PII/PHI/credential tables, 0 sequences, 0 mutations)
   EXECUTE 'GRANT SELECT ON "AuditLog" TO "hims_audit_reader"';
 END $$;

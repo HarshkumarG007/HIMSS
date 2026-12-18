@@ -49,7 +49,7 @@ async function main() {
   });
 
   try {
-    const [roles, memberships, publicTables, publicFuncs, publicSchema, roleGrants, defaultAcls, triggerFn] =
+    const [roles, memberships, publicTables, publicFuncs, publicSchema, roleGrants, defaultAcls, triggerFn, sequencePrivs] =
       await Promise.all([
         prisma.$queryRaw<
           Array<{
@@ -117,6 +117,32 @@ async function main() {
           JOIN pg_namespace n ON n.oid = p.pronamespace
           WHERE n.nspname = 'public' AND p.proname = 'prevent_audit_log_mutation'
         `,
+        prisma.$queryRaw<
+          Array<{
+            sequencename: string;
+            public_usage: boolean;
+            public_update: boolean;
+            app_usage: boolean;
+            app_select: boolean;
+            app_update: boolean;
+            reader_usage: boolean;
+            reader_select: boolean;
+          }>
+        >`
+          SELECT
+            sequencename::text AS sequencename,
+            has_sequence_privilege('public', format('%I.%I', schemaname, sequencename), 'USAGE') AS public_usage,
+            has_sequence_privilege('public', format('%I.%I', schemaname, sequencename), 'UPDATE') AS public_update,
+            has_sequence_privilege('hims_app', format('%I.%I', schemaname, sequencename), 'USAGE') AS app_usage,
+            has_sequence_privilege('hims_app', format('%I.%I', schemaname, sequencename), 'SELECT') AS app_select,
+            has_sequence_privilege('hims_app', format('%I.%I', schemaname, sequencename), 'UPDATE') AS app_update,
+            has_sequence_privilege('hims_audit_reader', format('%I.%I', schemaname, sequencename), 'USAGE') AS reader_usage,
+            has_sequence_privilege('hims_audit_reader', format('%I.%I', schemaname, sequencename), 'SELECT') AS reader_select
+          FROM pg_sequences
+          WHERE schemaname = 'public'
+            AND sequencename IN ('uhid_seq', 'bill_seq')
+          ORDER BY sequencename
+        `,
       ]);
 
     assert(roles.length === 2, `Expected 2 restricted roles, found ${roles.length}`);
@@ -166,8 +192,16 @@ async function main() {
       assert(table in EXPECTED_AUDIT_READER_GRANTS, `Unexpected table grant for hims_audit_reader on "${table}"`);
     }
 
+    assert(sequencePrivs.length === 2, `Expected 2 runtime sequences (uhid_seq, bill_seq), found ${sequencePrivs.length}`);
+    for (const seq of sequencePrivs) {
+      assert(!seq.public_usage && !seq.public_update, `PUBLIC must not hold privileges on sequence ${seq.sequencename}`);
+      assert(seq.app_usage && seq.app_select, `hims_app must have USAGE + SELECT on sequence ${seq.sequencename}`);
+      assert(!seq.app_update, `hims_app must NOT have UPDATE (setval) on sequence ${seq.sequencename}`);
+      assert(!seq.reader_usage && !seq.reader_select, `hims_audit_reader must not access sequence ${seq.sequencename}`);
+    }
+
     console.log(
-      `PRIVILEGES OK: hims_app (17 operational tables; 5 append-only; 2 deletable; 0 _prisma_migrations) & hims_audit_reader (AuditLog SELECT-only) verified.`
+      `PRIVILEGES OK: hims_app (17 operational tables; 5 append-only; 2 deletable; 2 USAGE-only sequences; 0 _prisma_migrations) & hims_audit_reader (AuditLog SELECT-only) verified.`
     );
   } finally {
     await prisma.$disconnect();

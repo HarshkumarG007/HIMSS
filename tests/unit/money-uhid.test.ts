@@ -9,7 +9,13 @@ import {
   rupeesInputToPaise,
   rupeesToPaise,
 } from "@/lib/money";
-import { formatBillNumber, formatUhid } from "@/lib/uhid";
+import {
+  formatBillNumber,
+  formatUhid,
+  nextBillSequence,
+  nextUhidSequence,
+} from "@/lib/uhid";
+import type { Prisma } from "@prisma/client";
 import { assertRole } from "@/lib/rbac";
 
 describe("UHID and Bill number formatting", () => {
@@ -25,6 +31,26 @@ describe("UHID and Bill number formatting", () => {
   it("rejects non-positive sequence numbers", () => {
     expect(() => formatUhid(2026, 0)).toThrow();
     expect(() => formatBillNumber(2026, -1)).toThrow();
+  });
+
+  it("reads positive bigint/number sequence values and rejects empty sequence responses", async () => {
+    const mockTx = {
+      $queryRaw: async (strings: TemplateStringsArray) => {
+        const sql = strings.join("?");
+        if (sql.includes("uhid_seq")) return [{ seq: BigInt(107) }];
+        if (sql.includes("bill_seq")) return [{ seq: 24 }];
+        return [{ seq: 0 }];
+      },
+    } as unknown as Prisma.TransactionClient;
+
+    await expect(nextUhidSequence(mockTx)).resolves.toBe(107);
+    await expect(nextBillSequence(mockTx)).resolves.toBe(24);
+
+    const badTx = {
+      $queryRaw: async () => [{ seq: 0 }],
+    } as unknown as Prisma.TransactionClient;
+    await expect(nextUhidSequence(badTx)).rejects.toThrow(/positive UHID/);
+    await expect(nextBillSequence(badTx)).rejects.toThrow(/positive Bill/);
   });
 });
 

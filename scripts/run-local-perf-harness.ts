@@ -139,7 +139,7 @@ async function main() {
       MIGRATION_DATABASE_URL: OWNER_URL,
     };
 
-    console.error("[HARNESS] Applying 8 Prisma migrations, least-privilege roles & synthetic seed...");
+    console.error("[HARNESS] Applying Prisma migrations, least-privilege roles & synthetic seed...");
     runSyncOrThrow("npx", ["prisma", "migrate", "deploy"], ownerEnv);
     runSyncOrThrow("npx", ["tsx", "scripts/apply-privilege-separation.ts", "--create-local-roles"], ownerEnv);
     runSyncOrThrow("npm", ["run", "verify:pg-objects"], ownerEnv);

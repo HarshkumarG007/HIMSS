@@ -34,6 +34,9 @@ const { lockCalls, txState, txMock, prismaMock } = vi.hoisted(() => {
   const txMock = {
     $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...vals: unknown[]) => {
       const sql = strings.join("?");
+      if (sql.includes("nextval")) {
+        return [{ seq: 9 }];
+      }
       lockCalls.push(`${sql} :: ${String(vals[0] ?? "")}`);
       const key = `${sql.includes('"Bill"') ? "Bill" : sql.includes('"Admission"') ? "Admission" : "Bed"}:${String(vals[0] ?? "")}`;
       const release = await acquireRowLock(key);

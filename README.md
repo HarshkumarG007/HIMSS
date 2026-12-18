@@ -4,7 +4,7 @@
 
 [![Live App](https://img.shields.io/badge/Live_Demo-himss--portal.vercel.app-0F766E?style=flat-square)](https://himss-portal.vercel.app)
 [![CI](https://github.com/HarshkumarG007/HIMSS/actions/workflows/ci.yml/badge.svg)](https://github.com/HarshkumarG007/HIMSS/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/Tests-27_Suites_%C2%B7_149_Passed-15803D?style=flat-square)](#13-testing-evidence--qa-matrix)
+[![Tests](https://img.shields.io/badge/Tests-27_Suites_%C2%B7_150_Passed-15803D?style=flat-square)](#13-testing-evidence--qa-matrix)
 [![Next.js](https://img.shields.io/badge/Next.js-16.5.1-111827?style=flat-square)](next.config.ts)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18.7_Neon_%C2%B7_Prisma_6.19-2563EB?style=flat-square)](prisma/schema.prisma)
 [![License: MIT](https://img.shields.io/badge/License-MIT-475569?style=flat-square)](LICENSE)
@@ -53,8 +53,8 @@ Hospital operations break down when handoffs rely on isolated screens or optimis
 | **API Surface** | `28` route files / `40` HTTP handlers (`37` auth/role-guarded, `3` health/auth endpoints) | [src/app/api/](src/app/api) · [docs/openapi.yaml](docs/openapi.yaml) |
 | **Domain & Validation** | `9` transactional services (`assertPermission`) · `9` Zod `4.6.7` `.strict()` schemas · `18` helpers | [src/validators/](src/validators) · [src/lib/](src/lib) |
 | **Database Layer** | PostgreSQL (`18.7` on Neon / `postgres:16-alpine` local), Prisma `6.19.3`, `17` models, `10` enums | [prisma/schema.prisma](prisma/schema.prisma) |
-| **Schema Integrity** | `7` SQL migrations · `3` partial unique indexes · `12` E1/Gate-3/idempotency indexes · `14` `CHECK`s · `1` trigger | [prisma/migrations/](prisma/migrations) |
-| **Verification & CI** | `21` Vitest unit/integration files (`109` tests) + `6` real-PostgreSQL suites (`40` tests) + `24,759`-req perf lab + WCAG Chrome audit | [tests/](tests) · [.github/workflows/ci.yml](.github/workflows/ci.yml) |
+| **Schema Integrity** | `9` SQL migrations · `3` partial unique indexes · `12` E1/Gate-3/idempotency indexes · `14` `CHECK`s · `2` sequences · `1` trigger | [prisma/migrations/](prisma/migrations) |
+| **Verification & CI** | `21` Vitest unit/integration files (`110` tests) + `6` real-PostgreSQL suites (`40` tests) + stepped perf lab + WCAG Chrome audit | [tests/](tests) · [.github/workflows/ci.yml](.github/workflows/ci.yml) |
 | **Cloud Runtime** | Vercel (`himss-portal`, region `iad1`, Node `26.x`) + Neon PostgreSQL (`aws-us-east-1`) | [next.config.ts](next.config.ts) · [docs/deployment.md](docs/deployment.md) |
 
 ---
@@ -65,7 +65,7 @@ HIMSS models a single Indian hospital operating in **IST (`Asia/Kolkata`)** and 
 
 | Module | Active Roles | Core Backend Enforcement (Beyond UI State) | Primary Files |
 | :--- | :--- | :--- | :--- |
-| **Patients & UHID** | `ADMIN`, `RECEPTION` write; `DOCTOR` care-scoped read | Atomic `UhidCounter` (`HIMS-YYYY-NNNNN`), canonical `+91`/`0` phone dedup check, `RECEPTION` consultation redaction (`{ redacted: true }`), `DOCTOR` scoping | [patient-service.ts](src/services/patient-service.ts) · [patients/route.ts](src/app/api/patients/route.ts) |
+| **Patients & UHID** | `ADMIN`, `RECEPTION` write; `DOCTOR` care-scoped read | Lock-free `uhid_seq` (`HIMS-YYYY-NNNNN`), canonical `+91`/`0` phone dedup check, `RECEPTION` consultation redaction (`{ redacted: true }`), `DOCTOR` scoping | [patient-service.ts](src/services/patient-service.ts) · [patients/route.ts](src/app/api/patients/route.ts) |
 | **Doctors Directory** | `ADMIN` write; all roles view | Profiles linked to `User.id`, specialist fee in paise (`CONSULT_OPD`), active status filtering | [doctor-service.ts](src/services/doctor-service.ts) · [doctors/route.ts](src/app/api/doctors/route.ts) |
 | **OPD Appointments** | `ADMIN`, `RECEPTION` book; `DOCTOR` own queue & status | Rejects past dates, enforces valid state machine (`BOOKED -> CONFIRMED -> CHECKED_IN -> COMPLETED / CANCELLED`), DB partial unique index blocks double-booking | [appointment-service.ts](src/services/appointment-service.ts) · [status/route.ts](src/app/api/appointments/%5Bid%5D/status/route.ts) |
 | **Consultations** | `DOCTOR` own appts; `ADMIN` | Records symptoms, diagnosis, notes, advice, & `PrescriptionItem[]`; marks appointment `COMPLETED`; locks post-completion (`409 CONSULTATION_LOCKED`) | [consultation-service.ts](src/services/consultation-service.ts) · [consultations/route.ts](src/app/api/consultations/route.ts) |
@@ -97,7 +97,7 @@ Captured directly from live production ([himss-portal.vercel.app](https://himss-
 
 ```mermaid
 flowchart LR
-    S1["1. Register Patient<br/>UhidCounter -> HIMS-YYYY-NNNNN"] --> S2["2. Book OPD Slot<br/>uniq_doctor_active_appointment_slot"]
+    S1["1. Register Patient<br/>uhid_seq -> HIMS-YYYY-NNNNN"] --> S2["2. Book OPD Slot<br/>uniq_doctor_active_appointment_slot"]
     S2 --> S3["3. Save Consultation<br/>Appt -> COMPLETED + Lock"]
     S3 --> S4["4. Create IPD Admission<br/>Auto-Create Bill in TX"]
     S4 --> S5["5. Allocate Bed<br/>NOWAIT + CAS AVAILABLE -> OCCUPIED"]
@@ -345,10 +345,10 @@ Chronological records `ADR-001`–`ADR-009` are documented in [docs/decisions.md
 | Tier | What Is Covered | Executed Command / Artifact | Verified Status & Exact Scope Boundary |
 | :--- | :--- | :--- | :--- |
 | **Typecheck & Lint** | Strict TS (`tsc --noEmit`) & ESLint | `npm run typecheck && npm run lint` | **PASS** — `0` errors observed |
-| **Unit & Mocked Integration (`21` files)** | `17` unit suites (Money/UHID, Auth validators, Middleware trace isolation, IST/RBAC, DB safety, Validators, A11y DOM, Service auth, API DB/security alerts, Audit hash-chain export & tamper suite, Perf lab quantile & telemetry math, Payment idempotency, Payment P2028 timeout recovery, DTO/Pagination, Frontend client, Rate limit, Session revocation) + `4` integration suites (`security-routes`, `workflow-rbac`, `concurrency-locks`, `doctor-isolation`) | `npm test` (`npx vitest run`) | **PASS (`21` files / `109` tests)** — Mocked Prisma layer verified offline |
-| **Real PostgreSQL CI Suite (`6` suites)** | Unmocked `CC-01`–`CC-04` races, Milestone 01 `10`-way payment idempotency/timeout-lock/rollback/SQL checks, Milestone 02 role isolation (`hims_app`, `hims_audit_reader`, `PUBLIC`, DDL/trigger/purge defense), Milestone 03 `hims_audit_reader` export & offline verify, `LoginAttempt` atomicity/NAT, advisory NFKC identity, `Consultation` lock, `INT4` overflow, `Admin` floor race, DTO redaction & pagination | `npm run test:pg` (`vitest.pg.config.ts`) | **PASS (`6` suites / `40` tests)** — Verified on Neon `audit-staging` (`himss_pg_test` + `-pooler`) and CI `postgres:18` |
-| **Performance Laboratory (`24,759` Reqs)** | Stepped `10 -> 25 -> 50 -> 100 -> 150` VU mixed workload + `50`-way idempotency storm + `30`-way bed `NOWAIT` race on isolated PG 18.6 under `hims_app` | `npm run perf:local` ([PERFORMANCE_LAB_REPORT.md](docs/performance/PERFORMANCE_LAB_REPORT.md)) | **PASS (`0.00%` `5xx`, `514.51`–`391.35` RPS)** — Post-load invariants, privileges & `7,415` audit records verified |
-| **Migrations, Catalog & Privileges** | `migrate deploy` (`8` migrations), `15` custom indexes, `14` CHECKs, immutable trigger (`pg_has_role`), and closed-world `18`-table grant check | `npx prisma migrate deploy && npm run verify:pg-objects && npm run verify:privileges` | **PASS (`PG_OBJECTS OK`, `PRIVILEGES OK`)** — Verified on `audit-staging` and enforced in CI `pg-verify` |
+| **Unit & Mocked Integration (`21` files)** | `17` unit suites (Money/UHID/Sequences, Auth validators, Middleware trace isolation, IST/RBAC, DB safety, Validators, A11y DOM, Service auth, API DB/security alerts, Audit hash-chain export & tamper suite, Perf lab quantile & telemetry math, Payment idempotency, Payment P2028 timeout recovery, DTO/Pagination, Frontend client, Rate limit, Session revocation) + `4` integration suites (`security-routes`, `workflow-rbac`, `concurrency-locks`, `doctor-isolation`) | `npm test` (`npx vitest run`) | **PASS (`21` files / `110` tests)** — Mocked Prisma layer verified offline |
+| **Real PostgreSQL CI Suite (`6` suites)** | Unmocked `CC-01`–`CC-04` races, Milestone 01 `10`-way payment idempotency/timeout-lock/rollback/SQL checks, Milestone 02 role isolation (`hims_app`, `hims_audit_reader`, `PUBLIC`, sequence `USAGE`-only guard, DDL/trigger/purge defense), Milestone 03 `hims_audit_reader` export & offline verify, `LoginAttempt` atomicity/NAT, advisory NFKC identity, `Consultation` lock, `INT4` overflow, `Admin` floor race, DTO redaction & pagination | `npm run test:pg` (`vitest.pg.config.ts`) | **PASS (`6` suites / `40` tests)** — Verified on Neon `audit-staging` (`himss_pg_test` + `-pooler`) and CI `postgres:18` |
+| **Performance Laboratory (`23,172` Post-Opt Reqs)** | Stepped `10 -> 25 -> 50 -> 100 -> 150` VU mixed workload + `50`-way idempotency storm + `30`-way bed `NOWAIT` race on isolated PG 18.6 under `hims_app` | `npm run perf:local` ([PERFORMANCE_LAB_REPORT.md](docs/performance/PERFORMANCE_LAB_REPORT.md)) | **PASS (`0.00%` `5xx`, `50`-VU `p99` `264.64ms` down from `1,195ms`)** — Post-load invariants, privileges & `6,962` audit records verified |
+| **Migrations, Catalog & Privileges** | `migrate deploy` (`9` migrations), `15` custom indexes, `14` CHECKs, `2` lock-free sequences, immutable trigger (`pg_has_role`), and closed-world `18`-table grant check | `npx prisma migrate deploy && npm run verify:pg-objects && npm run verify:privileges` | **PASS (`PG_OBJECTS OK`, `PRIVILEGES OK`)** — Verified on `audit-staging` & `production`, enforced in CI `pg-verify` |
 | **DB Invariants Audit** | `occupiedBeds == activeAdmissions`, zero orphan locks, bill sum recomputation | `npm run verify:invariants` ([check-invariants.ts](scripts/check-invariants.ts)) | **PASS** post-`test:pg` (`7` occupied beds = `7` active admissions; `31` bills clean) |
 | **Headless Chrome UI / WCAG 2.2 AA** | `51` role/viewport runs (`1280`, `768`, `375`), mobile drawer, computed `oklch` contrast (`15` pages), `ConfirmModal` focus trap, `<th scope="col">`, `>=24px` `/wards` targets (`27px`), debounce/`AbortController`, revoked `401`/SSR lifecycle | Headless `chrome.exe` + Playwright ([14_GATE4_...md](docs/audit/14_GATE4_BROWSER_WCAG_DEPENDENCY_AND_RELEASE_READINESS.md)) | **PASS (`9290396`)** — `0` overflows, `0` contrast fails, `0` `/api/auth/me` calls; manual NVDA/VoiceOver pass deferred |
 | **GitHub Actions CI** | Two-job pipeline (`verify` on Node `22` + `pg-verify` with `postgres:18` service container) | [.github/workflows/ci.yml](.github/workflows/ci.yml) | **Verified locally on `himss_gate4_ci`**; executes in GitHub Actions upon branch push/PR |
@@ -390,7 +390,7 @@ Chronological records `ADR-001`–`ADR-009` are documented in [docs/decisions.md
    npm run dev                   # http://localhost:3000
    npm run typecheck             # tsc --noEmit
    npm run lint                  # eslint
-   npm test                      # 21 files / 109 unit & integration tests
+   npm test                      # 21 files / 110 unit & integration tests
    npm run test:pg               # 6 suites / 40 real PostgreSQL tests (needs PG_TEST_DATABASE_URL / test DB)
    npm run verify:invariants     # Verify live DB bed & bill consistency
    npm run build                 # prisma generate && next build
@@ -422,7 +422,7 @@ Chronological records `ADR-001`–`ADR-009` are documented in [docs/decisions.md
 
 ```mermaid
 flowchart LR
-    Local["Local Branch / PR"] --> CI["GitHub Actions (.github/workflows/ci.yml)<br/>verify: typecheck · lint · vitest (109) · build · audit<br/>pg-verify: mirror.gcr.io postgres:18 -> migrate -> verify:pg-objects -> privileges -> test:pg (40) -> offline audit verify"]
+    Local["Local Branch / PR"] --> CI["GitHub Actions (.github/workflows/ci.yml)<br/>verify: typecheck · lint · vitest (110) · build · audit<br/>pg-verify: mirror.gcr.io postgres:18 -> migrate -> verify:pg-objects -> privileges -> test:pg (40) -> offline audit verify"]
     CI -->|"Isolated QA"| Staging["Neon audit-staging (br-wild-block-av7xfwnw)<br/>EXPLAIN · Concurrency · Headless Chrome · CI Drills"]
     CI -->|"Snapshot -> Migrate DB -> Push main"| ProdDB["Neon production (br-snowy-mountain-avv99u0g)<br/>Additive prisma migrate deploy BEFORE push"]
     ProdDB -->|"Vercel Auto-Deploy"| Vercel["Vercel himss-portal (iad1 / Node 26.x)<br/>https://himss-portal.vercel.app"]
@@ -444,12 +444,12 @@ HIMSS/
 ├── package.json                  # Exact scripts & runtime/dev dependencies
 ├── prisma/
 │   ├── schema.prisma             # 17 models, 10 enums, relations, & indexes
-│   ├── migrations/               # 8 additive SQL migrations (indexes, CHECKs, triggers, NFKC, perf, idempotency, privilege guard)
+│   ├── migrations/               # 9 additive SQL migrations (indexes, CHECKs, triggers, NFKC, perf, idempotency, privilege guard, sequences)
 │   ├── sql/                      # Idempotent PostgreSQL privilege-separation & emergency rollback SQL scripts
 │   ├── seed-data.ts / seed.ts    # Idempotent synthetic hospital seed baseline
 ├── scripts/                      # check-invariants.ts, check-patient-duplicates.ts, reset-demo.ts, verify-live-workflow.ts, verify-pg-objects.ts, apply-privilege-separation.ts, verify-privileges.ts, export-audit-logs.ts, verify-audit-export.ts, perf-lab.ts, run-local-perf-harness.ts, vercel-ignore-build.sh
 ├── tests/
-│   ├── unit/ & integration/      # 17 unit + 4 mocked integration suites (109 tests total)
+│   ├── unit/ & integration/      # 17 unit + 4 mocked integration suites (110 tests total)
 │   ├── perf/                     # Grafana k6 load & contention script (himss-load.k6.js)
 │   └── pg/                       # 6 unmocked PostgreSQL suites (40 tests) + helper
 ├── docs/

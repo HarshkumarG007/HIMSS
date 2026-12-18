@@ -17,7 +17,13 @@ const { mockState, prismaMock } = vi.hoisted(() => {
   };
 
   const prismaMock = {
-    $queryRaw: vi.fn(async () => [{ "?column?": 1 }]),
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray) => {
+      const sql = Array.isArray(strings) ? strings.join("?") : String(strings);
+      if (sql.includes("nextval")) {
+        return [{ seq: 99 }];
+      }
+      return [{ "?column?": 1 }];
+    }),
     $transaction: vi.fn(async (cb: (tx: typeof prismaMock) => Promise<unknown>) =>
       cb(prismaMock)
     ),

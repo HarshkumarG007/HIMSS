@@ -6,7 +6,7 @@ import {
   normalizeCanonicalName,
   normalizeCanonicalPhone,
 } from "@/lib/patient-identity";
-import { formatUhid } from "@/lib/uhid";
+import { formatUhid, nextUhidSequence } from "@/lib/uhid";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 import { normalizePagination } from "@/validators/common";
 import type { Gender } from "@prisma/client";
@@ -137,13 +137,8 @@ export async function createPatient(
     }
 
     const year = getIstYear();
-    const counter = await tx.uhidCounter.upsert({
-      where: { year },
-      update: { lastNumber: { increment: 1 } },
-      create: { year, lastNumber: 1 },
-    });
-
-    const uhid = formatUhid(year, counter.lastNumber);
+    const seqNum = await nextUhidSequence(tx);
+    const uhid = formatUhid(year, seqNum);
 
     const patient = await tx.patient.create({
       data: {

@@ -3,7 +3,7 @@ import { prisma, withTransaction } from "@/lib/prisma";
 import { lockBillForUpdate } from "@/lib/db-locks";
 import { calculateBillTotals, computeLineTotalPaise } from "@/lib/money";
 import { getIstYear } from "@/lib/ist";
-import { formatBillNumber } from "@/lib/uhid";
+import { formatBillNumber, nextBillSequence } from "@/lib/uhid";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 import { normalizePagination } from "@/validators/common";
@@ -284,13 +284,8 @@ export async function createBillInTx(
   });
 
   const year = getIstYear();
-  const counter = await tx.billCounter.upsert({
-    where: { year },
-    update: { lastNumber: { increment: 1 } },
-    create: { year, lastNumber: 1 },
-  });
-
-  const billNumber = formatBillNumber(year, counter.lastNumber);
+  const seqNum = await nextBillSequence(tx);
+  const billNumber = formatBillNumber(year, seqNum);
 
   try {
     return await tx.bill.create({
