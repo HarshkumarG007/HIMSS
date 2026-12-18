@@ -308,13 +308,20 @@ describe("Batch 1 (B1.1–B1.5) — Real PostgreSQL Correctness, Recovery, Finan
     const rejected = [r1, r2].filter((r) => r.status === "rejected");
     expect(fulfilled).toHaveLength(1);
     expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toMatchObject({
+      statusCode: 409,
+      code: "BED_NOT_AVAILABLE",
+    });
     const winningAdm = (fulfilled[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof createAdmission>>>).value;
+    const losingPatientId =
+      winningAdm.patientId === patient1.id ? patient2.id : patient1.id;
     createdAdmissionIds.push(winningAdm.id);
     createdBillIds.push(winningAdm.bill.id);
 
-    // Verify loser transaction never triggered patient2 active admission or orphan bill
+    // Verify loser transaction never triggered an active admission or orphan bill
     expect(await prisma.admission.count({ where: { bedId: bed1.id, status: "ADMITTED" } })).toBe(1);
-    expect(await prisma.bill.count({ where: { patientId: patient2.id } })).toBe(0);
+    expect(await prisma.admission.count({ where: { patientId: losingPatientId } })).toBe(0);
+    expect(await prisma.bill.count({ where: { patientId: losingPatientId } })).toBe(0);
 
     // 2. Genuine in-TX ON CONFLICT DO NOTHING collision on Admission preserves live non-25P02 TX state
     await withTransaction(async (tx) => {
