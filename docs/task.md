@@ -3,6 +3,7 @@
 **Author:** Harsh Kumar Gupta (`HarshkumarG007`) — HIMSS Portal
 
 ## PHASE 1 — PROJECT UNDERSTANDING
+
 - [x] Inspect project baseline & architecture goals — `Completed`
 - [x] Review dependencies and local toolchain — `Completed`
 - [x] Audit documentation — `Completed`
@@ -10,6 +11,7 @@
 - [x] Identify technical risks — `Completed`
 
 ## PHASE 2 — REQUIREMENTS AND WORKFLOWS
+
 - [x] Analyze clinical & operational requirements (`PRD.md`) — `Completed`
 - [x] Define user roles (`ADMIN`, `RECEPTION`, `DOCTOR`) — `Completed`
 - [x] Define patient journey — `Completed`
@@ -20,6 +22,7 @@
 - [x] Define discharge workflow — `Completed`
 
 ## PHASE 3 — ARCHITECTURE AND DATABASE
+
 - [x] Finalize technology stack (`Next.js + TypeScript + Tailwind + Prisma + PostgreSQL + npm`) — `Completed`
 - [x] Design database schema (`database.md`) — `Completed`
 - [x] Define relationships & partial unique indexes — `Completed`
@@ -28,6 +31,7 @@
 - [x] Define business rules (`rules.md`, `decisions.md`) — `Completed`
 
 ## PHASE 4 — UI/UX DESIGN
+
 - [x] Design UI system & layout (`design.md`) — `Completed`
 - [x] Design dashboard & navigation — `Completed`
 - [x] Design patient registration & patient records — `Completed`
@@ -37,6 +41,7 @@
 - [x] Design responsive layouts — `Completed`
 
 ## PHASE 5 — PROJECT FOUNDATION
+
 - [x] Initialize Git repository, `.gitignore`, and `origin` remote — `Completed`
 - [x] Initialize Next.js + TypeScript + Tailwind CSS project via `npm` — `Completed`
 - [x] Create `.env.example` and `docker-compose.yml` — `Completed`
@@ -47,6 +52,7 @@
 - [x] Configure testing (`vitest`), `/api/health`, `/api/auth/*`, and `/login` shell — `Completed`
 
 ## PHASE 6 — CORE DEVELOPMENT
+
 - [x] Implement authentication & role-aware app shell (`AppShell`, `Login`, `Logout`) — `Completed`
 - [x] Implement user management (`ADMIN` API & `/users` UI) — `Completed`
 - [x] Implement patient management, UHID generation & profile timeline (`/patients`, `/patients/[id]`) — `Completed`
@@ -59,11 +65,13 @@
 - [x] Implement live dashboard, searchable/filterable report & audit logs (`/dashboard`, `/reports`, `/audit-logs`) — `Completed`
 
 ## PHASE 7 — INTEGRATION
+
 - [x] Connect frontend forms/tables to REST APIs — `Completed`
 - [x] Verify end-to-end 8-step workflow against live PostgreSQL instance (`npm run verify:e2e`) — `Completed`
 - [x] Verify business rules & RBAC state transitions via automated service/API tests — `Completed`
 
 ## PHASE 8 — TESTING
+
 - [x] Unit tests (UHID, billing math, decimal parsing, IST helpers, DB safety guards, permission matrix, Zod validation, password/JWT/RBAC helpers) — `Completed`
 - [x] Service/API integration, security & concurrency tests (route-scan auth audit, `no-store` headers, `.strict()` unknown-key blocking, zero `passwordHash` leaks, `Bill -> Admission -> Bed` row locks, race-condition bed/payment/slot tests, rollback integrity) — `Completed`
 - [x] Database & billing invariant script (`npm run verify:invariants`) — `Completed`
@@ -75,6 +83,7 @@
 - [x] Stage D + Phase E1 + Gates 2–4 remediation (`98aaf3a`–`bdde797`): `6` additive SQL migrations, centralized `assertPermission` across `9` services, atomic PostgreSQL `LoginAttempt`, NFKC `pg_advisory_xact_lock` patient dedup, `Consultation` locking & `authoredByUserId`, `INT4` overflow guards, Gate 3 `EXPLAIN`-verified indexes & bounded pagination, `DashboardAuthProvider` + debounced `AbortController` search, headless Chrome WCAG/responsive fixes, `15` Vitest files (`91` tests) + `3` real-PostgreSQL suites (`27` tests) + `postgres:18` CI — `Completed`
 
 ## PHASE 9 — DEPLOYMENT
+
 - [x] Create & rename Vercel project (`himss-portal`) linked to `HarshkumarG007/HIMSS` & configure `AUTH_SECRET` — `Completed`
 - [x] Provision & link Neon PostgreSQL (`raspy-fire-63347580`), apply `prisma migrate deploy` & `prisma db seed` — `Completed`
 - [x] Sync Neon `DATABASE_URL` to Vercel (`Production` & `Preview` Secret) & deploy (`dpl_8FfjC8d693Kx5Pyht8RaTTwtTEpQ`) — `Completed`
@@ -82,6 +91,7 @@
 - [x] Verify complete 8-step patient journey + security/override on `https://himss-portal.vercel.app` (`npm run verify:e2e`) — `Completed`
 
 ## PHASE 10 — PORTFOLIO POLISH & LAUNCH
+
 - [x] Push clean GitHub repository (`https://github.com/HarshkumarG007/HIMSS`) — `Completed`
 - [x] Finalize `README.md` with architecture diagrams, ADR journal, setup & demo credentials — `Completed`
 - [x] Finalize API documentation (`docs/api.md`, `docs/openapi.yaml`, `docs/postman_collection.json`) — `Completed`
@@ -89,6 +99,7 @@
 - [ ] Record 3–5 minute narrated walkthrough video & insert URL into submission cover note (`docs/submission.md`) — `Ready for user recording`
 
 ## PHASE 11 — PORTFOLIO EXCELLENCE (MILESTONE 01+)
+
 - [x] Milestone 01: Payment `Idempotency-Key` + SHA-256 `requestHash`, `20261217030000_payment_idempotency` additive migration, SQL `CHECK`s, UI retry key anchoring (`billing/[id]/page.tsx`), permanent ledger-tied retention, `17` Vitest suites (`99` tests, incl. deterministic `P2028` recovery) + `4` PostgreSQL suites (`34` tests), and [PAYMENT_IDEMPOTENCY.md](finance/PAYMENT_IDEMPOTENCY.md) — `Completed`
 - [x] Milestone 02 (Stages 2–4 Security & DR): Three-role PostgreSQL privilege separation (`neondb_owner`, `hims_app`, `hims_audit_reader`), `20261217040000_privilege_separation_audit_guard` hardening `prevent_audit_log_mutation()`, `privilege-separation.sql` & `rollback-privilege-separation.sql`, `verify:privileges`, [DATABASE_PRIVILEGE_SEPARATION.md](security/DATABASE_PRIVILEGE_SEPARATION.md), [POSTGRES_PERMISSION_MATRIX.md](security/POSTGRES_PERMISSION_MATRIX.md), [DISASTER_RECOVERY.md](operations/DISASTER_RECOVERY.md) (executed snapshot restore, repeatability & rollback drills), structured `[DB_SECURITY_ALERT]` / `[DB_CONNECTIVITY_ALERT]` logging, `18` Vitest files (`101` tests) + `5` PG files (`39` tests), and controlled Stage 4 production cutover — `Completed`
 - [x] Milestone 03 (Tamper-Evident External Audit Exports): Deterministic canonical JSONL exporter (`hims_audit_reader` strictly), SHA-256 `(createdAt, id)` chain + `Ed25519`/`HMAC-SHA256` external signatures, offline zero-DB verifier (`npm run audit:verify`), CI `pg-verify` drill, `audit-export.test.ts` + `audit-export.pg.test.ts`, [AUDIT_EXPORT_VERIFICATION.md](security/AUDIT_EXPORT_VERIFICATION.md), `ADR-019`, expanding total suite to `25` files / `145` tests (`105` Vitest + `40` PG) — `Completed`
@@ -98,6 +109,5 @@
 - [x] Lock-Free Sequence Allocation (`ADR-021`): Migrated `UhidCounter` / `BillCounter` hot-path `UPSERT` locks to PostgreSQL `nextval('"uhid_seq"')` / `nextval('"bill_seq"')` (`20261218000000_sequence_lock_free_counters`), enforced `USAGE, SELECT`-only grants for `hims_app` (zero `setval` rewind), re-benchmarked Performance Lab (`50`-VU lock waits `30 -> 3`, `p99` `1,195.14ms -> 264.64ms`, `0%` `5xx`), verified `27` suites / `150` tests (`110` Vitest + `40` real PG), and drafted showcase/outreach notes ([`SHOWCASE_OUTREACH.md`](SHOWCASE_OUTREACH.md)) — `Completed`
 - [x] Admin UI/API Audit Export (`ADR-023`) & Rust-Free Prisma `7.10.1` Driver-Adapter Migration (`ADR-022`): Added `GET /api/audit-logs/export`, `/audit-logs` Export Panel + client WebCrypto SHA-256 verification, upgraded to `prisma@7.10.1` + `@prisma/adapter-pg@7.10.1` + `pg@8.23.1` + `prisma.config.ts` (`moduleFormat = "cjs"`, zero `.node` query-engine traces), fixed `42804` timestamp casts, `driverAdapterError` `P2002` extraction, sequential `tx` updates, IPv4-first DNS, `sslmode=verify-full`, & cloud `transactionOptions`, verified against local PG 18.6 (`10->150` VUs, `0%` `5xx`), `audit-staging` (`40/40` PG tests + live HTTP), and `157` total automated tests (`23` Vitest / `117` + `6` PG / `40`) — `Completed`
 - [x] Batch 1 Correctness Hardening (`ADR-024`) & `postinstall` Guard: Decoupled `GET /api/audit-logs/export` from `AuditLog` into append-only `AuditExport` + `AuditLog.seq` `IDENTITY` (`2000/5000` keyset pagination, `BigInt`-safe `listAuditLogs` projection, `level` + `--require-signature`), eliminated in-TX `25P02` aborts via `INSERT ... ON CONFLICT DO NOTHING` in `billing-service.ts` / `ward-admission-service.ts`, added `PaymentStatus.NO_CHARGE` + `409 NO_BILL_ITEMS` discharge gate + `409 CREDIT_BALANCE_REQUIRES_REFUND` refund guard, replaced `UhidCounter`/`BillCounter` with per-year `uhid_2026..2035_seq`/`bill_2026..2035_seq` + `SECURITY DEFINER` `next_uhid_seq(int)`/`next_bill_seq(int)`, added `"postinstall": "prisma generate"`, and verified all `31` suites / `167` tests (`24` Vitest / `122` + `7` PG / `45`), staging E2E under `hims_app`, and controlled production cutover — `Completed`
-- [x] Increment 1 Security, Property & CI Release Hardening (`ADR-025`): Added `fast-check` property suite, exhaustive `41`-handler `authz-matrix` coverage, bare `ON CONFLICT DO NOTHING` payment collision recovery, `99,999` sequence cap & `2035` headroom guards, protocol-gated `__Host-` cookies, React-cached `DOCTOR`-only join, failing-closed expiring `audit:deps` allowlist, `MAX_BOOKING_HORIZON_DAYS = 90`, `relationJoins` + in-TX `fetchFullBill(tx)` (`max=10 < 16` burst peak), R1–R8 export/scale/CI hardening, `scripts/cutover.sh`, and verified `35` suites / `182` tests — `Completed`
-- [x] Increment 2 Ledger Refunds, Atomic Login Reservation, DB Hash-Chain Trigger & Browser E2E CI (`ADR-026`): Added `PaymentKind` (`PAYMENT`/`REFUND`, `20261219000000`), `ADMIN` `payments:refund` (`POST /api/bills/[id]/refunds`) + Admin UI card, `Payment_refund_reason_required` CHECK & item-removal refund recovery; atomic `reserveLoginAttempt` pre-check before `User`/`bcrypt` lookup; `AuditChainState` + `SECURITY DEFINER` `trg_audit_log_seal_chain` (`20261219010000`, PG core `sha256` + `COLLATE "C"` `canonicalize_jsonb`) with TS parity verification; and automated Python Playwright `tests/e2e/verify_browser_e2e.py` (`375/768/1280` responsive + WCAG contrast/labels + 3-role E2E + WebCrypto check) gated by `browser-verify` in CI — verified **`36` suites / `188` tests** (`28` Vitest / `138` + `8` real PG / `50`) — `Completed`
-- [x] Increment 1 Delta, Pool Hardening & R1–R8 Closure (`ADR-025`): Added `fast-check` integer-paise + `NO_CHARGE`-with-payments property tests (`money-property.test.ts`), exhaustive `41`-handler `authz-matrix.test.ts` per-handler parity + genuine red-test proof, `MAX_BOOKING_HORIZON_DAYS = 90`, `relationJoins` + in-TX `fetchFullBill(tx)` (`8`-way burst peak `10` `< 16`, `max: 24` belt, reverted `connectionTimeoutMillis: 5000`, `5/5` streak `40/40`), single-fork direct-endpoint PG test config (`CC-01` `2..89d` + `slotAt`, randomized `gate3` slot probe), R1–R8 (`verifyPageSet`, Zod `INT8` cursor `400`, `MAX_UI_AUDIT_EXPORT_LIMIT = 3000`, `reltuples` tail estimate, `20261218030000` `hims_audit_reader` `AuditExport` `SELECT` + `AuditExport` `UPDATE`/`DELETE` ACL test, `verificationCommand` + `--allow-unsigned` docs, `5k`-row `verify:audit-scale` with `finally` purge, sequence headroom guard, `scripts/cutover.sh`, inverted CI `pg-verify` 2x `test:pg` + nightly `pg-staging`), and verified `35` suites / `182` tests (`28` Vitest / `135` + `7` PG / `47`) — `Completed`
+- [x] Increment 1 Security, Property, Pool Hardening & R1–R8 Closure (`ADR-025`): Added `fast-check` integer-paise & `NO_CHARGE` property suite (`money-property.test.ts`), exhaustive `41`-handler `authz-matrix` parity + red-test, bare `ON CONFLICT DO NOTHING` collision recovery, `99,999` cap & `2035` headroom guards, protocol-gated `__Host-` cookies, React-cached `DOCTOR`-only join, failing-closed expiring `audit:deps` allowlist, `MAX_BOOKING_HORIZON_DAYS = 90`, `relationJoins` + in-TX `fetchFullBill(tx)` (`8`-way burst peak `10 < 16`, `max: 24` belt, `5s` timeout, `5/5` streak), single-fork direct-endpoint PG config (`CC-01` `2..89d`, randomized `gate3` slot probe), R1–R8 (`verifyPageSet`, Zod `INT8` cursor `400`, `3000` cap, `reltuples` tail, `20261218030000` `AuditExport` `SELECT` + `UPDATE`/`DELETE` ACL test, `verificationCommand` + `--allow-unsigned` docs, `finally`-purged `verify:audit-scale`, `scripts/cutover.sh`, inverted `pg-verify` 2x `test:pg` + nightly `pg-staging`), verified `35` suites / `182` tests (`28` Vitest / `135` + `7` PG / `47`) — `Completed`
+- [~] Increment 2 Ledger Refunds, Atomic Login Reservation, Serialized DB Hash-Chain Trigger & Browser E2E CI (`ADR-026`): Added `PaymentKind` (`PAYMENT`/`REFUND`, `20261219000000`), `ADMIN` `payments:refund` (`POST /api/bills/[id]/refunds`) + Admin UI card, `Payment_refund_reason_required` CHECK & item-removal refund recovery; atomic `reserveLoginAttempt` pre-check before `User`/`bcrypt` lookup; `AuditChainState` + `SECURITY DEFINER` `trg_audit_log_seal_chain` (`20261219010000`, `20261219020000` serialized `NEW."seq"` inside `FOR UPDATE` lock, `20261219030000` non-rewinding sequence sync, `COLLATE "C"` `canonicalize_jsonb`, `pg_catalog.sha256`) verified across `8`-way `hims_app` barrier (`3x` consecutive `increment2.pg.test.ts` + `2x` consecutive full `8`-suite/`50`-test PG runs on `audit-staging`); Playwright `tests/e2e/verify_browser_e2e.py` (`browser-verify`) — `Staging verified (awaiting clean CI pass & final trigger rollout review on production)`

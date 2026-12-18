@@ -311,9 +311,7 @@ describe("Increment 2 — PaymentKind Refunds, Atomic Rate-Limit Reservation & A
     const spoofedRecord = "b".repeat(64);
     const edgeIds = [
       `inc2-edge-1-${uniq}`,
-      `inc2-edge-2-${uniq}`,
-      `inc2-edge-3-${uniq}`,
-      `inc2-edge-4-${uniq}`,
+      ...Array.from({ length: 8 }, (_, idx) => `inc2-conc-${idx}-${uniq}`),
     ];
     createdAuditIds.push(...edgeIds);
 
@@ -361,19 +359,21 @@ describe("Increment 2 — PaymentKind Refunds, Atomic Rate-Limit Reservation & A
       )
     );
 
-    // 3. Concurrent barrier inserts (default timestamps + mixed details) serialize linearly with zero chain forks
+    // 3. 8-way concurrent barrier inserts serialize seq and hash-chain order linearly with zero chain forks
     await runWithBarrier(
       edgeIds.slice(1).map((id, idx) => () =>
-        prisma.auditLog.create({
-          data: {
-            id,
-            actorUserId: idx % 2 === 0 ? adminActor.id : null,
-            action: `AUDIT_CONCURRENT_CHAIN_${idx}`,
-            entityType: "Bill",
-            entityId: `bill-conc-${idx}`,
-            details: { idx, arr: [1, "two", { k2: false, a: null }], z: 10, ab: 20 },
-          },
-        })
+        execAsApp((c) =>
+          c.auditLog.create({
+            data: {
+              id,
+              actorUserId: idx % 2 === 0 ? adminActor.id : null,
+              action: `AUDIT_CONCURRENT_CHAIN_${idx}`,
+              entityType: "Bill",
+              entityId: `bill-conc-${idx}`,
+              details: { idx, arr: [1, "two", { k2: false, a: null }], z: 10, ab: 20 },
+            },
+          })
+        )
       )
     );
 
@@ -381,11 +381,20 @@ describe("Increment 2 — PaymentKind Refunds, Atomic Rate-Limit Reservation & A
       where: { id: { in: edgeIds } },
       orderBy: { seq: "asc" },
     });
-    expect(rows).toHaveLength(4);
+    expect(rows).toHaveLength(9);
 
-    // Byte-for-byte parity across all 4 rows AND strict contiguous linking across concurrent barrier batch
+    // Explicitly assert 8 distinct strictly consecutive seq values (+1 monotonic increment)
+    const concRows = rows.slice(1);
+    const seqs = concRows.map((r) => r.seq);
+    expect(new Set(seqs.map((s) => s.toString())).size).toBe(8);
+    for (let i = 1; i < concRows.length; i++) {
+      expect(concRows[i].seq).toBe(concRows[i - 1].seq + BigInt(1));
+      expect(concRows[i].prevHash).toBe(concRows[i - 1].recordHash);
+    }
+
+    // Byte-for-byte parity across all 8 concurrent rows AND strict contiguous seq -> prevHash linking
     const parity = verifyDbAuditChain(
-      rows.slice(1).map((r) => ({
+      concRows.map((r) => ({
         id: r.id,
         dbSeq: r.seq,
         actorUserId: r.actorUserId,
@@ -401,8 +410,61 @@ describe("Increment 2 — PaymentKind Refunds, Atomic Rate-Limit Reservation & A
     );
     expect(parity, parity.errors.join("; ")).toEqual({
       ok: true,
-      verifiedCount: 3,
+      verifiedCount: 8,
       errors: [],
     });
+
+    // 4. Rolled-back transaction must NOT leak a gap in seq or poison AuditChainState for subsequent inserts
+    await expect(
+      prisma.$transaction(async (tx) => {
+        await tx.auditLog.create({
+          data: {
+            id: `inc2-aborted-${uniq}`,
+            actorUserId: adminActor.id,
+            action: "AUDIT_ABORTED_ROLLBACK_PROBE",
+            entityType: "Bill",
+            entityId: "bill-aborted",
+            details: { rolledBack: true },
+          },
+        });
+        throw new Error("SIMULATED_AUDIT_TX_ABORT");
+      })
+    ).rejects.toThrow("SIMULATED_AUDIT_TX_ABORT");
+
+    const postAbortId = `inc2-post-abort-${uniq}`;
+    createdAuditIds.push(postAbortId);
+    const postAbortRow = await execAsApp((c) =>
+      c.auditLog.create({
+        data: {
+          id: postAbortId,
+          actorUserId: adminActor.id,
+          action: "AUDIT_POST_ABORT_CONTINUITY",
+          entityType: "Bill",
+          entityId: "bill-post-abort",
+          details: { continuous: true },
+        },
+      })
+    );
+    expect(postAbortRow.seq).toBe(concRows[concRows.length - 1].seq + BigInt(1));
+    expect(postAbortRow.prevHash).toBe(concRows[concRows.length - 1].recordHash);
+
+    // 5. Sequence generator remains >= MAX(seq) without rewinding
+    const seqState = await prisma.$queryRaw<Array<{ last_val: bigint; is_called: boolean }>>`
+      SELECT last_value::bigint AS last_val, is_called FROM public."AuditLog_seq_seq"
+    `;
+    expect(seqState[0]?.is_called).toBe(true);
+    expect(seqState[0]?.last_val).toBeGreaterThanOrEqual(postAbortRow.seq);
+
+    // 6. Append-only protections remain enforced for hims_app & owner after trigger update
+    await expect(
+      execAsApp((c) =>
+        c.$executeRawUnsafe(`UPDATE "AuditLog" SET "action" = 'TAMPERED' WHERE "id" = '${postAbortId}'`)
+      )
+    ).rejects.toThrow(/42501|permission denied|append-only/i);
+    await expect(
+      execAsApp((c) =>
+        c.$executeRawUnsafe(`DELETE FROM "AuditLog" WHERE "id" = '${postAbortId}'`)
+      )
+    ).rejects.toThrow(/42501|permission denied|append-only/i);
   });
 });
