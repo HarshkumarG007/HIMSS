@@ -22,13 +22,16 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   Doctor: ["INSERT", "SELECT", "UPDATE"],
   Facility: ["INSERT", "SELECT", "UPDATE"],
   FacilityMembership: ["INSERT", "SELECT", "UPDATE"],
+  KioskDevice: ["INSERT", "SELECT", "UPDATE"],
   LoginAttempt: ["DELETE", "INSERT", "SELECT", "UPDATE"],
   Organization: ["INSERT", "SELECT", "UPDATE"],
   Patient: ["INSERT", "SELECT", "UPDATE"],
   Payment: ["INSERT", "SELECT"],
   PrescriptionItem: ["INSERT", "SELECT"],
   PriorityPolicy: ["INSERT", "SELECT", "UPDATE"],
+  QueueEvent: ["INSERT", "SELECT"],
   QueueSession: ["INSERT", "SELECT", "UPDATE"],
+  QueueToken: ["INSERT", "SELECT", "UPDATE"],
   Resource: ["INSERT", "SELECT", "UPDATE"],
   Room: ["INSERT", "SELECT", "UPDATE"],
   ScheduleException: ["INSERT", "SELECT", "UPDATE"],
@@ -104,7 +107,10 @@ async function main() {
               'load_session_user_context',
               'list_user_facilities',
               'record_anonymous_login_failure',
-              'create_user_with_membership'
+              'create_user_with_membership',
+              'resolve_kiosk_device',
+              'resolve_queue_token_by_code',
+              'resolve_active_facility_by_code'
             )
           ORDER BY routine_name
         `,
@@ -191,8 +197,8 @@ async function main() {
     assert(publicFuncs.length === 0, `PUBLIC still holds function grants: ${JSON.stringify(publicFuncs)}`);
     assert(
       appFuncs.map((f) => f.routine_name).join(",") ===
-        "create_user_with_membership,list_user_facilities,load_session_user_context,lookup_user_for_login,next_bill_seq,next_uhid_seq,record_anonymous_login_failure",
-      `hims_app must hold EXECUTE on all 7 SECURITY DEFINER helpers, got ${JSON.stringify(appFuncs)}`
+        "create_user_with_membership,list_user_facilities,load_session_user_context,lookup_user_for_login,next_bill_seq,next_uhid_seq,record_anonymous_login_failure,resolve_active_facility_by_code,resolve_kiosk_device,resolve_queue_token_by_code",
+      `hims_app must hold EXECUTE on all 10 SECURITY DEFINER helpers, got ${JSON.stringify(appFuncs)}`
     );
     assert(readerFuncs.length === 0, `hims_audit_reader must hold zero function grants: ${JSON.stringify(readerFuncs)}`);
     assert(publicSchema.length === 1, "Failed reading schema privileges");
@@ -243,7 +249,7 @@ async function main() {
     }
 
     console.log(
-      `PRIVILEGES OK: hims_app (27 operational/tenant tables; 6 append-only; 2 deletable; ${sequencePrivs.length} USAGE-only sequences; 7 SECURITY DEFINER helpers; 0 _prisma_migrations) & hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
+      `PRIVILEGES OK: hims_app (30 operational/tenant tables; 7 append-only; 2 deletable; ${sequencePrivs.length} USAGE-only sequences; 10 SECURITY DEFINER helpers; 0 _prisma_migrations) & hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
     );
   } finally {
     await prisma.$disconnect();

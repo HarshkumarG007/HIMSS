@@ -74,7 +74,9 @@ BEGIN
     "ScheduleTemplate",
     "ScheduleException",
     "SlotInstance",
-    "QueueSession"
+    "QueueSession",
+    "KioskDevice",
+    "QueueToken"
   TO "hims_app"';
 
   -- 2) hims_app: Read + Insert + Update + Delete strictly on pre-discharge line items & rate-limit buckets
@@ -90,7 +92,8 @@ BEGIN
     "Payment",
     "Consultation",
     "PrescriptionItem",
-    "Discharge"
+    "Discharge",
+    "QueueEvent"
   TO "hims_app"';
 
   IF to_regprocedure('public.canonicalize_jsonb(jsonb)') IS NOT NULL THEN
@@ -158,6 +161,18 @@ BEGIN
   IF to_regprocedure('public.list_user_facilities(text)') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.list_user_facilities(text) FROM PUBLIC, "hims_audit_reader"';
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.list_user_facilities(text) TO "hims_app"';
+  END IF;
+  IF to_regprocedure('public.resolve_kiosk_device(text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.resolve_kiosk_device(text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.resolve_kiosk_device(text) TO "hims_app"';
+  END IF;
+  IF to_regprocedure('public.resolve_queue_token_by_code(text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.resolve_queue_token_by_code(text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.resolve_queue_token_by_code(text) TO "hims_app"';
+  END IF;
+  IF to_regprocedure('public.resolve_active_facility_by_code(text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.resolve_active_facility_by_code(text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.resolve_active_facility_by_code(text) TO "hims_app"';
   END IF;
 
   -- 5) hims_audit_reader: Read-only SELECT strictly on AuditLog & AuditExport (0 PII/PHI/credential tables, 0 sequences, 0 mutations)

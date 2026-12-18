@@ -174,7 +174,44 @@ This document records **exact executed commands, CI runs, database migration sta
 
 ---
 
-## 7. Open Deferred Items (Human / Non-Code Sign-Offs)
+## 7. Phase 17 Slice B — Atomic OPD Token Engine, Hybrid Priority Queue, Kiosk Auth & `ETag`/`304` (`ADR-030` · `himss2-dev` ONLY)
+
+> **Isolation Note:** Strictly on branch `feat/himss-2-clinical-foundation` and isolated Neon branch `himss2-dev` (`br-lucky-queen-avvzdh6e`, PG 18). Zero changes to `main`, tag `v0.1.0-rc.1` (`06c03ca`), Vercel production, Neon `production`, `audit-staging`, or `pre-increment2-20261219`.
+
+### Schema, Migration & Rollback Drill (`19` Migrations on `himss2-dev`)
+- **Migration:** `20261222000000_opd_token_queue_engine` (strictly additive & backward-compatible with v0.1):
+  - Creates `5` enums (`AppointmentChannel`, `VisitType`, `QueueTokenStatus`, `QueuePriorityBand`, `QueueEventType`) and `3` multi-tenant `ENABLE` + `FORCE ROW LEVEL SECURITY` tables: `KioskDevice` (`SELECT/INSERT/UPDATE`), `QueueToken` (`SELECT/INSERT/UPDATE`), and strict append-only `QueueEvent` (`SELECT/INSERT` ONLY for `hims_app`).
+  - Evolves `Appointment`: nullable `createdById` guarded by SQL `CHECK` `Appt_actor_provenance` (`RECEPTION` requires `createdById`, `KIOSK` requires `kioskDeviceId`, `REMOTE_GUEST` requires `guestRefHash`), `slotId`, `departmentId`, `channel`, `visitType`, `idempotencyKey`/`requestHash` pair `CHECK`, `uniq_active_patient_slot`, and scopes legacy `uniq_doctor_active_appointment_slot` to `WHERE "slotId" IS NULL` so multi-patient `SlotInstance` bookings coexist with 1:1 v0.1 bookings.
+  - Provisions `3` narrow `SECURITY DEFINER` RPCs (`resolve_kiosk_device`, `resolve_queue_token_by_code`, `resolve_active_facility_by_code`) granted strictly to `hims_app` with pinned `search_path = public, pg_temp`.
+- **Rollback Drill (`prisma/sql/rollback-slice-b-queue.sql`):** Verified `SLICE B ROLLBACK DRILL OK: {"sliceBTablesLeft":0,"rlsTablesRemaining":26,"apptNewColsLeft":0,"sliceBFnsLeft":0,"sliceBEnumsLeft":0,"createdByIdNullable":"NO"}`, then cleanly re-deployed `20261222000000_opd_token_queue_engine`.
+- **Post-Re-Deploy Catalog & Drift Verification:**
+  - `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code`: **`No difference detected.`**
+  - `npx tsx scripts/apply-privilege-separation.ts`: **`PRIVILEGES APPLIED`**.
+  - `npm run verify:pg-objects`: **`PG_OBJECTS OK`** (`3` partial unique, `4` security/identity, `7` Gate 3 perf, `39` tenant unique/composite indexes, **`29` `ENABLE+FORCE RLS` tables with policies**, `2` payment idempotency indexes, `54` CHECK constraints, `21` sequences through `2035`, `12` `SECURITY DEFINER` helpers).
+  - `npm run verify:privileges`: **`PRIVILEGES OK`** (`hims_app`: `30` operational/tenant tables, **`7` append-only** incl. `QueueEvent`, `2` deletable, `21` USAGE-only sequences, **`10` `SECURITY DEFINER` helpers**, `0` `_prisma_migrations`; `hims_audit_reader`: `AuditLog` + `AuditExport` SELECT-only, `0` functions).
+
+### Automated Verification Matrix (`Slice B` + Concurrency & Regression Checks)
+- **Hot-Slot Lock Optimization Caught by Real-PG Burst:** First `16`-way WAN burst hit one `P2028` interactive transaction timeout (`25440ms`) behind `FOR UPDATE`; resolved in `src/services/queue-service.ts` by pre-validating metadata outside the lock, replacing 2-RTT lock+fetch with single-RTT `SELECT ... FOR UPDATE`, fast-failing full slots before touching `QueueSession`/`Appointment`, and asserting all `13` rejections carry exact `{ statusCode: 409, code: "SLOT_FULL" }`. Burst latency dropped from **`32.19s` -> `18.32s`** with zero `P2028` errors.
+- **`npm run typecheck && npm run lint && npm run build:webpack`:** Exit `0` (`0` errors, `0` warnings).
+- **`npx vitest run`:** **`32` files / `161` tests passed** (`2.22s`), incl. new `tests/unit/queue-policy.test.ts` (`4` tests) and expanded **`74`-handler** `tests/integration/authz-matrix.test.ts` (`100%` parity across all `9` new Slice B route files; `public/queue/[code]` & `public/display/[facilityCode]` explicitly allowlisted).
+- **Real PostgreSQL (`himss2-dev` direct endpoint, `4/4` suites / `26/26` tests):**
+  - `tests/pg/privilege-separation.pg.test.ts`: **`6/6` passed** (`109.36s`).
+  - `tests/pg/tenant-rls.pg.test.ts`: **`8/8` passed** (`47.17s`).
+  - `tests/pg/slice-b-queue.pg.test.ts` (`queue-service.ts` executed as **`hims_app`**): **`4/4` passed** (`164.41s`) — **`16`-way concurrent barrier burst for last `3` seats** (`3` wins, `13` exact `409 SLOT_FULL`, `0` oversells, `0` duplicate `tokenSeq`), idempotent replay + exact-once cancel release, anti-starvation `ONSITE -> ONSITE -> FOLLOW_UP -> ONSITE` + `ESCALATE` clinical-only override (`RECEPTION` `403`), zero-PII tracker & TV board, `KioskDevice` auth (`createdById = NULL`) + immediate revocation, RLS isolation, append-only `QueueEvent` `42501`, and `hims_audit_reader` `42501`.
+  - `tests/pg/gate2-concurrency.pg.test.ts` (as `neondb_owner`, verifying scoped `uniq_doctor_active_appointment_slot` + `CC-01`..`CC-04` + triggers + last-admin races): **`8/8` passed** (`91.53s`).
+- **Live HTTP Smoke Test (`hims_app` on Neon PgBouncer `-pooler`, `task-9901`):**
+  - `GET /api/public/display/MAIN` -> **`200`** (`ETag: W/"q-fac_default-v0-2026-12-19"`, `Cache-Control: public, s-maxage=2, stale-while-revalidate=5`, zero PHI).
+  - Repeat with `If-None-Match` -> **`304 Not Modified`**.
+  - `GET /api/public/queue/nonexistentcode123456` -> **`404`**.
+  - `POST /api/tokens/issue` unauthenticated -> **`401`**; invalid `x-kiosk-token` -> **`401`**.
+- **Post-Run Consistency Checks (`himss2-dev`):**
+  - `npm run verify:invariants`: **`INVARIANTS OK: 9 occupied bed(s) == 9 active admission(s); 29 bill(s) and 132 AuditLog trigger hash(es) verified cleanly.`**
+  - `npm run audit:verify:exports` (as `hims_audit_reader`, `org_default` / `fac_default`): **`AUDIT EXPORTS RECONCILED OK: verified 10 COMPLETE export checkpoint(s).`**
+- **Minor Note for Slice C:** `getPublicTokenTrackerByCode` issues `Promise.all` inside one `withTenantRead` tx, emitting a harmless `pg@8` deprecation warning for pipelined queries on a single `pg.Client`; serialize inside tx during Slice C polish before `pg@9`.
+
+---
+
+## 8. Open Deferred Items (Human / Non-Code Sign-Offs)
 - **Optional Voiceover Narration:** Silent captioned `1m54s` MP4 walkthrough is recorded in `docs/walkthrough/`; record personal voiceover/upload URL into `docs/submission.md` when ready.
 - **Dev-Only Transitive Advisory:** `effect <=3.22.0` (`GHSA-7589-6fvf-x4pw`) under `prisma -> @prisma/config` (allowlisted until `2027-03-31`; never bundled into runtime).
 - **Pre-Production Clinical/Compliance Sign-Off:** See [docs/compliance/ENTERPRISE_READINESS_CHECKLIST.md](compliance/ENTERPRISE_READINESS_CHECKLIST.md) (manual NVDA/VoiceOver/TalkBack review, external `180`-day CERT-In SIEM log archival, scheduled automated DR drills, private Vercel/Neon IAM review, and formal `DPDP Act 2023` governance).

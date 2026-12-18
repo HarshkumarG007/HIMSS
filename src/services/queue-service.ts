@@ -1,0 +1,1269 @@
+import { Prisma, type AppointmentChannel, type QueueEventType, type QueuePriorityBand, type QueueTokenStatus, type VisitType } from "@/generated/prisma/client";
+import { prisma, withTenantRead, withTenantTransaction } from "@/lib/prisma";
+import {
+  lockAppointmentForUpdate,
+  lockQueueSessionForUpdate,
+  lockQueueTokenForUpdate,
+  lockSlotInstanceForUpdate,
+} from "@/lib/db-locks";
+import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
+import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { requireTenantContext } from "@/lib/tenant";
+import type { AuthenticatedKioskDevice } from "@/lib/kiosk-auth";
+import {
+  DEFAULT_MAX_CONSECUTIVE_ONSITE,
+  assertTokenTransitionAllowed,
+  buildQueueEtag,
+  computeEtaRangeMinutes,
+  computeNextConsecutiveOnsite,
+  formatTokenDisplay,
+  generateOpaqueTokenAndHash,
+  hashOpaqueToken,
+  hashRequestPayload,
+  isReleasableTerminalStatus,
+  rankWaitingQueue,
+  resolvePriorityBand,
+  selectQuotaBucket,
+  type QuotaBucket,
+} from "@/lib/queue-policy";
+import { deriveDepartmentPrefix, getLocalDateKey, assertIanaTimezone } from "@/lib/timezone";
+
+export type TokenIssuerPrincipal =
+  | { kind: "STAFF"; actor: AuthenticatedUser }
+  | { kind: "KIOSK"; device: AuthenticatedKioskDevice };
+
+const RETRYABLE_PG_CODES = new Set(["40001", "40P01", "55P03"]);
+
+function isRetryableContentionError(error: unknown): boolean {
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    if (error.code === "P2034") return true;
+    const meta = error.meta as { code?: unknown; driverAdapterError?: { cause?: { originalCode?: unknown } } } | undefined;
+    const pgCode =
+      typeof meta?.code === "string"
+        ? meta.code
+        : typeof meta?.driverAdapterError?.cause?.originalCode === "string"
+          ? meta.driverAdapterError.cause.originalCode
+          : null;
+    if (pgCode && RETRYABLE_PG_CODES.has(pgCode)) return true;
+  }
+  const msg = error instanceof Error ? error.message : "";
+  return /40001|40P01|55P03|deadlock detected|could not serialize|lock not available/i.test(msg);
+}
+
+function getUniqueConstraintTarget(error: unknown): string {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+    return JSON.stringify(error.meta ?? "") + " " + error.message;
+  }
+  return "";
+}
+
+async function withRetryableQueueTx<T>(fn: () => Promise<T>, maxAttempts = 3): Promise<T> {
+  let attempt = 0;
+  for (;;) {
+    attempt += 1;
+    try {
+      return await fn();
+    } catch (error) {
+      if (attempt >= maxAttempts || !isRetryableContentionError(error)) {
+        throw error;
+      }
+      const jitterMs = 20 + Math.floor(Math.random() * 60);
+      await new Promise((resolve) => setTimeout(resolve, jitterMs * attempt));
+    }
+  }
+}
+
+async function resolveMaxConsecutiveOnsite(
+  tx: Prisma.TransactionClient,
+  departmentId: string
+): Promise<number> {
+  const deptPolicy = await tx.priorityPolicy.findFirst({
+    where: { departmentId, active: true },
+    select: { maxConsecutiveOnsite: true },
+  });
+  if (deptPolicy) return deptPolicy.maxConsecutiveOnsite;
+
+  const facPolicy = await tx.priorityPolicy.findFirst({
+    where: { departmentId: null, active: true },
+    select: { maxConsecutiveOnsite: true },
+  });
+  return facPolicy?.maxConsecutiveOnsite ?? DEFAULT_MAX_CONSECUTIVE_ONSITE;
+}
+
+function bucketIncrementData(bucket: QuotaBucket): Prisma.SlotInstanceUpdateInput {
+  switch (bucket) {
+    case "ONSITE":
+      return { onsiteBooked: { increment: 1 } };
+    case "FOLLOWUP":
+      return { followupBooked: { increment: 1 } };
+    case "REMOTE":
+      return { remoteBooked: { increment: 1 } };
+    case "SHARED":
+      return { sharedBooked: { increment: 1 } };
+  }
+}
+
+function bucketDecrementData(
+  bucket: string,
+  slot: {
+    onsiteBooked: number;
+    followupBooked: number;
+    remoteBooked: number;
+    sharedBooked: number;
+  }
+): Prisma.SlotInstanceUpdateInput {
+  switch (bucket) {
+    case "ONSITE":
+      return { onsiteBooked: Math.max(0, slot.onsiteBooked - 1) };
+    case "FOLLOWUP":
+      return { followupBooked: Math.max(0, slot.followupBooked - 1) };
+    case "REMOTE":
+      return { remoteBooked: Math.max(0, slot.remoteBooked - 1) };
+    case "SHARED":
+    default:
+      return { sharedBooked: Math.max(0, slot.sharedBooked - 1) };
+  }
+}
+
+export async function createKioskDevice(
+  input: { deviceCode: string; label: string; departmentId?: string | null },
+  actor: AuthenticatedUser
+) {
+  const verified = assertPermission(actor, "kiosks:manage");
+  const tenant = requireTenantContext(verified);
+  const { rawToken, tokenHash } = generateOpaqueTokenAndHash(32);
+
+  try {
+    return await withTenantTransaction(tenant, async (tx) => {
+      if (input.departmentId) {
+        const dep = await tx.department.findUnique({
+          where: { id: input.departmentId },
+          select: { id: true },
+        });
+        if (!dep) throw notFound("Department not found in active facility");
+      }
+
+      const device = await tx.kioskDevice.create({
+        data: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+          departmentId: input.departmentId ?? null,
+          deviceCode: input.deviceCode.toUpperCase(),
+          label: input.label,
+          tokenHash,
+          active: true,
+          createdById: verified.id,
+        },
+        select: {
+          id: true,
+          organizationId: true,
+          facilityId: true,
+          departmentId: true,
+          deviceCode: true,
+          label: true,
+          active: true,
+          createdAt: true,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+          actorUserId: verified.id,
+          action: "KIOSK_DEVICE_CREATED",
+          entityType: "KioskDevice",
+          entityId: device.id,
+          details: {
+            deviceCode: device.deviceCode,
+            label: device.label,
+            departmentId: device.departmentId,
+          },
+        },
+      });
+
+      return { device, plainTokenOnce: rawToken };
+    });
+  } catch (error) {
+    if (getUniqueConstraintTarget(error).includes("KioskDevice_fac_code_key")) {
+      throw conflict("A kiosk device with this code already exists in this facility", "DUPLICATE_KIOSK_CODE");
+    }
+    throw error;
+  }
+}
+
+export async function listKioskDevices(actor: AuthenticatedUser) {
+  const verified = assertPermission(actor, "schedules:read");
+  const tenant = requireTenantContext(verified);
+  return withTenantRead(tenant, (tx) =>
+    tx.kioskDevice.findMany({
+      orderBy: [{ active: "desc" }, { deviceCode: "asc" }],
+      select: {
+        id: true,
+        organizationId: true,
+        facilityId: true,
+        departmentId: true,
+        deviceCode: true,
+        label: true,
+        active: true,
+        lastSeenAt: true,
+        revokedAt: true,
+        createdAt: true,
+        department: { select: { id: true, code: true, name: true } },
+      },
+    })
+  );
+}
+
+export async function revokeKioskDevice(deviceId: string, actor: AuthenticatedUser) {
+  const verified = assertPermission(actor, "kiosks:manage");
+  const tenant = requireTenantContext(verified);
+  return withTenantTransaction(tenant, async (tx) => {
+    const existing = await tx.kioskDevice.findUnique({
+      where: { id: deviceId },
+      select: { id: true, deviceCode: true, active: true },
+    });
+    if (!existing) throw notFound("Kiosk device not found");
+    const updated = await tx.kioskDevice.update({
+      where: { id: deviceId },
+      data: { active: false, revokedAt: new Date() },
+      select: {
+        id: true,
+        deviceCode: true,
+        label: true,
+        active: true,
+        revokedAt: true,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        actorUserId: verified.id,
+        action: "KIOSK_DEVICE_REVOKED",
+        entityType: "KioskDevice",
+        entityId: deviceId,
+        details: { deviceCode: existing.deviceCode },
+      },
+    });
+    return updated;
+  });
+}
+
+export interface IssueTokenInput {
+  slotId: string;
+  patientId: string;
+  visitType: VisitType;
+  channel: Exclude<AppointmentChannel, "REMOTE_GUEST">;
+  reason: string;
+  autoCheckIn?: boolean;
+  idempotencyKey?: string;
+}
+
+export async function issueTokenForSlot(
+  input: IssueTokenInput,
+  principal: TokenIssuerPrincipal
+) {
+  let tenant: { organizationId: string; facilityId: string; userId?: string | null };
+  let effectiveChannel: AppointmentChannel;
+  let staffUserId: string | null = null;
+  let kioskDeviceId: string | null = null;
+
+  if (principal.kind === "STAFF") {
+    const verified = assertPermission(principal.actor, "appointments:write");
+    tenant = requireTenantContext(verified);
+    staffUserId = verified.id;
+    effectiveChannel = input.channel === "KIOSK" ? "RECEPTION" : input.channel;
+  } else {
+    tenant = {
+      organizationId: principal.device.organizationId,
+      facilityId: principal.device.facilityId,
+      userId: null,
+    };
+    kioskDeviceId = principal.device.id;
+    effectiveChannel = "KIOSK";
+  }
+
+  const idemKey = input.idempotencyKey?.trim() || null;
+  const reqHash = idemKey
+    ? hashRequestPayload({
+        slotId: input.slotId,
+        patientId: input.patientId,
+        visitType: input.visitType,
+        channel: effectiveChannel,
+        reason: input.reason.trim(),
+      })
+    : null;
+
+  const autoCheckIn =
+    input.autoCheckIn ?? (effectiveChannel === "KIOSK" || effectiveChannel === "RECEPTION");
+
+  return withRetryableQueueTx(async () => {
+    try {
+        // Pre-validate read-only metadata outside the write lock to keep lock hold time minimal
+        const slotRef = await withTenantRead(tenant, (rtx) =>
+          rtx.slotInstance.findUnique({
+            where: { id: input.slotId },
+            select: {
+              id: true,
+              departmentId: true,
+              doctorId: true,
+              roomId: true,
+              serviceDateLocal: true,
+              timezone: true,
+              status: true,
+              department: { select: { code: true, name: true } },
+              doctor: { select: { active: true } },
+            },
+          })
+        );
+        const patientRef = await withTenantRead(tenant, (rtx) =>
+          rtx.patient.findUnique({
+            where: { id: input.patientId },
+            select: { id: true },
+          })
+        );
+
+        if (!slotRef) throw notFound("Selected slot not found");
+        if (principal.kind === "KIOSK" && principal.device.departmentId && slotRef.departmentId !== principal.device.departmentId) {
+          throw forbidden("Kiosk device is not authorized for this department");
+        }
+        if (!slotRef.doctor.active) {
+          throw unprocessable("Cannot issue token for an inactive doctor", "DOCTOR_INACTIVE");
+        }
+        if (!patientRef) throw notFound("Selected patient not found");
+
+        // Ensure QueueSession exists BEFORE acquiring the SlotInstance row lock
+        let sessionId: string;
+        const preSession = await withTenantRead(tenant, (rtx) =>
+          rtx.queueSession.findUnique({
+            where: {
+              facilityId_doctorId_serviceDateLocal: {
+                facilityId: tenant.facilityId,
+                doctorId: slotRef.doctorId,
+                serviceDateLocal: slotRef.serviceDateLocal,
+              },
+            },
+            select: { id: true },
+          })
+        );
+        if (preSession) {
+          sessionId = preSession.id;
+        } else {
+          sessionId = await withTenantTransaction(tenant, async (stx) => {
+            await stx.queueSession.createMany({
+              data: [
+                {
+                  organizationId: tenant.organizationId,
+                  facilityId: tenant.facilityId,
+                  departmentId: slotRef.departmentId,
+                  doctorId: slotRef.doctorId,
+                  roomId: slotRef.roomId,
+                  serviceDateLocal: slotRef.serviceDateLocal,
+                  timezone: slotRef.timezone,
+                  tokenPrefix: deriveDepartmentPrefix(slotRef.department.code),
+                },
+              ],
+              skipDuplicates: true,
+            });
+            const found = await stx.queueSession.findUniqueOrThrow({
+              where: {
+                facilityId_doctorId_serviceDateLocal: {
+                  facilityId: tenant.facilityId,
+                  doctorId: slotRef.doctorId,
+                  serviceDateLocal: slotRef.serviceDateLocal,
+                },
+              },
+              select: { id: true },
+            });
+            return found.id;
+          });
+        }
+
+      return await withTenantTransaction(tenant, async (tx) => {
+        // Canonical Lock Order #1: single RTT SELECT ... FOR UPDATE returning the authoritative row
+        const lockedSlots = await tx.$queryRaw<
+          Array<{
+            id: string;
+            departmentId: string;
+            doctorId: string;
+            startAt: Date;
+            status: string;
+            effectiveCapacity: number;
+            onsiteQuota: number;
+            followupQuota: number;
+            remoteQuota: number;
+            onsiteBooked: number;
+            followupBooked: number;
+            remoteBooked: number;
+            sharedBooked: number;
+            releaseAt: Date;
+          }>
+        >`
+          SELECT
+            "id", "departmentId", "doctorId", "startAt", "status"::text AS "status",
+            "effectiveCapacity", "onsiteQuota", "followupQuota", "remoteQuota",
+            "onsiteBooked", "followupBooked", "remoteBooked", "sharedBooked", "releaseAt"
+          FROM "SlotInstance"
+          WHERE "id" = ${slotRef.id}
+          FOR UPDATE
+        `;
+        const slot = lockedSlots[0];
+        if (!slot) throw notFound("Selected slot not found");
+
+        // Re-check idempotency inside the SlotInstance lock (handles simultaneous identical keys)
+        if (idemKey && reqHash) {
+          const priorAfterLock = await tx.appointment.findUnique({
+            where: {
+              facilityId_idempotencyKey: {
+                facilityId: tenant.facilityId,
+                idempotencyKey: idemKey,
+              },
+            },
+            include: { queueToken: true },
+          });
+          if (priorAfterLock) {
+            if (priorAfterLock.requestHash !== reqHash) {
+              throw conflict(
+                "Idempotency key was already used for a different token request",
+                "IDEMPOTENCY_KEY_MISMATCH"
+              );
+            }
+            if (!priorAfterLock.queueToken) {
+              throw conflict("Prior appointment exists without queue token", "INCOMPLETE_PRIOR_TOKEN");
+            }
+            return {
+              replayed: true as const,
+              appointment: priorAfterLock,
+              token: priorAfterLock.queueToken,
+              accessCodeOnce: null as string | null,
+            };
+          }
+        }
+
+        if (slot.status !== "OPEN") {
+          throw conflict(`Selected slot is ${slot.status.toLowerCase()} and not accepting tokens`, "SLOT_NOT_OPEN");
+        }
+
+        // Fast-fail full slots immediately before touching QueueSession/Appointment (minimizes lock hold!)
+        const now = new Date();
+        const bucket = selectQuotaBucket(slot, effectiveChannel, input.visitType, now);
+
+        // Canonical Lock Order #2: single RTT SELECT ... FOR UPDATE on QueueSession
+        const lockedSessions = await tx.$queryRaw<
+          Array<{
+            id: string;
+            status: string;
+            tokenPrefix: string;
+            lastTokenSeq: number;
+          }>
+        >`
+          SELECT "id", "status"::text AS "status", "tokenPrefix", "lastTokenSeq"
+          FROM "QueueSession"
+          WHERE "id" = ${sessionId}
+          FOR UPDATE
+        `;
+        const lockedSession = lockedSessions[0];
+        if (!lockedSession) throw notFound("Queue session not found");
+        if (lockedSession.status === "CLOSED") {
+          throw conflict("Queue session for this doctor/date is closed", "QUEUE_SESSION_CLOSED");
+        }
+
+        const nextSeq = lockedSession.lastTokenSeq + 1;
+        const tokenDisplay = formatTokenDisplay(lockedSession.tokenPrefix, nextSeq);
+        const priorityBand = resolvePriorityBand(effectiveChannel, input.visitType);
+        const { rawToken: rawAccessCode, tokenHash: accessCodeHash } = generateOpaqueTokenAndHash(24);
+        const initialTokenStatus: QueueTokenStatus = autoCheckIn ? "WAITING" : "ISSUED";
+
+        const appointment = await tx.appointment.create({
+          data: {
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            departmentId: slot.departmentId,
+            patientId: input.patientId,
+            doctorId: slot.doctorId,
+            slotId: slot.id,
+            kioskDeviceId,
+            department: slotRef.department.name,
+            scheduledAt: slot.startAt,
+            reason: input.reason.trim(),
+            channel: effectiveChannel,
+            visitType: input.visitType,
+            idempotencyKey: idemKey,
+            requestHash: reqHash,
+            status: autoCheckIn ? "CHECKED_IN" : "BOOKED",
+            createdById: staffUserId,
+          },
+        });
+
+        await tx.slotInstance.update({
+          where: { id: slot.id },
+          data: bucketIncrementData(bucket),
+        });
+        await tx.queueSession.update({
+          where: { id: lockedSession.id },
+          data: { lastTokenSeq: nextSeq, version: { increment: 1 } },
+        });
+        if (kioskDeviceId) {
+          await tx.kioskDevice.update({
+            where: { id: kioskDeviceId },
+            data: { lastSeenAt: now },
+          });
+        }
+
+        const token = await tx.queueToken.create({
+          data: {
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            departmentId: slot.departmentId,
+            doctorId: slot.doctorId,
+            queueSessionId: lockedSession.id,
+            slotId: slot.id,
+            appointmentId: appointment.id,
+            patientId: input.patientId,
+            tokenSeq: nextSeq,
+            tokenDisplay,
+            accessCodeHash,
+            channel: effectiveChannel,
+            visitType: input.visitType,
+            priorityBand,
+            effectiveQuotaBucket: bucket,
+            status: initialTokenStatus,
+            checkedInAt: autoCheckIn ? now : null,
+          },
+        });
+
+        await tx.queueEvent.create({
+          data: {
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            queueSessionId: lockedSession.id,
+            tokenId: token.id,
+            eventType: autoCheckIn ? "CHECKED_IN" : "TOKEN_ISSUED",
+            fromStatus: null,
+            toStatus: initialTokenStatus,
+            actorUserId: staffUserId,
+            actorKioskId: kioskDeviceId,
+            metadata: {
+              channel: effectiveChannel,
+              visitType: input.visitType,
+              priorityBand,
+              bucket,
+              tokenDisplay,
+            },
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            actorUserId: staffUserId,
+            action: "QUEUE_TOKEN_ISSUED",
+            entityType: "QueueToken",
+            entityId: token.id,
+            details: {
+              queueSessionId: lockedSession.id,
+              slotId: slot.id,
+              tokenSeq: nextSeq,
+              tokenDisplay,
+              channel: effectiveChannel,
+              visitType: input.visitType,
+              priorityBand,
+              bucket,
+              kioskDeviceId,
+              autoCheckIn,
+            },
+          },
+        });
+
+        return {
+          replayed: false as const,
+          appointment,
+          token,
+          accessCodeOnce: rawAccessCode,
+        };
+      });
+    } catch (error) {
+      const target = getUniqueConstraintTarget(error);
+      if (target.includes("uniq_active_patient_slot")) {
+        throw conflict("Patient already holds an active token in this slot", "DUPLICATE_PATIENT_SLOT_BOOKING");
+      }
+      if (target.includes("QueueTok_sess_seq_key")) {
+        throw conflict("Concurrent token allocation conflict; please retry", "TOKEN_SEQ_CONFLICT");
+      }
+      throw error;
+    }
+  });
+}
+
+export async function checkInToken(tokenId: string, actor: AuthenticatedUser) {
+  const verified = assertPermission(actor, "queue:operate");
+  const tenant = requireTenantContext(verified);
+
+  return withTenantTransaction(tenant, async (tx) => {
+    const ref = await tx.queueToken.findUnique({
+      where: { id: tokenId },
+      select: { id: true, queueSessionId: true, appointmentId: true, doctorId: true },
+    });
+    if (!ref) throw notFound("Queue token not found");
+    if (verified.role === "DOCTOR" && ref.doctorId !== verified.doctorId) {
+      throw forbidden("Doctors may only check in tokens assigned to their own queue");
+    }
+
+    // Canonical Lock Order: QueueSession -> Appointment -> QueueToken
+    await lockQueueSessionForUpdate(tx, ref.queueSessionId);
+    await lockAppointmentForUpdate(tx, ref.appointmentId);
+    await lockQueueTokenForUpdate(tx, ref.id);
+
+    const token = await tx.queueToken.findUniqueOrThrow({ where: { id: ref.id } });
+    assertTokenTransitionAllowed(token.status, "WAITING");
+
+    const now = new Date();
+    const updated = await tx.queueToken.update({
+      where: { id: token.id },
+      data: {
+        status: "WAITING",
+        checkedInAt: token.checkedInAt ?? now,
+      },
+    });
+    await tx.appointment.update({
+      where: { id: token.appointmentId },
+      data: { status: "CHECKED_IN" },
+    });
+    await tx.queueSession.update({
+      where: { id: token.queueSessionId },
+      data: { version: { increment: 1 } },
+    });
+    await tx.queueEvent.create({
+      data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        queueSessionId: token.queueSessionId,
+        tokenId: token.id,
+        eventType: "CHECKED_IN",
+        fromStatus: token.status,
+        toStatus: "WAITING",
+        actorUserId: verified.id,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        actorUserId: verified.id,
+        action: "QUEUE_TOKEN_CHECKED_IN",
+        entityType: "QueueToken",
+        entityId: token.id,
+        details: { fromStatus: token.status, toStatus: "WAITING" },
+      },
+    });
+    return updated;
+  });
+}
+
+export async function callNextToken(queueSessionId: string, actor: AuthenticatedUser) {
+  const verified = assertPermission(actor, "queue:operate");
+  const tenant = requireTenantContext(verified);
+
+  return withTenantTransaction(tenant, async (tx) => {
+    const ref = await tx.queueSession.findUnique({
+      where: { id: queueSessionId },
+      select: { id: true, doctorId: true, departmentId: true },
+    });
+    if (!ref) throw notFound("Queue session not found");
+    if (verified.role === "DOCTOR" && ref.doctorId !== verified.doctorId) {
+      throw forbidden("Doctors may only call next inside their own queue session");
+    }
+
+    await lockQueueSessionForUpdate(tx, ref.id);
+    const session = await tx.queueSession.findUniqueOrThrow({ where: { id: ref.id } });
+    if (session.status !== "OPEN") {
+      throw conflict(`Queue session is ${session.status.toLowerCase()}`, "QUEUE_SESSION_NOT_OPEN");
+    }
+
+    const waiting = await tx.queueToken.findMany({
+      where: { queueSessionId: session.id, status: "WAITING" },
+    });
+    if (waiting.length === 0) {
+      return { called: null, sessionVersion: session.version, consecutiveOnsiteServed: session.consecutiveOnsiteServed };
+    }
+
+    const maxConsecutiveOnsite = await resolveMaxConsecutiveOnsite(tx, session.departmentId);
+    const ranked = rankWaitingQueue(
+      waiting,
+      maxConsecutiveOnsite,
+      session.consecutiveOnsiteServed
+    );
+    const winner = ranked[0];
+    await lockQueueTokenForUpdate(tx, winner.id);
+
+    const now = new Date();
+    const nextStreak = computeNextConsecutiveOnsite(
+      session.consecutiveOnsiteServed,
+      winner
+    );
+
+    const updatedToken = await tx.queueToken.update({
+      where: { id: winner.id },
+      data: {
+        status: "CALLED",
+        calledAt: now,
+        callCount: { increment: 1 },
+      },
+    });
+    const updatedSession = await tx.queueSession.update({
+      where: { id: session.id },
+      data: {
+        currentTokenId: winner.id,
+        consecutiveOnsiteServed: nextStreak,
+        version: { increment: 1 },
+      },
+    });
+    await tx.queueEvent.create({
+      data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        queueSessionId: session.id,
+        tokenId: winner.id,
+        eventType: "CALLED",
+        fromStatus: "WAITING",
+        toStatus: "CALLED",
+        actorUserId: verified.id,
+        metadata: {
+          priorityBand: winner.priorityBand,
+          isEmergency: winner.isEmergency,
+          maxConsecutiveOnsite,
+          prevStreak: session.consecutiveOnsiteServed,
+          nextStreak,
+        },
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        actorUserId: verified.id,
+        action: "QUEUE_TOKEN_CALLED",
+        entityType: "QueueToken",
+        entityId: winner.id,
+        details: {
+          queueSessionId: session.id,
+          tokenDisplay: winner.tokenDisplay,
+          priorityBand: winner.priorityBand,
+          isEmergency: winner.isEmergency,
+          nextStreak,
+        },
+      },
+    });
+
+    return {
+      called: updatedToken,
+      sessionVersion: updatedSession.version,
+      consecutiveOnsiteServed: updatedSession.consecutiveOnsiteServed,
+    };
+  });
+}
+
+export type QueueTokenAction =
+  | "RECALL"
+  | "HOLD"
+  | "RESUME"
+  | "START_CONSULT"
+  | "COMPLETE"
+  | "ESCALATE"
+  | "NO_SHOW"
+  | "CANCEL";
+
+export async function transitionQueueToken(
+  tokenId: string,
+  action: QueueTokenAction,
+  reason: string | undefined,
+  actor: AuthenticatedUser
+) {
+  const verified = assertPermission(
+    actor,
+    action === "ESCALATE" ? "queue:escalate" : "queue:operate"
+  );
+  const tenant = requireTenantContext(verified);
+
+  return withTenantTransaction(tenant, async (tx) => {
+    const ref = await tx.queueToken.findUnique({
+      where: { id: tokenId },
+      select: {
+        id: true,
+        slotId: true,
+        queueSessionId: true,
+        appointmentId: true,
+        doctorId: true,
+      },
+    });
+    if (!ref) throw notFound("Queue token not found");
+    if (verified.role === "DOCTOR" && ref.doctorId !== verified.doctorId) {
+      throw forbidden("Doctors may only modify tokens in their own queue");
+    }
+
+    const willRelease = action === "CANCEL" || action === "NO_SHOW";
+
+    // Strict Canonical Lock Order: SlotInstance -> QueueSession -> Appointment -> QueueToken
+    if (willRelease) {
+      await lockSlotInstanceForUpdate(tx, ref.slotId);
+    }
+    await lockQueueSessionForUpdate(tx, ref.queueSessionId);
+    await lockAppointmentForUpdate(tx, ref.appointmentId);
+    await lockQueueTokenForUpdate(tx, ref.id);
+
+    const token = await tx.queueToken.findUniqueOrThrow({ where: { id: ref.id } });
+    const session = await tx.queueSession.findUniqueOrThrow({ where: { id: ref.queueSessionId } });
+    const now = new Date();
+
+    let nextStatus: QueueTokenStatus = token.status;
+    let eventType: QueueEventType = "NOTE";
+    const tokenPatch: Prisma.QueueTokenUpdateInput = {};
+    const sessionPatch: Prisma.QueueSessionUpdateInput = { version: { increment: 1 } };
+
+    switch (action) {
+      case "RECALL":
+        if (token.status !== "CALLED") {
+          throw unprocessable("Only CALLED tokens can be recalled", "INVALID_TOKEN_TRANSITION");
+        }
+        tokenPatch.calledAt = now;
+        tokenPatch.callCount = { increment: 1 };
+        eventType = "RECALLED";
+        break;
+      case "HOLD":
+        nextStatus = "ON_HOLD";
+        assertTokenTransitionAllowed(token.status, nextStatus);
+        tokenPatch.status = nextStatus;
+        if (session.currentTokenId === token.id) sessionPatch.currentTokenId = null;
+        eventType = "HELD";
+        break;
+      case "RESUME":
+        nextStatus = "WAITING";
+        assertTokenTransitionAllowed(token.status, nextStatus);
+        tokenPatch.status = nextStatus;
+        tokenPatch.checkedInAt = token.checkedInAt ?? now;
+        eventType = "RESUMED";
+        break;
+      case "START_CONSULT":
+        nextStatus = "IN_CONSULTATION";
+        assertTokenTransitionAllowed(token.status, nextStatus);
+        tokenPatch.status = nextStatus;
+        tokenPatch.consultStartedAt = now;
+        sessionPatch.currentTokenId = token.id;
+        eventType = "CONSULT_STARTED";
+        break;
+      case "COMPLETE":
+        nextStatus = "COMPLETED";
+        assertTokenTransitionAllowed(token.status, nextStatus);
+        tokenPatch.status = nextStatus;
+        tokenPatch.completedAt = now;
+        if (session.currentTokenId === token.id) sessionPatch.currentTokenId = null;
+        if (token.consultStartedAt) {
+          const elapsed = Math.round((now.getTime() - token.consultStartedAt.getTime()) / 1000);
+          if (elapsed >= 60 && elapsed <= 7200) {
+            const smoothed = Math.round(session.avgConsultSeconds * 0.7 + elapsed * 0.3);
+            sessionPatch.avgConsultSeconds = Math.max(60, Math.min(7200, smoothed));
+          }
+        }
+        await tx.appointment.update({
+          where: { id: token.appointmentId },
+          data: { status: "COMPLETED" },
+        });
+        eventType = "COMPLETED";
+        break;
+      case "ESCALATE": {
+        if (token.status === "COMPLETED" || token.status === "CANCELLED" || token.status === "NO_SHOW") {
+          throw conflict("Cannot escalate a finalized token", "TOKEN_ALREADY_FINALIZED");
+        }
+        const cleanReason = (reason ?? "").trim();
+        if (cleanReason.length < 5) {
+          throw unprocessable("Escalation requires a reason of at least 5 characters", "ESCALATION_REASON_REQUIRED");
+        }
+        tokenPatch.isEmergency = true;
+        tokenPatch.priorityBand = "EMERGENCY";
+        tokenPatch.escalationReason = cleanReason;
+        tokenPatch.escalatedBy = { connect: { id: verified.id } };
+        eventType = "ESCALATED";
+        break;
+      }
+      case "NO_SHOW":
+      case "CANCEL": {
+        nextStatus = action === "NO_SHOW" ? "NO_SHOW" : "CANCELLED";
+        if (token.status === "NO_SHOW" || token.status === "CANCELLED" || token.status === "COMPLETED") {
+          throw conflict(`Token is already finalized as ${token.status}`, "TOKEN_ALREADY_FINALIZED");
+        }
+        assertTokenTransitionAllowed(token.status, nextStatus);
+        tokenPatch.status = nextStatus;
+        tokenPatch.cancelledAt = now;
+        if (session.currentTokenId === token.id) sessionPatch.currentTokenId = null;
+
+        // Exact-once capacity release guarded by releasedAt IS NULL inside SlotInstance lock
+        if (!token.releasedAt && isReleasableTerminalStatus(nextStatus)) {
+          const slot = await tx.slotInstance.findUniqueOrThrow({ where: { id: ref.slotId } });
+          await tx.slotInstance.update({
+            where: { id: slot.id },
+            data: bucketDecrementData(token.effectiveQuotaBucket, slot),
+          });
+          tokenPatch.releasedAt = now;
+        }
+        await tx.appointment.update({
+          where: { id: token.appointmentId },
+          data: { status: "CANCELLED" },
+        });
+        eventType = action === "NO_SHOW" ? "NO_SHOW" : "CANCELLED";
+        break;
+      }
+    }
+
+    const updatedToken = await tx.queueToken.update({
+      where: { id: token.id },
+      data: tokenPatch,
+    });
+    const updatedSession = await tx.queueSession.update({
+      where: { id: session.id },
+      data: sessionPatch,
+    });
+    await tx.queueEvent.create({
+      data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        queueSessionId: session.id,
+        tokenId: token.id,
+        eventType,
+        fromStatus: token.status,
+        toStatus: nextStatus,
+        actorUserId: verified.id,
+        reason: reason?.trim() || null,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        actorUserId: verified.id,
+        action: `QUEUE_TOKEN_${action}`,
+        entityType: "QueueToken",
+        entityId: token.id,
+        details: {
+          fromStatus: token.status,
+          toStatus: nextStatus,
+          reason: reason?.trim() || null,
+          releasedCapacity: Boolean(tokenPatch.releasedAt),
+        },
+      },
+    });
+
+    return {
+      token: updatedToken,
+      sessionVersion: updatedSession.version,
+    };
+  });
+}
+
+export async function getQueueSessionSnapshot(
+  queueSessionId: string,
+  actor: AuthenticatedUser
+) {
+  const verified = assertPermission(actor, "queue:read");
+  const tenant = requireTenantContext(verified);
+
+  return withTenantRead(tenant, async (tx) => {
+    const session = await tx.queueSession.findUnique({
+      where: { id: queueSessionId },
+      include: {
+        department: { select: { id: true, code: true, name: true } },
+        doctor: { select: { id: true, name: true, speciality: true } },
+        room: { select: { id: true, code: true, name: true } },
+      },
+    });
+    if (!session) throw notFound("Queue session not found");
+    if (verified.role === "DOCTOR" && session.doctorId !== verified.doctorId) {
+      throw forbidden("Doctors may only inspect their own queue session");
+    }
+
+    const isDoctor = verified.role === "DOCTOR";
+    const tokens = await tx.queueToken.findMany({
+      where: { queueSessionId: session.id },
+      orderBy: { tokenSeq: "asc" },
+      include: {
+        patient: {
+          select: {
+            id: true,
+            uhid: true,
+            fullName: true,
+            ...(!isDoctor ? { phone: true } : {}),
+          },
+        },
+      },
+    });
+
+    const maxConsecutiveOnsite = await resolveMaxConsecutiveOnsite(tx, session.departmentId);
+    const waiting = tokens.filter((t) => t.status === "WAITING");
+    const waitingOrdered = rankWaitingQueue(
+      waiting,
+      maxConsecutiveOnsite,
+      session.consecutiveOnsiteServed
+    );
+
+    const etaByTokenId: Record<string, { position: number; minMinutes: number; maxMinutes: number }> = {};
+    waitingOrdered.forEach((tok, idx) => {
+      const range = computeEtaRangeMinutes(idx, session.avgConsultSeconds, session.delayMinutes);
+      etaByTokenId[tok.id] = { position: idx + 1, ...range };
+    });
+
+    const activeToken =
+      tokens.find((t) => t.id === session.currentTokenId) ??
+      tokens.find((t) => t.status === "IN_CONSULTATION" || t.status === "CALLED") ??
+      null;
+
+    return {
+      etag: buildQueueEtag(session.id, session.version, verified.role.toLowerCase()),
+      version: session.version,
+      maxConsecutiveOnsite,
+      session: {
+        id: session.id,
+        serviceDateLocal: session.serviceDateLocal,
+        timezone: session.timezone,
+        status: session.status,
+        tokenPrefix: session.tokenPrefix,
+        lastTokenSeq: session.lastTokenSeq,
+        avgConsultSeconds: session.avgConsultSeconds,
+        delayMinutes: session.delayMinutes,
+        consecutiveOnsiteServed: session.consecutiveOnsiteServed,
+        department: session.department,
+        doctor: session.doctor,
+        room: session.room,
+      },
+      activeToken: activeToken
+        ? {
+            id: activeToken.id,
+            tokenDisplay: activeToken.tokenDisplay,
+            status: activeToken.status,
+            priorityBand: activeToken.priorityBand,
+            isEmergency: activeToken.isEmergency,
+            patient: activeToken.patient,
+          }
+        : null,
+      waitingOrdered: waitingOrdered.map((t) => ({
+        id: t.id,
+        tokenSeq: t.tokenSeq,
+        tokenDisplay: t.tokenDisplay,
+        status: t.status,
+        channel: t.channel,
+        visitType: t.visitType,
+        priorityBand: t.priorityBand,
+        isEmergency: t.isEmergency,
+        checkedInAt: t.checkedInAt,
+        patient: t.patient,
+        eta: etaByTokenId[t.id],
+      })),
+      counts: {
+        issued: tokens.filter((t) => t.status === "ISSUED").length,
+        waiting: waiting.length,
+        onHold: tokens.filter((t) => t.status === "ON_HOLD").length,
+        inConsultation: tokens.filter((t) => t.status === "IN_CONSULTATION").length,
+        completed: tokens.filter((t) => t.status === "COMPLETED").length,
+        noShow: tokens.filter((t) => t.status === "NO_SHOW").length,
+        cancelled: tokens.filter((t) => t.status === "CANCELLED").length,
+      },
+    };
+  });
+}
+
+/**
+ * Zero-PII public token status tracker via SHA-256 hash of opaque QR access code.
+ * Never returns patient name, phone, UHID, patientId, appointmentId, or diagnosis.
+ */
+export async function getPublicTokenTrackerByCode(rawCode: string) {
+  const codeHash = hashOpaqueToken(rawCode);
+  const rows = await prisma.$queryRaw<
+    Array<{
+      token_id: string;
+      organization_id: string;
+      facility_id: string;
+      facility_code: string;
+      facility_name: string;
+      department_id: string;
+      department_name: string;
+      doctor_name: string;
+      room_code: string | null;
+      queue_session_id: string;
+      token_seq: number;
+      token_display: string;
+      status: QueueTokenStatus;
+      priority_band: QueuePriorityBand;
+      is_emergency: boolean;
+      checked_in_at: Date | null;
+      service_date_local: string;
+      slot_start_at: Date;
+      slot_end_at: Date;
+      session_version: number;
+      avg_consult_seconds: number;
+      delay_minutes: number;
+      current_token_id: string | null;
+    }>
+  >`SELECT * FROM public.resolve_queue_token_by_code(${codeHash})`;
+
+  const row = rows[0];
+  if (!row) return null;
+
+  const tenant = { organizationId: row.organization_id, facilityId: row.facility_id };
+  return withTenantRead(tenant, async (tx) => {
+    const [session, currentTok, waitingRows, maxConsecutiveOnsite] = await Promise.all([
+      tx.queueSession.findUnique({
+        where: { id: row.queue_session_id },
+        select: { consecutiveOnsiteServed: true, version: true },
+      }),
+      row.current_token_id
+        ? tx.queueToken.findUnique({
+            where: { id: row.current_token_id },
+            select: { tokenDisplay: true },
+          })
+        : Promise.resolve(null),
+      tx.queueToken.findMany({
+        where: { queueSessionId: row.queue_session_id, status: "WAITING" },
+        select: {
+          id: true,
+          tokenSeq: true,
+          priorityBand: true,
+          isEmergency: true,
+          checkedInAt: true,
+          createdAt: true,
+        },
+      }),
+      resolveMaxConsecutiveOnsite(tx, row.department_id),
+    ]);
+
+    const ordered = rankWaitingQueue(
+      waitingRows,
+      maxConsecutiveOnsite,
+      session?.consecutiveOnsiteServed ?? 0
+    );
+    const idx = ordered.findIndex((t) => t.id === row.token_id);
+    const peopleAhead = row.status === "WAITING" && idx >= 0 ? idx : 0;
+    const eta =
+      row.status === "WAITING"
+        ? computeEtaRangeMinutes(peopleAhead, row.avg_consult_seconds, row.delay_minutes)
+        : null;
+
+    return {
+      etag: buildQueueEtag(row.queue_session_id, session?.version ?? row.session_version, `tok-${row.token_seq}`),
+      facilityCode: row.facility_code,
+      facilityName: row.facility_name,
+      departmentName: row.department_name,
+      doctorName: row.doctor_name,
+      roomCode: row.room_code,
+      serviceDateLocal: row.service_date_local,
+      slotStartAt: row.slot_start_at.toISOString(),
+      slotEndAt: row.slot_end_at.toISOString(),
+      tokenDisplay: row.token_display,
+      status: row.status,
+      currentTokenDisplay: currentTok?.tokenDisplay ?? null,
+      peopleAhead: row.status === "WAITING" ? peopleAhead : null,
+      etaMinMinutes: eta?.minMinutes ?? null,
+      etaMaxMinutes: eta?.maxMinutes ?? null,
+      delayMinutes: row.delay_minutes,
+      version: session?.version ?? row.session_version,
+    };
+  });
+}
+
+/**
+ * Zero-PHI waiting-room TV board endpoint (`Cache-Control: public, s-maxage=2`).
+ * Strictly emits token numbers, doctor/department/room codes, and counts only.
+ */
+export async function getPublicFacilityDisplayBoard(facilityCode: string) {
+  const rows = await prisma.$queryRaw<
+    Array<{
+      organization_id: string;
+      facility_id: string;
+      facility_code: string;
+      facility_name: string;
+      timezone: string;
+    }>
+  >`SELECT * FROM public.resolve_active_facility_by_code(${facilityCode})`;
+
+  const fac = rows[0];
+  if (!fac) return null;
+
+  const tenant = { organizationId: fac.organization_id, facilityId: fac.facility_id };
+  const tz = assertIanaTimezone(fac.timezone);
+  const todayLocal = getLocalDateKey(new Date(), tz);
+
+  return withTenantRead(tenant, async (tx) => {
+    const sessions = await tx.queueSession.findMany({
+      where: { serviceDateLocal: todayLocal, status: { in: ["OPEN", "PAUSED"] } },
+      orderBy: [{ department: { name: "asc" } }, { doctor: { name: "asc" } }],
+      select: {
+        id: true,
+        departmentId: true,
+        status: true,
+        version: true,
+        currentTokenId: true,
+        consecutiveOnsiteServed: true,
+        delayMinutes: true,
+        department: { select: { name: true, code: true } },
+        doctor: { select: { name: true } },
+        room: { select: { code: true } },
+      },
+    });
+
+    const sessionIds = sessions.map((s) => s.id);
+    const tokens =
+      sessionIds.length > 0
+        ? await tx.queueToken.findMany({
+            where: {
+              queueSessionId: { in: sessionIds },
+              status: { in: ["WAITING", "CALLED", "IN_CONSULTATION"] },
+            },
+            select: {
+              id: true,
+              queueSessionId: true,
+              tokenDisplay: true,
+              tokenSeq: true,
+              status: true,
+              priorityBand: true,
+              isEmergency: true,
+              checkedInAt: true,
+              createdAt: true,
+            },
+          })
+        : [];
+
+    const maxVersionSum = sessions.reduce((acc, s) => acc + s.version, 0);
+    const boards = [];
+    for (const s of sessions) {
+      const sTokens = tokens.filter((t) => t.queueSessionId === s.id);
+      const currentTok =
+        sTokens.find((t) => t.id === s.currentTokenId) ??
+        sTokens.find((t) => t.status === "CALLED" || t.status === "IN_CONSULTATION") ??
+        null;
+      const waiting = sTokens.filter((t) => t.status === "WAITING");
+      const maxCap = await resolveMaxConsecutiveOnsite(tx, s.departmentId);
+      const nextUp = rankWaitingQueue(waiting, maxCap, s.consecutiveOnsiteServed)
+        .slice(0, 3)
+        .map((t) => t.tokenDisplay);
+
+      boards.push({
+        departmentCode: s.department.code,
+        departmentName: s.department.name,
+        doctorName: s.doctor.name,
+        roomCode: s.room?.code ?? null,
+        status: s.status,
+        delayMinutes: s.delayMinutes,
+        nowServing: currentTok?.tokenDisplay ?? null,
+        nextTokens: nextUp,
+        waitingCount: waiting.length,
+      });
+    }
+
+    return {
+      etag: buildQueueEtag(fac.facility_id, maxVersionSum, todayLocal),
+      facilityCode: fac.facility_code,
+      facilityName: fac.facility_name,
+      timezone: tz,
+      serviceDateLocal: todayLocal,
+      boards,
+    };
+  });
+}

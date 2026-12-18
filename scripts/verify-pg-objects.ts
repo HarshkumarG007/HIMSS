@@ -56,6 +56,20 @@ const REQUIRED_TENANT_INDEXES = [
   "SlotInst_org_fac_date_stat_idx",
   "QueueSess_fac_doc_date_key",
   "QueueSess_org_fac_date_stat_idx",
+  "KioskDevice_tokenHash_key",
+  "KioskDevice_fac_code_key",
+  "KioskDevice_org_fac_act_idx",
+  "Appointment_fac_idem_key",
+  "Appointment_slotId_idx",
+  "uniq_active_patient_slot",
+  "QueueTok_appointmentId_key",
+  "QueueTok_accessCodeHash_key",
+  "QueueTok_sess_seq_key",
+  "QueueTok_org_fac_sess_stat_idx",
+  "QueueTok_queue_order_idx",
+  "QueueTok_fac_slot_stat_idx",
+  "QueueEvt_org_fac_tok_idx",
+  "QueueEvt_sess_created_idx",
 ] as const;
 
 const REQUIRED_RLS_TABLES = [
@@ -85,6 +99,9 @@ const REQUIRED_RLS_TABLES = [
   "ScheduleException",
   "SlotInstance",
   "QueueSession",
+  "KioskDevice",
+  "QueueToken",
+  "QueueEvent",
 ] as const;
 
 const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [
@@ -145,6 +162,15 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "QueueSess_date_format",
   "QueueSess_prefix_len",
   "QueueSess_counters_valid",
+  "KioskDev_token_hash_hex",
+  "KioskDev_code_len",
+  "Appt_actor_provenance",
+  "Appt_idem_hash_pair",
+  "QueueTok_seq_positive",
+  "QueueTok_call_count_nonneg",
+  "QueueTok_access_hash_hex",
+  "QueueTok_bucket_valid",
+  "QueueTok_emergency_reason",
 ] as const;
 
 const REQUIRED_SEQUENCES = [
@@ -163,6 +189,9 @@ const REQUIRED_FUNCTIONS = [
   "list_user_facilities",
   "record_anonymous_login_failure",
   "create_user_with_membership",
+  "resolve_kiosk_device",
+  "resolve_queue_token_by_code",
+  "resolve_active_facility_by_code",
 ] as const;
 
 async function main() {
@@ -212,7 +241,10 @@ async function main() {
           'load_session_user_context',
           'list_user_facilities',
           'record_anonymous_login_failure',
-          'create_user_with_membership'
+          'create_user_with_membership',
+          'resolve_kiosk_device',
+          'resolve_queue_token_by_code',
+          'resolve_active_facility_by_code'
         )
     `,
     prisma.$queryRaw<Array<{ sequencename: string }>>`

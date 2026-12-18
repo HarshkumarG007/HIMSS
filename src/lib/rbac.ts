@@ -25,6 +25,10 @@ export type Permission =
   | "appointments:status_own"
   | "schedules:read"
   | "schedules:manage"
+  | "kiosks:manage"
+  | "queue:read"
+  | "queue:operate"
+  | "queue:escalate"
   | "consultations:read"
   | "consultations:write"
   | "wards:read"
@@ -54,6 +58,10 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "appointments:status_own",
     "schedules:read",
     "schedules:manage",
+    "kiosks:manage",
+    "queue:read",
+    "queue:operate",
+    "queue:escalate",
     "consultations:read",
     "wards:read",
     "wards:manage",
@@ -78,6 +86,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "appointments:write",
     "appointments:status_own",
     "schedules:read",
+    "queue:read",
+    "queue:operate",
     "wards:read",
     "admissions:read",
     "admissions:write",
@@ -94,6 +104,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "appointments:read",
     "appointments:status_own",
     "schedules:read",
+    "queue:read",
+    "queue:operate",
+    "queue:escalate",
     "consultations:read",
     "consultations:write",
     "wards:read",

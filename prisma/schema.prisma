@@ -116,6 +116,52 @@ enum QueueSessionStatus {
   CLOSED
 }
 
+enum AppointmentChannel {
+  KIOSK
+  RECEPTION
+  REMOTE_GUEST
+  REMOTE_PATIENT
+}
+
+enum VisitType {
+  NEW
+  FOLLOW_UP
+}
+
+enum QueueTokenStatus {
+  ISSUED
+  CHECKED_IN
+  WAITING
+  CALLED
+  IN_CONSULTATION
+  ON_HOLD
+  COMPLETED
+  NO_SHOW
+  CANCELLED
+}
+
+enum QueuePriorityBand {
+  EMERGENCY
+  FOLLOW_UP
+  ONSITE
+  REMOTE
+}
+
+enum QueueEventType {
+  TOKEN_ISSUED
+  CHECKED_IN
+  CALLED
+  RECALLED
+  HELD
+  RESUMED
+  CONSULT_STARTED
+  COMPLETED
+  NO_SHOW
+  CANCELLED
+  ESCALATED
+  NOTE
+}
+
 model Organization {
   id        String   @id @default(cuid())
   slug      String   @unique
@@ -148,6 +194,9 @@ model Organization {
   scheduleExceptions ScheduleException[]
   slotInstances      SlotInstance[]
   queueSessions      QueueSession[]
+  kioskDevices       KioskDevice[]
+  queueTokens        QueueToken[]
+  queueEvents        QueueEvent[]
 }
 
 model Facility {
@@ -184,6 +233,9 @@ model Facility {
   scheduleExceptions ScheduleException[]
   slotInstances      SlotInstance[]
   queueSessions      QueueSession[]
+  kioskDevices       KioskDevice[]
+  queueTokens        QueueToken[]
+  queueEvents        QueueEvent[]
 
   @@unique([organizationId, code])
   @@index([organizationId, active])
@@ -209,6 +261,9 @@ model Department {
   scheduleTemplates  ScheduleTemplate[]
   slotInstances      SlotInstance[]
   queueSessions      QueueSession[]
+  appointments       Appointment[]
+  kioskDevices       KioskDevice[]
+  queueTokens        QueueToken[]
 
   @@unique([facilityId, code])
   @@index([organizationId, facilityId, active])
@@ -255,6 +310,9 @@ model User {
   dischargeOverrides    Discharge[]          @relation("DischargeOverrideBy")
   authoredConsultations      Consultation[]      @relation("ConsultationAuthoredBy")
   createdScheduleExceptions  ScheduleException[] @relation("ScheduleExceptionCreatedBy")
+  createdKioskDevices        KioskDevice[]       @relation("KioskDeviceCreatedBy")
+  escalatedQueueTokens       QueueToken[]        @relation("QueueTokenEscalatedBy")
+  queueEvents                QueueEvent[]        @relation("QueueEventActor")
   auditLogs                  AuditLog[]
   auditExports               AuditExport[]
 
@@ -289,6 +347,7 @@ model Doctor {
   scheduleExceptions ScheduleException[]
   slotInstances      SlotInstance[]
   queueSessions      QueueSession[]
+  queueTokens        QueueToken[]
 
   @@unique([facilityId, userId])
   @@index([organizationId, facilityId, department, active])
@@ -318,6 +377,7 @@ model Patient {
   consultations Consultation[]
   admissions    Admission[]
   bills         Bill[]
+  queueTokens   QueueToken[]
 
   @@unique([organizationId, uhid])
   @@index([organizationId, facilityId, createdAt(sort: Desc)])
@@ -327,31 +387,45 @@ model Patient {
 }
 
 model Appointment {
-  id             String            @id @default(cuid())
+  id             String             @id @default(cuid())
   organizationId String
   facilityId     String
+  departmentId   String?
   patientId      String
   doctorId       String
+  slotId         String?
+  kioskDeviceId  String?
   department     String
   scheduledAt    DateTime
   reason         String
-  status         AppointmentStatus @default(BOOKED)
-  createdById    String
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
+  channel        AppointmentChannel @default(RECEPTION)
+  visitType      VisitType          @default(NEW)
+  guestRefHash   String?
+  idempotencyKey String?
+  requestHash    String?
+  status         AppointmentStatus  @default(BOOKED)
+  createdById    String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
 
   organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   facility     Facility      @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  departmentRef Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   patient      Patient       @relation(fields: [patientId], references: [id], onDelete: Restrict)
   doctor       Doctor        @relation(fields: [doctorId], references: [id], onDelete: Restrict)
-  createdBy    User          @relation("AppointmentCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  slot         SlotInstance? @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  kioskDevice  KioskDevice?  @relation(fields: [kioskDeviceId], references: [id], onDelete: Restrict)
+  createdBy    User?         @relation("AppointmentCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   consultation Consultation?
   bill         Bill?
+  queueToken   QueueToken?
 
+  @@unique([facilityId, idempotencyKey], map: "Appointment_fac_idem_key")
   @@index([organizationId, facilityId, scheduledAt(sort: Desc)])
   @@index([patientId])
   @@index([doctorId, scheduledAt])
   @@index([status, scheduledAt])
+  @@index([slotId])
 }
 
 model Consultation {
@@ -816,6 +890,8 @@ model SlotInstance {
   room         Room?             @relation(fields: [roomId], references: [id], onDelete: SetNull)
   resource     Resource?         @relation(fields: [resourceId], references: [id], onDelete: SetNull)
   template     ScheduleTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  appointments Appointment[]
+  queueTokens  QueueToken[]
 
   @@unique([facilityId, doctorId, startAt], map: "SlotInst_fac_doc_start_key")
   @@index([organizationId, facilityId, serviceDateLocal, status], map: "SlotInst_org_fac_date_stat_idx")
@@ -846,7 +922,109 @@ model QueueSession {
   department   Department   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   doctor       Doctor       @relation(fields: [doctorId], references: [id], onDelete: Restrict)
   room         Room?        @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  tokens       QueueToken[]
+  events       QueueEvent[]
 
   @@unique([facilityId, doctorId, serviceDateLocal], map: "QueueSess_fac_doc_date_key")
   @@index([organizationId, facilityId, serviceDateLocal, status], map: "QueueSess_org_fac_date_stat_idx")
+}
+
+model KioskDevice {
+  id             String    @id @default(cuid())
+  organizationId String
+  facilityId     String
+  departmentId   String?
+  deviceCode     String
+  label          String
+  tokenHash      String    @unique
+  active         Boolean   @default(true)
+  lastSeenAt     DateTime?
+  revokedAt      DateTime?
+  createdById    String
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility      @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  department   Department?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  createdBy    User          @relation("KioskDeviceCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  appointments Appointment[]
+  queueEvents  QueueEvent[]
+
+  @@unique([facilityId, deviceCode], map: "KioskDevice_fac_code_key")
+  @@index([organizationId, facilityId, active], map: "KioskDevice_org_fac_act_idx")
+}
+
+model QueueToken {
+  id                   String             @id @default(cuid())
+  organizationId       String
+  facilityId           String
+  departmentId         String
+  doctorId             String
+  queueSessionId       String
+  slotId               String
+  appointmentId        String             @unique(map: "QueueTok_appointmentId_key")
+  patientId            String
+  tokenSeq             Int
+  tokenDisplay         String
+  accessCodeHash       String             @unique(map: "QueueTok_accessCodeHash_key")
+  channel              AppointmentChannel
+  visitType            VisitType
+  priorityBand         QueuePriorityBand
+  effectiveQuotaBucket String
+  status               QueueTokenStatus   @default(ISSUED)
+  checkedInAt          DateTime?
+  calledAt             DateTime?
+  consultStartedAt     DateTime?
+  completedAt          DateTime?
+  cancelledAt          DateTime?
+  releasedAt           DateTime?
+  callCount            Int                @default(0)
+  isEmergency          Boolean            @default(false)
+  escalationReason     String?
+  escalatedById        String?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  department   Department   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  doctor       Doctor       @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  queueSession QueueSession @relation(fields: [queueSessionId], references: [id], onDelete: Restrict)
+  slot         SlotInstance @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  appointment  Appointment  @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  escalatedBy  User?        @relation("QueueTokenEscalatedBy", fields: [escalatedById], references: [id], onDelete: SetNull)
+  events       QueueEvent[]
+
+  @@unique([queueSessionId, tokenSeq], map: "QueueTok_sess_seq_key")
+  @@index([organizationId, facilityId, queueSessionId, status], map: "QueueTok_org_fac_sess_stat_idx")
+  @@index([queueSessionId, status, priorityBand, checkedInAt], map: "QueueTok_queue_order_idx")
+  @@index([facilityId, slotId, status], map: "QueueTok_fac_slot_stat_idx")
+}
+
+model QueueEvent {
+  id             String            @id @default(cuid())
+  organizationId String
+  facilityId     String
+  queueSessionId String
+  tokenId        String
+  eventType      QueueEventType
+  fromStatus     QueueTokenStatus?
+  toStatus       QueueTokenStatus?
+  actorUserId    String?
+  actorKioskId   String?
+  reason         String?
+  metadata       Json?
+  createdAt      DateTime          @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  queueSession QueueSession @relation(fields: [queueSessionId], references: [id], onDelete: Restrict)
+  token        QueueToken   @relation(fields: [tokenId], references: [id], onDelete: Restrict)
+  actorUser    User?        @relation("QueueEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorKiosk   KioskDevice? @relation(fields: [actorKioskId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, facilityId, tokenId, createdAt], map: "QueueEvt_org_fac_tok_idx")
+  @@index([queueSessionId, createdAt], map: "QueueEvt_sess_created_idx")
 }

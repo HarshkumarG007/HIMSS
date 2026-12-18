@@ -225,6 +225,8 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
       "auth/login/route.ts",
       "auth/logout/route.ts",
       "health/route.ts",
+      "public/display/[facilityCode]/route.ts",
+      "public/queue/[code]/route.ts",
     ]);
 
     for (const file of routeFiles) {

@@ -15,6 +15,7 @@ function getRawClient(tx: Prisma.TransactionClient): RawQueryClient | null {
 /**
  * Global Lock Hierarchy across HIS transactional workflows (deadlock prevention):
  *   - Patient identity domain : pg_advisory_xact_lock(patient_identity) -> Patient
+ *   - OPD queue & token domain: SlotInstance -> QueueSession -> Appointment -> QueueToken
  *   - Clinical consultation   : Appointment (FOR UPDATE) -> Consultation
  *   - Inpatient & financial   : Bill -> Admission -> Bed (createAdmission acquires Bed NOWAIT before inserting new Admission/Bill rows)
  *   - Admin governance domain : Active ADMIN User rows (ORDER BY id ASC FOR UPDATE)
@@ -71,6 +72,33 @@ export async function lockPatientForUpdate(
   const client = getRawClient(tx);
   if (!client) return;
   await client.$queryRaw!`SELECT "id" FROM "Patient" WHERE "id" = ${patientId} FOR UPDATE`;
+}
+
+export async function lockSlotInstanceForUpdate(
+  tx: Prisma.TransactionClient,
+  slotId: string
+): Promise<void> {
+  const client = getRawClient(tx);
+  if (!client) return;
+  await client.$queryRaw!`SELECT "id" FROM "SlotInstance" WHERE "id" = ${slotId} FOR UPDATE`;
+}
+
+export async function lockQueueSessionForUpdate(
+  tx: Prisma.TransactionClient,
+  queueSessionId: string
+): Promise<void> {
+  const client = getRawClient(tx);
+  if (!client) return;
+  await client.$queryRaw!`SELECT "id" FROM "QueueSession" WHERE "id" = ${queueSessionId} FOR UPDATE`;
+}
+
+export async function lockQueueTokenForUpdate(
+  tx: Prisma.TransactionClient,
+  tokenId: string
+): Promise<void> {
+  const client = getRawClient(tx);
+  if (!client) return;
+  await client.$queryRaw!`SELECT "id" FROM "QueueToken" WHERE "id" = ${tokenId} FOR UPDATE`;
 }
 
 /**
