@@ -82,7 +82,17 @@ BEGIN
     "Discharge"
   TO "hims_app"';
 
-  -- _prisma_migrations stays completely inaccessible (0 grants) to both runtime & audit_reader
+  IF to_regprocedure('public.canonicalize_jsonb(jsonb)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.canonicalize_jsonb(jsonb) FROM PUBLIC, "hims_app", "hims_audit_reader"';
+  END IF;
+  IF to_regprocedure('public.audit_log_seal_chain()') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.audit_log_seal_chain() FROM PUBLIC, "hims_app", "hims_audit_reader"';
+  END IF;
+  IF to_regprocedure('public.audit_log_purge_sync()') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.audit_log_purge_sync() FROM PUBLIC, "hims_app", "hims_audit_reader"';
+  END IF;
+
+  -- _prisma_migrations & AuditChainState remain completely inaccessible (0 grants) to both runtime & audit_reader
 
   -- 4) hims_app: Lock-free identity & per-year sequence allocation ONLY (USAGE/SELECT; ZERO UPDATE/setval)
   --    plus SECURITY DEFINER year helpers next_uhid_seq(int) / next_bill_seq(int)

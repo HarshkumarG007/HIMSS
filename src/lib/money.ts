@@ -9,11 +9,26 @@ export type ComputedPaymentStatus =
   | "PARTIALLY_PAID"
   | "PAID";
 
+export type PaymentEntryKind = "PAYMENT" | "REFUND";
+
+export interface PaymentLedgerEntry {
+  amountPaise: number;
+  kind?: PaymentEntryKind;
+}
+
+export interface PaymentCreditSummary {
+  grossCollectedPaise: number;
+  totalRefundedPaise: number;
+  netPaidPaise: number;
+  refundablePaise: number;
+}
+
 export interface BillCalculationInput {
   itemTotalsPaise: number[];
   discountPaise: number;
   taxRateBps: number;
-  paymentAmountsPaise: number[];
+  paymentAmountsPaise?: readonly number[];
+  paymentEntries?: readonly PaymentLedgerEntry[];
   onExistingPaidExceedsGrandTotal?: "OVERPAYMENT" | "REFUND_REQUIRED";
 }
 
@@ -23,9 +38,61 @@ export interface BillCalculationResult {
   taxRateBps: number;
   taxPaise: number;
   grandTotalPaise: number;
+  grossCollectedPaise: number;
+  totalRefundedPaise: number;
   amountPaidPaise: number;
+  refundablePaise: number;
   balancePaise: number;
   paymentStatus: ComputedPaymentStatus;
+}
+
+export function derivePaymentCreditSummary(
+  entries: readonly PaymentLedgerEntry[]
+): PaymentCreditSummary {
+  let grossCollectedPaise = 0;
+  let totalRefundedPaise = 0;
+
+  for (const entry of entries) {
+    const val = entry.amountPaise;
+    const kind = entry.kind ?? "PAYMENT";
+    if (!Number.isInteger(val) || val <= 0 || val > MAX_PAISE_INT4) {
+      throw unprocessable("Payment amount must be valid positive integer paise");
+    }
+    if (kind === "REFUND") {
+      const nextRefund = totalRefundedPaise + val;
+      if (!Number.isSafeInteger(nextRefund) || nextRefund > MAX_PAISE_INT4) {
+        throw unprocessable(
+          "Total refund amount exceeds maximum supported integer amount",
+          "BILL_TOTAL_OVERFLOW"
+        );
+      }
+      totalRefundedPaise = nextRefund;
+    } else {
+      const nextPaid = grossCollectedPaise + val;
+      if (!Number.isSafeInteger(nextPaid) || nextPaid > MAX_PAISE_INT4) {
+        throw unprocessable(
+          "Total paid amount exceeds maximum supported integer amount",
+          "BILL_TOTAL_OVERFLOW"
+        );
+      }
+      grossCollectedPaise = nextPaid;
+    }
+  }
+
+  const netPaidPaise = grossCollectedPaise - totalRefundedPaise;
+  if (netPaidPaise < 0) {
+    throw unprocessable(
+      "Refund total cannot exceed total collected payments",
+      "REFUND_EXCEEDS_PAID"
+    );
+  }
+
+  return {
+    grossCollectedPaise,
+    totalRefundedPaise,
+    netPaidPaise,
+    refundablePaise: netPaidPaise,
+  };
 }
 
 export function computeLineTotalPaise(
@@ -55,8 +122,13 @@ export function computeLineTotalPaise(
 export function calculateBillTotals(
   input: BillCalculationInput
 ): BillCalculationResult {
-  const { itemTotalsPaise, discountPaise, taxRateBps, paymentAmountsPaise } =
-    input;
+  const { itemTotalsPaise, discountPaise, taxRateBps } = input;
+  const resolvedEntries: readonly PaymentLedgerEntry[] =
+    input.paymentEntries ??
+    (input.paymentAmountsPaise ?? []).map((amountPaise) => ({
+      amountPaise,
+      kind: "PAYMENT" as const,
+    }));
 
   if (!Number.isInteger(discountPaise) || discountPaise < 0 || discountPaise > MAX_PAISE_INT4) {
     throw unprocessable("Discount must be a valid non-negative integer (paise)");
@@ -97,19 +169,12 @@ export function calculateBillTotals(
     );
   }
 
-  const amountPaidPaise = paymentAmountsPaise.reduce((sum, val) => {
-    if (!Number.isInteger(val) || val <= 0 || val > MAX_PAISE_INT4) {
-      throw unprocessable("Payment amount must be valid positive integer paise");
-    }
-    const next = sum + val;
-    if (!Number.isSafeInteger(next) || next > MAX_PAISE_INT4) {
-      throw unprocessable(
-        "Total paid amount exceeds maximum supported integer amount",
-        "BILL_TOTAL_OVERFLOW"
-      );
-    }
-    return next;
-  }, 0);
+  const {
+    grossCollectedPaise,
+    totalRefundedPaise,
+    netPaidPaise: amountPaidPaise,
+    refundablePaise,
+  } = derivePaymentCreditSummary(resolvedEntries);
 
   if (amountPaidPaise > grandTotalPaise) {
     if (input.onExistingPaidExceedsGrandTotal === "REFUND_REQUIRED") {
@@ -141,7 +206,10 @@ export function calculateBillTotals(
     taxRateBps,
     taxPaise,
     grandTotalPaise,
+    grossCollectedPaise,
+    totalRefundedPaise,
     amountPaidPaise,
+    refundablePaise,
     balancePaise,
     paymentStatus,
   };

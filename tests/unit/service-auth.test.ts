@@ -32,7 +32,17 @@ import { createPatient, getPatientProfile, listPatients, updatePatient } from "@
 import { createAppointment, getAppointmentById, listAppointments, updateAppointmentStatus } from "@/services/appointment-service";
 import { listConsultations, saveConsultation } from "@/services/consultation-service";
 import { createAdmission, createBed, createWard, getAdmissionById, listAdmissions, listWardsWithBeds, updateBedStatus } from "@/services/ward-admission-service";
-import { addBillItem, createBill, deleteBillItem, getBillById, listBills, recordPayment, updateBillAdjustments, updateBillItem } from "@/services/billing-service";
+import {
+  addBillItem,
+  createBill,
+  deleteBillItem,
+  getBillById,
+  listBills,
+  recordPayment,
+  recordPaymentWithStatus,
+  updateBillAdjustments,
+  updateBillItem,
+} from "@/services/billing-service";
 import { listDischarges, processDischarge } from "@/services/discharge-service";
 import { exportAuditLogsSnapshot, getDashboardSummary, getOperationsReport, listAuditLogs } from "@/services/dashboard-service";
 
@@ -100,6 +110,13 @@ describe("Service-Boundary Direct Authorization (Independent of HTTP Route Guard
     await expect(deleteBillItem("b1", "i1", DOCTOR)).rejects.toMatchObject({ statusCode: 403 });
     await expect(updateBillAdjustments("b1", { discountPaise: 0 }, DOCTOR)).rejects.toMatchObject({ statusCode: 403 });
     await expect(recordPayment("b1", { amountPaise: 100, mode: "CASH" }, DOCTOR)).rejects.toMatchObject({ statusCode: 403 });
+    await expect(
+      recordPaymentWithStatus(
+        "b1",
+        { kind: "REFUND", amountPaise: 100, mode: "CASH", reason: "Refund auth test" },
+        RECEPTION
+      )
+    ).rejects.toMatchObject({ statusCode: 403 });
 
     // Discharge, Operations Report & Audit Logs
     await expect(listDischarges({}, DOCTOR)).rejects.toMatchObject({ statusCode: 403 });

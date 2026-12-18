@@ -268,3 +268,135 @@ export async function clearLoginFailures(
     `;
   }
 }
+
+async function reserveBucketAtomic(
+  key: string,
+  windowMs: number,
+  maxFailures: number,
+  lockMs: number,
+  now: Date
+): Promise<void> {
+  const windowCutoff = new Date(now.getTime() - windowMs);
+  const lockUntilDate = new Date(now.getTime() + lockMs);
+  const initialLockedUntil = maxFailures <= 1 ? lockUntilDate : null;
+
+  if (hasAtomicExecuteRaw() && typeof (prisma as { $queryRaw?: unknown }).$queryRaw === "function") {
+    const rows = await prisma.$queryRaw<
+      Array<{ failures: number; lockedUntil: Date | null }>
+    >`
+      INSERT INTO "LoginAttempt" ("key", "failures", "windowStart", "lockedUntil", "updatedAt")
+      VALUES (
+        ${key},
+        1,
+        ${now}::timestamp(3),
+        ${initialLockedUntil}::timestamp(3),
+        ${now}::timestamp(3)
+      )
+      ON CONFLICT ("key") DO UPDATE SET
+        "failures" = CASE
+          WHEN ("LoginAttempt"."lockedUntil" IS NOT NULL AND "LoginAttempt"."lockedUntil" <= ${now}::timestamp(3))
+               OR "LoginAttempt"."windowStart" < ${windowCutoff}::timestamp(3)
+            THEN 1
+          ELSE "LoginAttempt"."failures" + 1
+        END,
+        "windowStart" = CASE
+          WHEN ("LoginAttempt"."lockedUntil" IS NOT NULL AND "LoginAttempt"."lockedUntil" <= ${now}::timestamp(3))
+               OR "LoginAttempt"."windowStart" < ${windowCutoff}::timestamp(3)
+            THEN ${now}::timestamp(3)
+          ELSE "LoginAttempt"."windowStart"
+        END,
+        "lockedUntil" = CASE
+          WHEN "LoginAttempt"."lockedUntil" IS NOT NULL AND "LoginAttempt"."lockedUntil" > ${now}::timestamp(3)
+            THEN "LoginAttempt"."lockedUntil"
+          WHEN (
+            CASE
+              WHEN ("LoginAttempt"."lockedUntil" IS NOT NULL AND "LoginAttempt"."lockedUntil" <= ${now}::timestamp(3))
+                   OR "LoginAttempt"."windowStart" < ${windowCutoff}::timestamp(3)
+                THEN 1
+              ELSE "LoginAttempt"."failures" + 1
+            END
+          ) >= ${maxFailures}::integer
+            THEN ${lockUntilDate}::timestamp(3)
+          ELSE NULL
+        END,
+        "updatedAt" = ${now}::timestamp(3)
+      RETURNING "failures", "lockedUntil"
+    `;
+    const row = rows[0];
+    if (
+      row &&
+      row.failures > maxFailures &&
+      row.lockedUntil &&
+      row.lockedUntil.getTime() > now.getTime()
+    ) {
+      const retryAfterSec = Math.ceil((row.lockedUntil.getTime() - now.getTime()) / 1000);
+      throw tooManyRequests(
+        `Too many failed sign-in attempts. Please try again in ${retryAfterSec} seconds.`,
+        retryAfterSec
+      );
+    }
+    return;
+  }
+
+  // Fallback for mocked unit tests without $executeRaw
+  const existing = await prisma.loginAttempt.findUnique({
+    where: { key },
+    select: { failures: true, windowStart: true, lockedUntil: true },
+  });
+  const activeLock =
+    existing &&
+    (existing as { lockedUntil?: Date | null }).lockedUntil &&
+    (existing as { lockedUntil?: Date | null }).lockedUntil!.getTime() > now.getTime()
+      ? (existing as { lockedUntil: Date }).lockedUntil
+      : null;
+
+  if (activeLock) {
+    const retryAfterSec = Math.ceil((activeLock.getTime() - now.getTime()) / 1000);
+    throw tooManyRequests(
+      `Too many failed sign-in attempts. Please try again in ${retryAfterSec} seconds.`,
+      retryAfterSec
+    );
+  }
+
+  await incrementBucketAtomic(key, windowMs, maxFailures, lockMs, now);
+}
+
+/**
+ * Atomically reserves an authentication attempt BEFORE reading User or hashing passwords,
+ * eliminating concurrent check-then-act password brute-force windows.
+ * Call clearLoginFailures() once credentials verify cleanly.
+ */
+export async function reserveLoginAttempt(
+  ip: string,
+  email: string,
+  now: Date = new Date()
+): Promise<void> {
+  if (!hasLoginAttemptTable()) return;
+
+  await checkLoginRateLimit(ip, email, now);
+
+  const { ipEmailKey, emailKey, ipKey } = getThrottleKeys(ip, email);
+  await reserveBucketAtomic(
+    ipEmailKey,
+    LOGIN_WINDOW_MS,
+    MAX_FAILURES_PER_IP_EMAIL,
+    LOGIN_LOCK_MS,
+    now
+  );
+  await reserveBucketAtomic(
+    emailKey,
+    LOGIN_WINDOW_MS,
+    MAX_FAILURES_PER_EMAIL,
+    LOGIN_LOCK_MS,
+    now
+  );
+  if (ip !== "unknown") {
+    await reserveBucketAtomic(
+      ipKey,
+      IP_BURST_WINDOW_MS,
+      MAX_FAILURES_PER_IP_BURST,
+      IP_BURST_LOCK_MS,
+      now
+    );
+  }
+}

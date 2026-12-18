@@ -18,6 +18,7 @@ import { percentToBps, rupeesToPaise } from "@/lib/money";
 import { SAMPLE_RATE_CATALOG } from "@/lib/rates";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SkeletonTable } from "@/components/LoadingSkeleton";
+import { useDashboardUser } from "@/components/DashboardAuthProvider";
 
 interface BillDetail {
   id: string;
@@ -47,15 +48,19 @@ interface BillDetail {
   }>;
   payments: Array<{
     id: string;
+    kind?: "PAYMENT" | "REFUND";
     amountPaise: number;
     mode: string;
     reference: string | null;
+    reason?: string | null;
     paidAt: string;
     recordedBy: { name: string };
   }>;
 }
 
 export default function BillDetailPage() {
+  const currentUser = useDashboardUser();
+  const isAdmin = currentUser.role === "ADMIN";
   const params = useParams<{ id: string }>();
   const id = params.id;
 
@@ -82,6 +87,14 @@ export default function BillDetailPage() {
   const [payRef, setPayRef] = useState("");
   const [recordingPay, setRecordingPay] = useState(false);
   const payAttemptKeyRef = useRef<{ fingerprint: string; key: string } | null>(null);
+
+  // Admin refund state
+  const [refundAmountInr, setRefundAmountInr] = useState("");
+  const [refundMode, setRefundMode] = useState("UPI");
+  const [refundRef, setRefundRef] = useState("");
+  const [refundReason, setRefundReason] = useState("");
+  const [recordingRefund, setRecordingRefund] = useState(false);
+  const refundAttemptKeyRef = useRef<{ fingerprint: string; key: string } | null>(null);
 
   const [refreshTick, setRefreshTick] = useState(0);
 
@@ -216,6 +229,62 @@ export default function BillDetailPage() {
       setError(err instanceof Error ? err.message : "Payment failed");
     } finally {
       setRecordingPay(false);
+    }
+  }
+
+  async function handleRecordRefund(e: React.FormEvent) {
+    e.preventDefault();
+    setRecordingRefund(true);
+    setError(null);
+    setSuccess(null);
+    const amountTrimmed = refundAmountInr.trim() || "0";
+    const refTrimmed = refundRef.trim();
+    const reasonTrimmed = refundReason.trim();
+    const fingerprint = JSON.stringify([
+      "REFUND",
+      id,
+      amountTrimmed,
+      refundMode,
+      refTrimmed,
+      reasonTrimmed,
+    ]);
+    if (refundAttemptKeyRef.current?.fingerprint !== fingerprint) {
+      const nextKey =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? `ref_${crypto.randomUUID()}`
+          : `ref_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+      refundAttemptKeyRef.current = { fingerprint, key: nextKey };
+    }
+    const idempotencyKey = refundAttemptKeyRef.current.key;
+
+    try {
+      const res = await apiFetch<{ bill: BillDetail; idempotentReplay?: boolean }>(
+        `/api/bills/${id}/refunds`,
+        {
+          method: "POST",
+          headers: { "Idempotency-Key": idempotencyKey },
+          body: JSON.stringify({
+            amountPaise: rupeesToPaise(amountTrimmed),
+            mode: refundMode,
+            reference: refTrimmed || null,
+            reason: reasonTrimmed,
+          }),
+        }
+      );
+      refundAttemptKeyRef.current = null;
+      setRefundAmountInr("");
+      setRefundRef("");
+      setRefundReason("");
+      setSuccess(
+        res.idempotentReplay
+          ? "Refund retry confirmed cleanly (no duplicate refund)."
+          : "Refund recorded and net collected credit updated."
+      );
+      reloadBill();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Refund failed");
+    } finally {
+      setRecordingRefund(false);
     }
   }
 
@@ -657,6 +726,107 @@ export default function BillDetailPage() {
             </form>
           )}
 
+          {isAdmin && bill.amountPaidPaise > 0 && (
+            <form
+              onSubmit={handleRecordRefund}
+              className="space-y-3.5 rounded-xl border border-amber-200 bg-amber-50/40 p-5 shadow-sm"
+            >
+              <h2 className="text-base font-semibold text-slate-900">
+                Issue Refund (Admin)
+              </h2>
+              <p className="text-xs text-slate-600">
+                Net Refundable Credit: {formatInr(bill.amountPaidPaise)}
+              </p>
+
+              <div>
+                <label
+                  htmlFor="refund-amount-inr"
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
+                  Refund Amount (INR) — Max {formatInr(bill.amountPaidPaise)}
+                </label>
+                <input
+                  id="refund-amount-inr"
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  required
+                  value={refundAmountInr}
+                  onChange={(e) => setRefundAmountInr(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="refund-mode"
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
+                  Refund Mode
+                </label>
+                <select
+                  id="refund-mode"
+                  value={refundMode}
+                  onChange={(e) => setRefundMode(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="UPI">UPI</option>
+                  <option value="CASH">Cash</option>
+                  <option value="CARD">Card</option>
+                  <option value="BANK_TRANSFER">Bank Transfer</option>
+                  <option value="INSURANCE">Insurance</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="refund-reference"
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
+                  {refundMode === "CASH"
+                    ? "Voucher / Receipt # (Optional)"
+                    : "Refund Transaction Reference # *"}
+                </label>
+                <input
+                  id="refund-reference"
+                  required={refundMode !== "CASH"}
+                  minLength={refundMode === "CASH" ? undefined : 2}
+                  value={refundRef}
+                  onChange={(e) => setRefundRef(e.target.value)}
+                  placeholder="e.g. REFUND-TXN-2026"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="refund-reason"
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
+                  Audit Reason (Min 5 chars) *
+                </label>
+                <input
+                  id="refund-reason"
+                  required
+                  minLength={5}
+                  maxLength={300}
+                  value={refundReason}
+                  onChange={(e) => setRefundReason(e.target.value)}
+                  placeholder="e.g. Cancelled diagnostic test item"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={recordingRefund}
+                className="w-full rounded-lg bg-amber-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-amber-800 disabled:opacity-60"
+              >
+                {recordingRefund ? "Recording Refund..." : "Record Refund"}
+              </button>
+            </form>
+          )}
+
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <h2 className="text-base font-semibold text-slate-900">
               Payment History ({bill.payments.length})
@@ -667,25 +837,41 @@ export default function BillDetailPage() {
               </p>
             ) : (
               <div className="mt-3 space-y-2.5">
-                {bill.payments.map((p) => (
-                  <div
-                    key={p.id}
-                    className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs"
-                  >
-                    <div className="flex items-center justify-between font-semibold text-slate-900">
-                      <span>{formatInr(p.amountPaise)}</span>
-                      <span className="text-emerald-700">{p.mode}</span>
-                    </div>
-                    <p className="mt-1 text-slate-500">
-                      {formatDateTime(p.paidAt)} • by {p.recordedBy.name}
-                    </p>
-                    {p.reference && (
-                      <p className="mt-0.5 font-mono text-[11px] text-slate-600">
-                        Ref: {p.reference}
+                {bill.payments.map((p) => {
+                  const isRefund = p.kind === "REFUND";
+                  return (
+                    <div
+                      key={p.id}
+                      className={`rounded-lg border p-3 text-xs ${
+                        isRefund
+                          ? "border-amber-200 bg-amber-50/70"
+                          : "border-slate-200 bg-slate-50"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between font-semibold text-slate-900">
+                        <span className={isRefund ? "text-amber-800" : ""}>
+                          {isRefund ? `-${formatInr(p.amountPaise)}` : formatInr(p.amountPaise)}
+                        </span>
+                        <span className={isRefund ? "text-amber-800" : "text-emerald-700"}>
+                          {isRefund ? `REFUND • ${p.mode}` : p.mode}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-slate-500">
+                        {formatDateTime(p.paidAt)} • by {p.recordedBy.name}
                       </p>
-                    )}
-                  </div>
-                ))}
+                      {p.reference && (
+                        <p className="mt-0.5 font-mono text-[11px] text-slate-600">
+                          Ref: {p.reference}
+                        </p>
+                      )}
+                      {p.reason && (
+                        <p className="mt-0.5 text-[11px] text-amber-900">
+                          Reason: {p.reason}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

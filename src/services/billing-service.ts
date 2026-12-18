@@ -2,7 +2,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { prisma, withTransaction } from "@/lib/prisma";
 import { extractP2002TargetString } from "@/lib/prisma-factory";
 import { lockBillForUpdate } from "@/lib/db-locks";
-import { calculateBillTotals, computeLineTotalPaise } from "@/lib/money";
+import {
+  calculateBillTotals,
+  computeLineTotalPaise,
+  derivePaymentCreditSummary,
+} from "@/lib/money";
 import { getIstYear } from "@/lib/ist";
 import { formatBillNumber, nextBillSequence } from "@/lib/uhid";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
@@ -12,6 +16,7 @@ import { idempotencyKeySchema } from "@/validators/billing";
 import {
   Prisma,
   type BillItemCategory,
+  type PaymentKind,
   type PaymentMode,
   type PaymentStatus,
 } from "@/generated/prisma/client";
@@ -36,16 +41,29 @@ const FULL_BILL_INCLUDE = {
 
 export function computePaymentRequestHash(input: {
   billId: string;
+  kind?: PaymentKind;
   amountPaise: number;
   mode: PaymentMode;
   reference?: string | null;
+  reason?: string | null;
 }): string {
-  const canonical = JSON.stringify([
-    input.billId,
-    input.amountPaise,
-    input.mode,
-    (input.reference ?? "").trim(),
-  ]);
+  const kind: PaymentKind = input.kind ?? "PAYMENT";
+  const canonical =
+    kind === "PAYMENT" && !input.reason
+      ? JSON.stringify([
+          input.billId,
+          input.amountPaise,
+          input.mode,
+          (input.reference ?? "").trim(),
+        ])
+      : JSON.stringify([
+          input.billId,
+          kind,
+          input.amountPaise,
+          input.mode,
+          (input.reference ?? "").trim(),
+          (input.reason ?? "").trim(),
+        ]);
   return createHash("sha256").update(canonical).digest("hex");
 }
 
@@ -114,7 +132,7 @@ async function recalculateBillInTx(
     where: { id: billId },
     include: {
       items: { select: { totalPaise: true } },
-      payments: { select: { amountPaise: true } },
+      payments: { select: { amountPaise: true, kind: true } },
     },
   });
 
@@ -126,7 +144,10 @@ async function recalculateBillInTx(
     itemTotalsPaise: bill.items.map((i) => i.totalPaise),
     discountPaise: overrides?.discountPaise ?? bill.discountPaise,
     taxRateBps: overrides?.taxRateBps ?? bill.taxRateBps,
-    paymentAmountsPaise: bill.payments.map((p) => p.amountPaise),
+    paymentEntries: bill.payments.map((p) => ({
+      amountPaise: p.amountPaise,
+      kind: p.kind ?? "PAYMENT",
+    })),
     onExistingPaidExceedsGrandTotal: "REFUND_REQUIRED",
   });
 
@@ -566,16 +587,29 @@ export async function updateBillAdjustments(
 export async function recordPaymentWithStatus(
   billId: string,
   input: {
+    kind?: PaymentKind;
     amountPaise: number;
     mode: PaymentMode;
     reference?: string | null;
+    reason?: string | null;
     idempotencyKey?: string | null;
     paidAt?: string;
   },
   actor: AuthenticatedUser
 ) {
-  const verifiedActor = assertPermission(actor, "payments:record");
+  const kind: PaymentKind = input.kind ?? "PAYMENT";
+  const verifiedActor = assertPermission(
+    actor,
+    kind === "REFUND" ? "payments:refund" : "payments:record"
+  );
   const actorUserId = verifiedActor.id;
+  const cleanReason = kind === "REFUND" ? (input.reason?.trim() || null) : null;
+  if (kind === "REFUND" && (!cleanReason || cleanReason.length < 5)) {
+    throw unprocessable(
+      "Refund reason must be at least 5 characters",
+      "REFUND_REASON_REQUIRED"
+    );
+  }
   const cleanIdempotencyKey =
     input.idempotencyKey !== undefined && input.idempotencyKey !== null
       ? idempotencyKeySchema.parse(input.idempotencyKey)
@@ -583,9 +617,11 @@ export async function recordPaymentWithStatus(
   const requestHash = cleanIdempotencyKey
     ? computePaymentRequestHash({
         billId,
+        kind,
         amountPaise: input.amountPaise,
         mode: input.mode,
         reference: input.reference ?? null,
+        reason: cleanReason,
       })
     : null;
 
@@ -647,15 +683,36 @@ export async function recordPaymentWithStatus(
         }
       }
 
-      if (bill.grandTotalPaise <= 0 || bill.balancePaise <= 0) {
-        throw conflict("This bill has no outstanding balance remaining");
-      }
+      const existingEntries = bill.payments.map((p) => ({
+        amountPaise: p.amountPaise,
+        kind: (p.kind ?? "PAYMENT") as PaymentKind,
+      }));
+      const creditSummary = derivePaymentCreditSummary(existingEntries);
 
-      if (input.amountPaise > bill.balancePaise) {
-        throw unprocessable(
-          "Payment amount cannot exceed the remaining outstanding balance",
-          "OVERPAYMENT_NOT_ALLOWED"
-        );
+      if (kind === "REFUND") {
+        if (creditSummary.refundablePaise <= 0) {
+          throw conflict(
+            "This bill has no net collected payments available to refund",
+            "NO_REFUNDABLE_CREDIT"
+          );
+        }
+        if (input.amountPaise > creditSummary.refundablePaise) {
+          throw unprocessable(
+            "Refund amount cannot exceed total net collected payments",
+            "REFUND_EXCEEDS_PAID"
+          );
+        }
+      } else {
+        if (bill.grandTotalPaise <= 0 || bill.balancePaise <= 0) {
+          throw conflict("This bill has no outstanding balance remaining");
+        }
+
+        if (input.amountPaise > bill.balancePaise) {
+          throw unprocessable(
+            "Payment amount cannot exceed the remaining outstanding balance",
+            "OVERPAYMENT_NOT_ALLOWED"
+          );
+        }
       }
 
       const cleanReference = input.reference?.trim() || null;
@@ -666,9 +723,11 @@ export async function recordPaymentWithStatus(
           INSERT INTO "Payment" (
             "id",
             "billId",
+            "kind",
             "amountPaise",
             "mode",
             "reference",
+            "reason",
             "idempotencyKey",
             "requestHash",
             "paidAt",
@@ -678,9 +737,11 @@ export async function recordPaymentWithStatus(
           VALUES (
             ${paymentId},
             ${billId},
+            ${kind}::"PaymentKind",
             ${input.amountPaise}::integer,
             ${input.mode}::"PaymentMode",
             ${cleanReference}::text,
+            ${cleanReason}::text,
             ${cleanIdempotencyKey}::varchar(128),
             ${requestHash}::varchar(64),
             ${paidAt}::timestamp(3),
@@ -711,9 +772,11 @@ export async function recordPaymentWithStatus(
         await tx.payment.create({
           data: {
             billId,
+            kind,
             amountPaise: input.amountPaise,
             mode: input.mode,
             reference: cleanReference,
+            reason: cleanReason,
             paidAt,
             recordedById: actorUserId,
           },
@@ -724,9 +787,9 @@ export async function recordPaymentWithStatus(
         itemTotalsPaise: bill.items.map((i) => i.totalPaise),
         discountPaise: bill.discountPaise,
         taxRateBps: bill.taxRateBps,
-        paymentAmountsPaise: [
-          ...bill.payments.map((p) => p.amountPaise),
-          input.amountPaise,
+        paymentEntries: [
+          ...existingEntries,
+          { amountPaise: input.amountPaise, kind },
         ],
       });
 
@@ -748,13 +811,15 @@ export async function recordPaymentWithStatus(
       await tx.auditLog.create({
         data: {
           actorUserId,
-          action: "PAYMENT_RECORDED",
+          action: kind === "REFUND" ? "PAYMENT_REFUNDED" : "PAYMENT_RECORDED",
           entityType: "Bill",
           entityId: billId,
           details: {
+            kind,
             amountPaise: input.amountPaise,
             mode: input.mode,
             reference: cleanReference,
+            ...(cleanReason ? { reason: cleanReason } : {}),
             ...(cleanIdempotencyKey ? { idempotencyKey: cleanIdempotencyKey } : {}),
           },
         },

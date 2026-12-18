@@ -30,6 +30,7 @@ export type Permission =
   | "billing:read"
   | "billing:write"
   | "payments:record"
+  | "payments:refund"
   | "discharge:process"
   | "discharge:override_dues"
   | "reports:read"
@@ -55,6 +56,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "billing:read",
     "billing:write",
     "payments:record",
+    "payments:refund",
     "discharge:process",
     "discharge:override_dues",
     "reports:read",

@@ -80,6 +80,11 @@ enum PaymentMode {
   INSURANCE
 }
 
+enum PaymentKind {
+  PAYMENT
+  REFUND
+}
+
 model User {
   id             String   @id @default(cuid())
   name           String
@@ -317,9 +322,11 @@ model BillItem {
 model Payment {
   id             String      @id @default(cuid())
   billId         String
+  kind           PaymentKind @default(PAYMENT)
   amountPaise    Int
   mode           PaymentMode
   reference      String?
+  reason         String?
   idempotencyKey String?     @db.VarChar(128)
   requestHash    String?     @db.VarChar(64)
   paidAt         DateTime    @default(now())
@@ -331,6 +338,7 @@ model Payment {
 
   @@unique([billId, idempotencyKey])
   @@index([billId])
+  @@index([billId, kind])
 }
 
 model Discharge {
@@ -363,6 +371,8 @@ model AuditLog {
   entityType  String
   entityId    String
   details     Json
+  prevHash    String   @default("")
+  recordHash  String   @default("")
   createdAt   DateTime @default(now())
 
   actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
@@ -370,6 +380,13 @@ model AuditLog {
   @@index([action, createdAt])
   @@index([entityType, entityId])
   @@index([createdAt(sort: Desc)])
+}
+
+model AuditChainState {
+  id        Int      @id @default(1)
+  lastSeq   BigInt   @default(0)
+  lastHash  String   @default("0000000000000000000000000000000000000000000000000000000000000000")
+  updatedAt DateTime @default(now())
 }
 
 model AuditExport {

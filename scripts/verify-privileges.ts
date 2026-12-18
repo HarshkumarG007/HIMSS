@@ -10,6 +10,7 @@ import { createPgPrismaClient } from "../src/lib/prisma-factory";
 const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   Admission: ["INSERT", "SELECT", "UPDATE"],
   Appointment: ["INSERT", "SELECT", "UPDATE"],
+  AuditChainState: [],
   AuditExport: ["INSERT", "SELECT"],
   AuditLog: ["INSERT", "SELECT"],
   Bed: ["INSERT", "SELECT", "UPDATE"],

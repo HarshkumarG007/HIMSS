@@ -13,6 +13,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:pg": "vitest run --config vitest.pg.config.ts",
+    "test:e2e:browser": "python tests/e2e/verify_browser_e2e.py",
     "verify:e2e": "tsx scripts/verify-live-workflow.ts",
     "verify:invariants": "tsx scripts/check-invariants.ts",
     "verify:pg-objects": "tsx scripts/verify-pg-objects.ts",

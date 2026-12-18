@@ -17,6 +17,8 @@ export const paymentModes = [
   "INSURANCE",
 ] as const;
 
+export const paymentKinds = ["PAYMENT", "REFUND"] as const;
+
 const billItemBaseSchema = z.object({
   category: z.enum(billItemCategories),
   description: z.string().trim().min(2, "Description is required").max(200),
@@ -103,6 +105,7 @@ export const idempotencyKeySchema = z
 
 export const recordPaymentSchema = z
   .object({
+    kind: z.enum(paymentKinds).default("PAYMENT"),
     amountPaise: z.coerce
       .number()
       .int("Payment amount must be integer paise")
@@ -110,6 +113,7 @@ export const recordPaymentSchema = z
       .max(2_147_483_647, "Payment amount exceeds supported maximum"),
     mode: z.enum(paymentModes),
     reference: z.string().trim().max(120).optional().nullable(),
+    reason: z.string().trim().max(300).optional().nullable(),
     idempotencyKey: idempotencyKeySchema.optional().nullable(),
     paidAt: z
       .string()
@@ -124,6 +128,45 @@ export const recordPaymentSchema = z
         code: z.ZodIssueCode.custom,
         path: ["reference"],
         message: "Payment reference/receipt number is required for non-cash modes",
+      });
+    }
+    if (data.kind === "REFUND" && (!data.reason || data.reason.trim().length < 5)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["reason"],
+        message: "Refund reason must be at least 5 characters",
+      });
+    }
+  });
+
+export const recordRefundSchema = z
+  .object({
+    amountPaise: z.coerce
+      .number()
+      .int("Refund amount must be integer paise")
+      .positive("Refund amount must be greater than zero")
+      .max(2_147_483_647, "Refund amount exceeds supported maximum"),
+    mode: z.enum(paymentModes),
+    reference: z.string().trim().max(120).optional().nullable(),
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Refund reason must be at least 5 characters")
+      .max(300, "Refund reason cannot exceed 300 characters"),
+    idempotencyKey: idempotencyKeySchema.optional().nullable(),
+    paidAt: z
+      .string()
+      .trim()
+      .optional()
+      .refine((val) => !val || !Number.isNaN(Date.parse(val)), "Invalid refund date"),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.mode !== "CASH" && (!data.reference || data.reference.trim().length < 2)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["reference"],
+        message: "Reference/receipt number is required for non-cash refunds",
       });
     }
   });

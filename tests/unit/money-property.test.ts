@@ -3,6 +3,7 @@ import * as fc from "fast-check";
 import {
   calculateBillTotals,
   computeLineTotalPaise,
+  derivePaymentCreditSummary,
   MAX_LINE_ITEM_PAISE,
   MAX_PAISE_INT4,
   percentToBps,
@@ -204,6 +205,55 @@ describe("Step 1 — Property-based invariants for integer-paise math (fast-chec
         }
       ),
       { numRuns: 200 }
+    );
+  });
+
+  it("derives net paid, refundable credit, and fail-closed REFUND_EXCEEDS_PAID across PaymentKind streams", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1_000, max: 1_000_000 }),
+        fc.array(fc.integer({ min: 1, max: 100_000 }), { minLength: 1, maxLength: 5 }),
+        fc.array(fc.integer({ min: 1, max: 50_000 }), { minLength: 0, maxLength: 4 }),
+        (extraChargeBuffer, payments, candidateRefunds) => {
+          const sumPay = payments.reduce((a, b) => a + b, 0);
+          const itemTotal = sumPay + extraChargeBuffer;
+          let runningRefunded = 0;
+          const appliedRefunds: number[] = [];
+          for (const r of candidateRefunds) {
+            if (runningRefunded + r <= sumPay) {
+              runningRefunded += r;
+              appliedRefunds.push(r);
+            }
+          }
+
+          const entries = [
+            ...payments.map((amountPaise) => ({ amountPaise, kind: "PAYMENT" as const })),
+            ...appliedRefunds.map((amountPaise) => ({ amountPaise, kind: "REFUND" as const })),
+          ];
+          const credit = derivePaymentCreditSummary(entries);
+          expect(credit.grossCollectedPaise).toBe(sumPay);
+          expect(credit.totalRefundedPaise).toBe(runningRefunded);
+          expect(credit.netPaidPaise).toBe(sumPay - runningRefunded);
+          expect(credit.refundablePaise).toBe(credit.netPaidPaise);
+
+          const billResult = calculateBillTotals({
+            itemTotalsPaise: [itemTotal],
+            discountPaise: 0,
+            taxRateBps: 0,
+            paymentEntries: entries,
+          });
+          expect(billResult.amountPaidPaise).toBe(sumPay - runningRefunded);
+          expect(billResult.balancePaise).toBe(itemTotal - (sumPay - runningRefunded));
+
+          expect(() =>
+            derivePaymentCreditSummary([
+              ...entries,
+              { amountPaise: credit.refundablePaise + 1, kind: "REFUND" },
+            ])
+          ).toThrow(/exceed/i);
+        }
+      ),
+      { numRuns: 150 }
     );
   });
 });

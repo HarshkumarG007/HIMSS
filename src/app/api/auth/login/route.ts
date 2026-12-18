@@ -3,10 +3,9 @@ import { prisma } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/password";
 import { setSessionCookie, signSessionToken } from "@/lib/auth";
 import {
-  checkLoginRateLimit,
   clearLoginFailures,
   extractClientIp,
-  recordLoginFailure,
+  reserveLoginAttempt,
 } from "@/lib/rate-limit";
 import { handleApiError, ok } from "@/lib/api-response";
 import { unauthorized } from "@/lib/errors";
@@ -18,7 +17,7 @@ export async function POST(request: NextRequest) {
     const { email, password } = loginSchema.parse(body);
     const clientIp = extractClientIp(request);
 
-    await checkLoginRateLimit(clientIp, email);
+    await reserveLoginAttempt(clientIp, email);
 
     const user = await prisma.user.findUnique({
       where: { email },
@@ -37,7 +36,6 @@ export async function POST(request: NextRequest) {
     });
 
     if (!user || !user.active) {
-      await recordLoginFailure(clientIp, email);
       await prisma.auditLog.create({
         data: {
           actorUserId: null,
@@ -58,7 +56,6 @@ export async function POST(request: NextRequest) {
 
     const passwordMatches = await verifyPassword(password, user.passwordHash);
     if (!passwordMatches) {
-      await recordLoginFailure(clientIp, email);
       await prisma.auditLog.create({
         data: {
           actorUserId: null,

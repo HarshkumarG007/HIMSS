@@ -4,9 +4,11 @@ import {
   buildAuditExportBundle,
   canonicalizeJson,
   computeAuditRecordHash,
+  computeDbAuditRecordHash,
   generateEd25519AuditKeypair,
   serializeCanonicalAuditPayload,
   verifyAuditExportBundle,
+  verifyDbAuditChain,
   verifyPageSet,
   type AuditRecordInput,
 } from "@/lib/audit-export";
@@ -378,5 +380,49 @@ describe("Milestone 03 — Tamper-Evident SHA-256 Hash-Chained Audit Exports", (
     ]);
     expect(purgedCheck.ok).toBe(false);
     expect(purgedCheck.brokenAtPage).toBe(1);
+  });
+
+  it("verifies database ledger record hashes and detects row tampering or prevHash breaks", () => {
+    const r1Base: AuditRecordInput = {
+      id: "db_aud_1",
+      dbSeq: BigInt(101),
+      actorUserId: null,
+      action: "LOGIN_FAILED",
+      entityType: "User",
+      entityId: "u_1",
+      details: { b: 2, aa: 1, nested: { z: true, a: -0 } },
+      createdAt: "2026-12-18T12:00:00.123Z",
+    };
+    const r1Hash = computeDbAuditRecordHash(r1Base, AUDIT_GENESIS_PREV_HASH);
+
+    const r2Base: AuditRecordInput = {
+      id: "db_aud_2",
+      dbSeq: BigInt(102),
+      actorUserId: "u_adm",
+      action: "PAYMENT_REFUNDED",
+      entityType: "Bill",
+      entityId: "bill_1",
+      details: { amountPaise: 5000, reason: "Cancelled test" },
+      createdAt: "2026-12-18T12:00:01.456Z",
+    };
+    const r2Hash = computeDbAuditRecordHash(r2Base, r1Hash);
+
+    const rows = [
+      { ...r1Base, dbSeq: BigInt(101), dbPrevHash: AUDIT_GENESIS_PREV_HASH, dbRecordHash: r1Hash },
+      { ...r2Base, dbSeq: BigInt(102), dbPrevHash: r1Hash, dbRecordHash: r2Hash },
+    ];
+    expect(verifyDbAuditChain(rows, { expectedInitialPrevHash: AUDIT_GENESIS_PREV_HASH })).toEqual({
+      ok: true,
+      verifiedCount: 2,
+      errors: [],
+    });
+
+    const tampered = [
+      rows[0],
+      { ...rows[1], action: "PAYMENT_TAMPERED" },
+    ];
+    const tamperedResult = verifyDbAuditChain(tampered);
+    expect(tamperedResult.ok).toBe(false);
+    expect(tamperedResult.errors[0]).toContain("DB_HASH_MISMATCH");
   });
 });

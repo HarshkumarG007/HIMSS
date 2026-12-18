@@ -74,6 +74,7 @@ import * as billIdRoute from "@/app/api/bills/[id]/route";
 import * as billItemsRoute from "@/app/api/bills/[id]/items/route";
 import * as billItemIdRoute from "@/app/api/bills/[id]/items/[itemId]/route";
 import * as billPaymentsRoute from "@/app/api/bills/[id]/payments/route";
+import * as billRefundsRoute from "@/app/api/bills/[id]/refunds/route";
 import * as consultationsRoute from "@/app/api/consultations/route";
 import * as dashboardRoute from "@/app/api/dashboard/route";
 import * as dischargesRoute from "@/app/api/discharges/route";
@@ -135,6 +136,7 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "bills/[id]/items/[itemId]/route.ts", method: "PATCH", access: "billing:write", call: () => billItemIdRoute.PATCH(makeReq("/api/bills/bill_id/items/item_id", "PATCH", {}), billItemCtx()) },
   { file: "bills/[id]/items/[itemId]/route.ts", method: "DELETE", access: "billing:write", call: () => billItemIdRoute.DELETE(makeReq("/api/bills/bill_id/items/item_id", "DELETE"), billItemCtx()) },
   { file: "bills/[id]/payments/route.ts", method: "POST", access: "payments:record", call: () => billPaymentsRoute.POST(makeReq("/api/bills/test_id/payments", "POST", {}), idCtx()) },
+  { file: "bills/[id]/refunds/route.ts", method: "POST", access: "payments:refund", call: () => billRefundsRoute.POST(makeReq("/api/bills/test_id/refunds", "POST", {}), idCtx()) },
   { file: "consultations/route.ts", method: "GET", access: "consultations:read", call: () => consultationsRoute.GET(makeReq("/api/consultations", "GET")) },
   { file: "consultations/route.ts", method: "POST", access: "consultations:write", call: () => consultationsRoute.POST(makeReq("/api/consultations", "POST", {})) },
   { file: "dashboard/route.ts", method: "GET", access: "dashboard:read", call: () => dashboardRoute.GET() },
@@ -174,6 +176,7 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "bills/[id]/items/route.ts": billItemsRoute,
   "bills/[id]/items/[itemId]/route.ts": billItemIdRoute,
   "bills/[id]/payments/route.ts": billPaymentsRoute,
+  "bills/[id]/refunds/route.ts": billRefundsRoute,
   "consultations/route.ts": consultationsRoute,
   "dashboard/route.ts": dashboardRoute,
   "discharges/route.ts": dischargesRoute,
@@ -241,7 +244,7 @@ const ROLE_ACTORS: Record<"ADMIN" | "RECEPTION" | "DOCTOR", AuthenticatedUser> =
   },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (41 HTTP handlers × Unauth / 3 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (42 HTTP handlers × Unauth / 3 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -268,7 +271,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (41 HTTP handlers × 
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(41);
+    expect(matrixPairs).toHaveLength(42);
 
     const publicRoutes = new Set([
       "auth/login/route.ts",

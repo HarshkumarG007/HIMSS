@@ -3,6 +3,7 @@
  * Usage: npm run verify:invariants
  */
 import { createPgPrismaClient } from "../src/lib/prisma-factory";
+import { verifyDbAuditChain } from "../src/lib/audit-export";
 import { calculateBillTotals } from "../src/lib/money";
 
 const prisma = createPgPrismaClient(process.env.DATABASE_URL || "");
@@ -26,7 +27,7 @@ async function main() {
     prisma.bill.findMany({
       include: {
         items: { select: { totalPaise: true, quantity: true, unitPricePaise: true } },
-        payments: { select: { amountPaise: true } },
+        payments: { select: { amountPaise: true, kind: true, reason: true } },
       },
     }),
   ]);
@@ -64,11 +65,21 @@ async function main() {
       );
     }
 
+    for (const p of bill.payments) {
+      assert(
+        p.kind === "PAYMENT" || (p.reason && p.reason.trim().length >= 5),
+        `Bill ${bill.billNumber} REFUND row lacks >=5-char audit reason`
+      );
+    }
+
     const expected = calculateBillTotals({
       itemTotalsPaise: bill.items.map((i) => i.totalPaise),
       discountPaise: bill.discountPaise,
       taxRateBps: bill.taxRateBps,
-      paymentAmountsPaise: bill.payments.map((p) => p.amountPaise),
+      paymentEntries: bill.payments.map((p) => ({
+        amountPaise: p.amountPaise,
+        kind: p.kind,
+      })),
     });
 
     assert(
@@ -82,8 +93,50 @@ async function main() {
     );
   }
 
+  let auditVerified = 0;
+  let cursorSeq: bigint | undefined;
+  while (true) {
+    const batch = await prisma.auditLog.findMany({
+      where: cursorSeq !== undefined ? { seq: { gt: cursorSeq } } : {},
+      orderBy: { seq: "asc" },
+      take: 2000,
+      select: {
+        id: true,
+        seq: true,
+        actorUserId: true,
+        action: true,
+        entityType: true,
+        entityId: true,
+        details: true,
+        prevHash: true,
+        recordHash: true,
+        createdAt: true,
+      },
+    });
+    if (batch.length === 0) break;
+    const parity = verifyDbAuditChain(
+      batch.map((r) => ({
+        id: r.id,
+        dbSeq: r.seq,
+        actorUserId: r.actorUserId,
+        action: r.action,
+        entityType: r.entityType,
+        entityId: r.entityId,
+        details: r.details,
+        createdAt: r.createdAt,
+        dbPrevHash: r.prevHash,
+        dbRecordHash: r.recordHash,
+      })),
+      { requireContiguousLinks: false }
+    );
+    assert(parity.ok, `AuditLog trigger hash parity failed: ${parity.errors.join("; ")}`);
+    auditVerified += parity.verifiedCount;
+    cursorSeq = batch[batch.length - 1].seq;
+    if (batch.length < 2000) break;
+  }
+
   console.log(
-    `INVARIANTS OK: ${occupiedBeds.length} occupied bed(s) == ${activeAdmissions.length} active admission(s); ${bills.length} bill(s) verified cleanly.`
+    `INVARIANTS OK: ${occupiedBeds.length} occupied bed(s) == ${activeAdmissions.length} active admission(s); ${bills.length} bill(s) and ${auditVerified} AuditLog trigger hash(es) verified cleanly.`
   );
 }
 

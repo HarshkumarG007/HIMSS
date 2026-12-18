@@ -32,6 +32,7 @@ const REQUIRED_GATE3_INDEXES = [
 
 const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [
   "Payment_billId_idempotencyKey_key",
+  "Payment_billId_kind_idx",
 ] as const;
 
 const REQUIRED_BATCH1_INDEXES = [
@@ -55,7 +56,12 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "Payment_amount_positive",
   "Payment_idempotency_key_len",
   "Payment_request_hash_present",
+  "Payment_refund_reason_required",
   "Discharge_override_reason_required",
+  "AuditChainState_singleton",
+  "AuditChainState_hash_hex",
+  "AuditLog_prev_hash_hex",
+  "AuditLog_record_hash_hex",
 ] as const;
 
 const REQUIRED_SEQUENCES = [
@@ -64,7 +70,12 @@ const REQUIRED_SEQUENCES = [
   ...Array.from({ length: 10 }, (_, i) => `bill_${2026 + i}_seq`),
 ] as const;
 
-const REQUIRED_FUNCTIONS = ["next_uhid_seq", "next_bill_seq"] as const;
+const REQUIRED_FUNCTIONS = [
+  "next_uhid_seq",
+  "next_bill_seq",
+  "audit_log_seal_chain",
+  "audit_log_purge_sync",
+] as const;
 
 async function main() {
   const [indexes, checks, triggers, fks, triggerFns, seqHelpers, sequences] = await Promise.all([
@@ -103,7 +114,8 @@ async function main() {
       SELECT p.proname::text AS proname, p.prosecdef, p.proconfig
       FROM pg_proc p
       JOIN pg_namespace n ON n.oid = p.pronamespace
-      WHERE n.nspname = 'public' AND p.proname IN ('next_uhid_seq', 'next_bill_seq')
+      WHERE n.nspname = 'public'
+        AND p.proname IN ('next_uhid_seq', 'next_bill_seq', 'audit_log_seal_chain', 'audit_log_purge_sync')
     `,
     prisma.$queryRaw<Array<{ sequencename: string }>>`
       SELECT sequencename::text AS sequencename
@@ -163,6 +175,12 @@ async function main() {
 
   if (!triggerSet.has("AuditLog:trg_audit_log_immutable")) {
     throw new Error("MISSING POSTGRES TRIGGER: AuditLog:trg_audit_log_immutable");
+  }
+  if (!triggerSet.has("AuditLog:trg_audit_log_seal_chain")) {
+    throw new Error("MISSING POSTGRES TRIGGER: AuditLog:trg_audit_log_seal_chain");
+  }
+  if (!triggerSet.has("AuditLog:trg_audit_log_purge_sync")) {
+    throw new Error("MISSING POSTGRES TRIGGER: AuditLog:trg_audit_log_purge_sync");
   }
 
   if (fkMap.get("AuditLog_actorUserId_fkey") !== "n") {

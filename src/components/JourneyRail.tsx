@@ -32,7 +32,8 @@ export function JourneyRail({
   const activeAdmission = admissions.find((a) => a.status === "ADMITTED");
   const hasBill = bills.length > 0;
   const allBillsSettled =
-    hasBill && bills.every((b) => b.paymentStatus === "PAID");
+    hasBill &&
+    bills.every((b) => b.paymentStatus === "PAID" || b.paymentStatus === "NO_CHARGE");
   const hasDischarge = admissions.some((a) => Boolean(a.discharge));
 
   const stages = [

@@ -90,6 +90,7 @@ import {
   extractClientIp,
   pruneExpiredLoginAttempts,
   recordLoginFailure,
+  reserveLoginAttempt,
 } from "@/lib/rate-limit";
 
 describe("Login rate limiting", () => {
@@ -198,5 +199,26 @@ describe("Login rate limiting", () => {
     await expect(
       recordLoginFailure("203.0.113.10", "admin@hims.demo")
     ).rejects.toThrow(/Write failed/);
+  });
+
+  it("atomically reserves attempts pre-auth, blocks on the 6th request before bcrypt, and releases on valid sign-in", async () => {
+    const t0 = new Date("2026-12-18T10:00:00.000Z");
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      await expect(
+        reserveLoginAttempt("198.51.100.42", "reserve@hims.demo", t0)
+      ).resolves.toBeUndefined();
+    }
+
+    await expect(
+      reserveLoginAttempt("198.51.100.42", "reserve@hims.demo", t0)
+    ).rejects.toMatchObject({
+      statusCode: 429,
+      code: "RATE_LIMITED",
+    });
+
+    await clearLoginFailures("198.51.100.42", "reserve@hims.demo");
+    await expect(
+      reserveLoginAttempt("198.51.100.42", "reserve@hims.demo", t0)
+    ).resolves.toBeUndefined();
   });
 });

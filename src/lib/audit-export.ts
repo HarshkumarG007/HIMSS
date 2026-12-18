@@ -185,11 +185,73 @@ export function serializeCanonicalAuditPayload(record: AuditRecordInput): string
 }
 
 export function computeAuditRecordHash(
-  seq: number,
+  seq: number | bigint,
   canonicalPayload: string,
   prevHash: string
 ): string {
-  return sha256Hex(`HIMSS-AUDIT-RECORD-v1|${seq}|${canonicalPayload}|${prevHash}`);
+  return sha256Hex(`HIMSS-AUDIT-RECORD-v1|${String(seq)}|${canonicalPayload}|${prevHash}`);
+}
+
+export function computeDbAuditRecordHash(
+  record: AuditRecordInput,
+  dbPrevHash: string
+): string {
+  if (record.dbSeq === undefined || record.dbSeq === null) {
+    throw new Error("dbSeq is required to compute database ledger recordHash");
+  }
+  return computeAuditRecordHash(
+    BigInt(record.dbSeq),
+    serializeCanonicalAuditPayload(record),
+    dbPrevHash
+  );
+}
+
+export interface DbAuditChainRow extends AuditRecordInput {
+  dbSeq: bigint | number;
+  dbPrevHash: string;
+  dbRecordHash: string;
+}
+
+export function verifyDbAuditChain(
+  rows: readonly DbAuditChainRow[],
+  options?: { requireContiguousLinks?: boolean; expectedInitialPrevHash?: string }
+): { ok: boolean; verifiedCount: number; errors: string[] } {
+  const errors: string[] = [];
+  let verifiedCount = 0;
+
+  for (let idx = 0; idx < rows.length; idx++) {
+    const row = rows[idx];
+    const expectedHash = computeDbAuditRecordHash(row, row.dbPrevHash);
+    if (row.dbRecordHash !== expectedHash) {
+      errors.push(
+        `DB_HASH_MISMATCH: seq=${String(row.dbSeq)} id=${row.id} stored=${row.dbRecordHash} expected=${expectedHash}`
+      );
+      continue;
+    }
+
+    if (idx === 0 && options?.expectedInitialPrevHash !== undefined) {
+      if (row.dbPrevHash !== options.expectedInitialPrevHash) {
+        errors.push(
+          `DB_GENESIS_MISMATCH: seq=${String(row.dbSeq)} prevHash=${row.dbPrevHash} expected=${options.expectedInitialPrevHash}`
+        );
+        continue;
+      }
+    }
+
+    if (idx > 0 && options?.requireContiguousLinks !== false) {
+      const prev = rows[idx - 1];
+      if (row.dbPrevHash !== prev.dbRecordHash) {
+        errors.push(
+          `DB_CHAIN_BREAK: seq=${String(row.dbSeq)} prevHash=${row.dbPrevHash} != prior=${prev.dbRecordHash}`
+        );
+        continue;
+      }
+    }
+
+    verifiedCount += 1;
+  }
+
+  return { ok: errors.length === 0, verifiedCount, errors };
 }
 
 export function generateEd25519AuditKeypair(): {
