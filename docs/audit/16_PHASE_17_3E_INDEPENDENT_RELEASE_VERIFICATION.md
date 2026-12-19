@@ -195,15 +195,17 @@ All 7 hazards in [CLINICAL_HAZARD_REGISTER.md](../clinical/CLINICAL_HAZARD_REGIS
 
 ---
 
-## 9. Batch E2 & E2.1 Reconciliation Log (`eda10eb` → `d2c8c41` → `accc152`)
+## 9. Batch E2, E2.1 & E2.2 Reconciliation Log (`eda10eb` → `d2c8c41` → `accc152` → `87447bc`)
 
-**Overall Release Verdict:** **`FAIL`** (Batch E3 external VAPT, live TRAI-DLT/WhatsApp carrier verification, current-schema DR/PITR automation, India data residency, and clinician sign-off on all `7` `UNVALIDATED` hazards remain mandatory separate gates).
+**Overall Release Verdict:** **`FAIL`** (Batch E3 external VAPT, live TRAI-DLT/WhatsApp carrier verification, current-schema DR/PITR automation, Neon `production` branch protection/snapshots, India data residency, and practicing clinician sign-off on all `7` `UNVALIDATED` hazards remain mandatory separate gates).
 
 **Commits (local, unpushed on `feat/himss-2-clinical-foundation`):**
 - **`d2c8c41` (Batch E2):** `27 files changed, +1712 / -124` (Migration #27 + rollback, `GET/POST /api/notifications/consent`, outbox/adapter/cron/hygiene fixes).
 - **`accc152` (Batch E2.1):** `18 files changed, +574 / -106` (zero migration; closed dual-reviewer gaps on deadlines, partial provider config, `GET ?patientId=`, capacity shrink, `verifiedWaitlistOfferAcceptance`, `common.phoneSchema`, `purge-expired-otps.ts` RLS/batching, and test assertions).
+- **`8c4aee8` (Docs):** Doc-only sync of Section 9 and `docs/VERIFICATION.md` Section 18.
+- **`87447bc` (Batch E2.2):** `6 files changed, +229 / -12` (zero migration; closed `E-H09` via `NOTIFICATION_CONSENT_SOURCES` allowlist enum at route + service boundaries, `canonicalIndianMobileSchema` `/^[6-9]\d{9}$/` on `POST /api/notifications/consent`, unit + HTTP API + PG service-boundary regression coverage). **Application code freeze checkpoint for Batch E3 evidence packaging.**
 
-**Independent Read-Only Audit Trail:** Dual fresh reviewers (`7d9d166b` and `e493c4d8`) audited `eda10eb..d2c8c41`, followed by a fresh re-verifier (`c8a6ef92`) auditing `d2c8c41..accc152` (**zero new regressions introduced**).
+**Independent Read-Only Audit Trail:** Dual fresh reviewers (`7d9d166b` and `e493c4d8`) audited `eda10eb..d2c8c41`, a fresh re-verifier (`c8a6ef92`) audited `d2c8c41..accc152`, and a fresh re-verifier (`ba4c598a`) audited `8c4aee8..87447bc` (**zero new regressions introduced**).
 
 | Finding | Final Independent Verdict | Key Evidence (`d2c8c41` / `accc152`, `himss2-dev`) |
 |---|---|---|
@@ -211,7 +213,7 @@ All 7 hazards in [CLINICAL_HAZARD_REGISTER.md](../clinical/CLINICAL_HAZARD_REGIS
 | **`E-H06`** | **`VERIFIED_FIXED`** | `queue-policy.ts`, `queue-service.ts:99-100,237` (`verifiedWaitlistOfferAcceptance` replaces `excludeWaitlistEntryId`), `scheduling-service.ts:812-826` (`409 CAPACITY_BELOW_COMMITTED`), `patient-access-service.ts:342-372` (single `groupBy` subtracts active holds). *Deferred pre-existing:* `selectQuotaBucket` mismatch for `NEW` waitlist acceptors claiming `REMOTE`/`FOLLOW_UP` vacancies before `releaseAt` |
 | **`E-H07`** | **`VERIFIED_FIXED`** | `waitlist-service.ts:225-279,422-472,505-511` (consented `SMS`→`WHATSAPP`→`IN_APP`, in-memory phone resolution, sanitized `DISPATCH_<Name>[:<code>]` error text, `dispatchIdempotentWaitlistNotification` blocks `SMS`/`WHATSAPP`) |
 | **`E-H08`** | **`VERIFIED_FIXED`** | `patient-access-service.ts:680-722` (in-tx `PENDING` `NotificationDelivery` outbox for SMS/WhatsApp guarded by `!issued.replayed`, zero fire-and-forget); PG test covers SMS+WA & replay (`batch-e2-regressions` `4/4`). *Operational caveat:* no `vercel.json`/inline dispatch, so confirmation latency equals external cron cadence |
-| **`E-H09`** | **`PARTIAL`** | `GET/POST /api/notifications/consent` (`GET` moved to `?patientId=`, `patients:write`, `103`-handler matrix), reused NFKC-first `phoneSchema`. *Low/Medium residual:* `consentSourceSchema` blocks `\d{7,}` and `+` but still permits hyphenated/spaced phones (e.g. `"987-654-3210"`) |
+| **`E-H09`** | **`VERIFIED_FIXED`** | `src/validators/patient-access.ts:18-37`, `src/app/api/notifications/consent/route.ts:14-59`, `src/services/notification-consent-service.ts:26,147-166`, `tests/integration/notifications-consent-route.test.ts` (`4/4`), `tests/unit/batch-e2-regressions.test.ts` (`6/6`), `tests/pg/batch-e2-regressions.pg.test.ts` (`4/4`). `NOTIFICATION_CONSENT_SOURCES` 9-value allowlist enum enforced at route + service boundaries; `POST` `phone` strictly `/^[6-9]\d{9}$/` (no trim/NFKC/formatting; public guest/kiosk schemas untouched); `GET ?patientId=` only; `patients:write` authz (`103`-handler matrix). *Low/Info notes:* Zod v4 `.strict()` echoes unrecognized key *names*; TS param still `string` (runtime validated); `consentSource` polarity vs `optedIn` not cross-checked; no DB `CHECK` constraint (zero-migration E2.2) |
 | **`E-L05`** | **`VERIFIED_FIXED`** | HMAC-audited `NOTIFICATION_CONSENT_OPTED_IN`/`OUT` (`audit_consent_phone`, zero raw phone PII); `103`-handler `authz-matrix.test.ts` |
 | **`E-H10` / `E-L10`** | **`VERIFIED_FIXED`** | `notification-provider.ts` & `verification-provider.ts` (`https://`, embedded-credential rejection, `WHATSAPP_PHONE_NUMBER_ID` numeric regex, omit Meta `Idempotency-Key`, sanitized reconcile error codes, `normalizeCanonicalPhone`-backed E.164 bounds, 11-var partial-config detection). *Explicit caveat:* when all 11 SMS/WA vars are unset in prod, `getNotificationProvider()` still returns `DemoNoOpNotificationProvider` (unlike `getVerificationProvider()` throwing `503`) |
 | **`E-H11`** | **`VERIFIED_FIXED`** | `cron/waitlist-expire/route.ts` (`maxDuration = 60`, HTTP `503`/`207`, structured non-PII `[WAITLIST_CRON_FACILITY_FAILED]`); `40_000ms` `deadlineAt` threaded across sweep, retry & reconcile returning `deadlineExceeded`. *Low edge case:* hitting deadline in final-facility reconcile omits `deadlineExceeded = true` |
