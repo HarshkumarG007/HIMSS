@@ -5,7 +5,12 @@ import {
   evaluateAllergyAndMedSafety,
 } from "@/lib/clinical-safety";
 import { conflict, forbidden, notFound } from "@/lib/errors";
-import { lockAppointmentForUpdate } from "@/lib/db-locks";
+import {
+  lockAppointmentForUpdate,
+  lockQueueSessionForUpdate,
+  lockQueueTokenForUpdate,
+} from "@/lib/db-locks";
+import { completeQueueTokenInTx } from "./queue-service";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 import { requireTenantContext } from "@/lib/tenant";
 import { normalizePagination } from "@/validators/common";
@@ -70,7 +75,22 @@ export async function saveConsultation(
   }
 
   return withTenantTransaction(tenant, async (tx) => {
-    await lockAppointmentForUpdate(tx, input.appointmentId);
+    // Canonical Lock Order for queued consultations: QueueSession -> Appointment -> QueueToken
+    const qtRef = await tx.queueToken.findFirst({
+      where: {
+        appointmentId: input.appointmentId,
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+      },
+      select: { id: true, queueSessionId: true },
+    });
+    if (qtRef) {
+      await lockQueueSessionForUpdate(tx, qtRef.queueSessionId);
+      await lockAppointmentForUpdate(tx, input.appointmentId);
+      await lockQueueTokenForUpdate(tx, qtRef.id);
+    } else {
+      await lockAppointmentForUpdate(tx, input.appointmentId);
+    }
 
     const appointment = await tx.appointment.findUnique({
       where: { id: input.appointmentId },
@@ -93,6 +113,19 @@ export async function saveConsultation(
       throw conflict(
         "This consultation has already been completed and locked",
         "CONSULTATION_LOCKED"
+      );
+    }
+
+    const linkedToken = qtRef
+      ? await tx.queueToken.findUnique({
+          where: { id: qtRef.id },
+          select: { id: true, queueSessionId: true, status: true, consultStartedAt: true },
+        })
+      : null;
+    if (linkedToken && (linkedToken.status === "CANCELLED" || linkedToken.status === "NO_SHOW")) {
+      throw conflict(
+        `Cannot record consultation for a ${linkedToken.status.toLowerCase()} queue token`,
+        "QUEUE_TOKEN_FINALIZED"
       );
     }
 
@@ -265,6 +298,26 @@ export async function saveConsultation(
       throw error;
     }
 
+    let queueSyncedFromStatus: string | null = null;
+    if (linkedToken && linkedToken.status !== "COMPLETED") {
+      const queueSession = await tx.queueSession.findUniqueOrThrow({
+        where: { id: linkedToken.queueSessionId },
+        select: { id: true, currentTokenId: true, avgConsultSeconds: true },
+      });
+      queueSyncedFromStatus = linkedToken.status;
+      await completeQueueTokenInTx(tx, {
+        tenant,
+        token: linkedToken,
+        session: queueSession,
+        actorUserId: verifiedActor.id,
+        reason: "Consultation saved",
+        metadata: {
+          consultationId: consultation.id,
+          syncedFromConsultation: true,
+        },
+      });
+    }
+
     await tx.auditLog.create({
       data: {
         organizationId: tenant.organizationId,
@@ -281,6 +334,9 @@ export async function saveConsultation(
           allergyConflictAcked: acked,
           allergyAlertCount: allergyConflictAlerts.length,
           ...(conflictDigest ? { conflictDigest } : {}),
+          ...(linkedToken && queueSyncedFromStatus
+            ? { queueTokenId: linkedToken.id, queueSyncedFromStatus }
+            : {}),
         },
       },
     });

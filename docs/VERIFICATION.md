@@ -344,7 +344,34 @@ This document records **exact executed commands, CI runs, database migration sta
 
 ---
 
-## 13. Open Deferred Items (Human / Non-Code Sign-Offs)
+## 13. Phase 17.3-A — Transactional Integrity Closure (`himss2-dev`, PG 18.7)
+
+> **Scope & Safety Boundary:** Verified strictly on isolated Git branch `feat/himss-2-clinical-foundation` (baseline `de146c8`) and isolated Neon dev branch `himss2-dev` (`br-lucky-queen-avvzdh6e`, synthetic data only). `main` (`06c03ca`), tag `v0.1.0-rc.1` (`083dea5`), Vercel production, Neon `production`, `audit-staging`, and `pre-increment2-20261219` remain untouched. Unpushed local development release — zero schema migrations added; **NOT** clinical certification; all 7 hazards in [CLINICAL_HAZARD_REGISTER.md](clinical/CLINICAL_HAZARD_REGISTER.md) remain **`UNVALIDATED`**.
+
+### Deliverables Implemented
+- **Single-Transaction `acceptWaitlistOffer` (`issueTokenForSlotInTx`):** Extracted canonical `issueTokenForSlotInTx`, `mapQueueUniqueError`, and exported `withRetryableQueueTx` from `src/services/queue-service.ts`. Refactored `acceptWaitlistOffer` (`src/services/waitlist-service.ts`) from 3 split transactions into **1** `withTenantTransaction` enforcing canonical lock order (`SlotInstance -> WaitlistEntry -> QueueSession -> Appointment/QueueToken`), committing `EXPIRED` + `WAITLIST_OFFER_EXPIRED` before throwing `409 WAITLIST_OFFER_EXPIRED`, rolling back atomically on any fault (including fresh `QueueSession` creation), handling `offeredSlotId` change retries, and mapping `Waitlist_acceptedApptId_key` `P2002` to `409 WAITLIST_ALREADY_LINKED`.
+- **Atomic Consultation & Queue Completion (`completeQueueTokenInTx`):** Extracted shared `completeQueueTokenInTx` in `src/services/queue-service.ts`, used by both `transitionQueueToken("COMPLETE")` and `saveConsultation` (`src/services/consultation-service.ts`). `saveConsultation` now locks `QueueSession -> Appointment -> QueueToken` (when queued), rejects `CANCELLED`/`NO_SHOW` tokens (`409 QUEUE_TOKEN_FINALIZED`), and atomically marks `QueueToken.COMPLETED`, clears `QueueSession.currentTokenId`, bumps `QueueSession.version`, smooths `avgConsultSeconds` (when `consultStartedAt` is present and elapsed is `60–7200s`), appends `QueueEvent` (`COMPLETED`, `metadata.syncedFromConsultation = true`), and records `queueTokenId` / `queueSyncedFromStatus` in `AuditLog`.
+- **Defense-in-Depth Fix Found During Regression:** Added explicit `organizationId` + `facilityId` predicates to `queueSession.findMany` and `queueToken.findMany` in `getPublicFacilityDisplayBoard` (`src/services/queue-service.ts`) after `slice-b-queue.pg.test.ts` caught `org_default` sorting ahead of `facACode` under `neondb_owner` (`rolbypassrls = true`).
+- **Lock Hierarchy Documentation:** Updated canonical lock hierarchy comment in `src/lib/db-locks.ts`.
+
+### Observed Verification Evidence (`Phase 17.3-A`)
+- **`npm run typecheck && npm run lint && npm run build:webpack`:** Exit `0` (`0` errors, `0` warnings).
+- **`npx vitest run`:** **`35/35` files, `174/174` tests passed** (`2.44s`), including new `tests/unit/phase17-3a-transactional.test.ts` (`2/2` proving single `withTenantTransaction` + fault rollback propagation for both `acceptWaitlistOffer` and `saveConsultation`).
+- **Real PostgreSQL (`himss2-dev` direct, `19/19` passed across 5 suites):**
+  - `tests/pg/phase17-3a-transactions.pg.test.ts`: **`2/2`** (`130.6s`) — fresh-`QueueSession` accept, expiry persistence (`409 WAITLIST_OFFER_EXPIRED`, `0` appointments/sessions), 2x concurrent `acceptWaitlistOffer` (`1` win / `1` `409 SLOT_FULL`), `Waitlist_acceptedApptId_key` rollback (`409 WAITLIST_ALREADY_LINKED`), accept-vs-cancel barrier race, allergy-conflict rollback (`IN_CONSULTATION` + `currentTokenId` preserved), consultation+queue atomic sync, `saveConsultation`-vs-`COMPLETE` race (`1` win, `1` `COMPLETED` event), and `saveConsultation`-vs-`CANCEL` race (zero deadlocks, consistent seat release/consumption).
+  - `tests/pg/slice-e-clinical-safety.pg.test.ts`: **`6/6`** (`111.3s`).
+  - `tests/pg/slice-b-queue.pg.test.ts`: **`4/4`** (`167.3s`, post tenant-predicate fix).
+  - `tests/pg/phase17-1-hardening.pg.test.ts`: **`4/4`** (`115.4s`).
+  - `tests/pg/phase17-2-audit.pg.test.ts`: **`3/3`** (`57.1s`).
+- **Post-Test Invariants (`himss2-dev` direct):** **`INVARIANTS OK: 9 occupied bed(s) == 9 active admission(s); 29 bill(s) and 180 AuditLog trigger hash(es) verified cleanly.`** · **`AUDIT EXPORTS RECONCILED OK: verified 11 COMPLETE export checkpoint(s).`**
+
+### Remaining Phase 17.3 Slices & Follow-Up Observations
+- Slices **17.3-B** (Audit Integrity v2), **17.3-C** (Identity & Authorization / `PATIENT_MERGED` `FOR SHARE` locking + cross-org `updateUser`), **17.3-D** (Production Auth / DB-backed OTP + `APP_ORIGIN` + `COOKIE_SECURE`), and **17.3-E** (Independent Release Verification) remain pending, plus external human pentest / clinician hazard sign-off.
+- Follow-up observation: `updateAppointmentStatus(..., "CANCELLED")` (`src/services/appointment-service.ts`) was kept untouched in 17.3-A scope and does not currently release linked `QueueToken` / `SlotInstance` capacity when called on queued appointments; track in 17.3-C or 17.3-E.
+
+---
+
+## 14. Open Deferred Items (Human / Non-Code Sign-Offs)
 - **Optional Voiceover Narration:** Silent captioned `1m54s` MP4 walkthrough is recorded in `docs/walkthrough/`; record personal voiceover/upload URL into `docs/submission.md` when ready.
 - **Dev-Only Transitive Advisory:** `effect <=3.22.0` (`GHSA-7589-6fvf-x4pw`) under `prisma -> @prisma/config` (allowlisted until `2027-03-31`; never bundled into runtime).
 - **Pre-Production Clinical/Compliance Sign-Off:** See [docs/compliance/ENTERPRISE_READINESS_CHECKLIST.md](compliance/ENTERPRISE_READINESS_CHECKLIST.md) (manual NVDA/VoiceOver/TalkBack review, external `180`-day CERT-In SIEM log archival, scheduled automated DR drills, private Vercel/Neon IAM review, and formal `DPDP Act 2023` governance).

@@ -48,6 +48,18 @@ const { mockState, txMock, prismaMock } = vi.hoisted(() => {
       update: vi.fn(),
       updateMany: vi.fn(),
     },
+    queueToken: {
+      findUnique: vi.fn(async () => null),
+      findFirst: vi.fn(async () => null),
+      update: vi.fn(),
+    },
+    queueSession: {
+      findUniqueOrThrow: vi.fn(),
+      update: vi.fn(),
+    },
+    queueEvent: {
+      create: vi.fn(),
+    },
     consultation: {
       create: vi.fn(),
       update: vi.fn(),

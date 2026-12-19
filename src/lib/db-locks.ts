@@ -15,8 +15,8 @@ function getRawClient(tx: Prisma.TransactionClient): RawQueryClient | null {
 /**
  * Global Lock Hierarchy across HIS transactional workflows (deadlock prevention):
  *   - Patient identity domain : pg_advisory_xact_lock(patient_identity) -> Patient
- *   - OPD queue & token domain: SlotInstance -> QueueSession -> Appointment -> QueueToken
- *   - Clinical consultation   : Appointment (FOR UPDATE) -> Consultation
+ *   - OPD queue & token domain: SlotInstance -> WaitlistEntry (when applicable) -> QueueSession -> Appointment -> QueueToken
+ *   - Clinical consultation   : QueueSession -> Appointment -> QueueToken (if queued; else Appointment) -> Consultation
  *   - Inpatient & financial   : Bill -> Admission -> Bed (createAdmission acquires Bed NOWAIT before inserting new Admission/Bill rows)
  *   - Admin governance domain : Active ADMIN User rows (ORDER BY id ASC FOR UPDATE)
  */

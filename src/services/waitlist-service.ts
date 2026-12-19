@@ -7,7 +7,7 @@ import { getNotificationProvider } from "@/lib/notification-provider";
 import { generateOpaqueTokenAndHash } from "@/lib/queue-policy";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 import { requireTenantContext, type TenantContext } from "@/lib/tenant";
-import { issueTokenForSlot } from "./queue-service";
+import { issueTokenForSlotInTx, withRetryableQueueTx } from "./queue-service";
 
 export const WAITLIST_MAX_EXPIRE_ATTEMPTS = 5;
 const WAITLIST_RETRY_BASE_MS = 30_000;
@@ -491,10 +491,11 @@ export async function dispatchIdempotentWaitlistNotification(
 }
 
 /**
- * Atomic first-accept waitlist acceptance:
- *  - Verifies OFFERED status and non-expiry under WaitlistEntry row lock.
- *  - Invokes the canonical `issueTokenForSlot` engine (which locks SlotInstance -> QueueSession -> Appointment -> QueueToken)
- *    so concurrent waitlist offers can NEVER oversell the last remaining seat!
+ * Atomic single-transaction waitlist acceptance (Phase 17.3-A):
+ *  - Executes SlotInstance lock -> WaitlistEntry lock -> QueueSession lock ->
+ *    Appointment + QueueToken issuance -> WaitlistEntry ACCEPTED -> AuditLog
+ *    inside ONE PostgreSQL transaction (zero orphan appointments/tokens on fault).
+ *  - Expired offers commit EXPIRED + WAITLIST_OFFER_EXPIRED cleanly before throwing 409.
  */
 export async function acceptWaitlistOffer(
   entryId: string,
@@ -504,100 +505,207 @@ export async function acceptWaitlistOffer(
   const verified = assertPermission(actor, "waitlist:manage");
   const tenant = requireTenantContext(verified);
 
-  // First check & lock status cleanly
-  const prep = await withTenantTransaction(tenant, async (tx) => {
-    await tx.$queryRaw`SELECT "id" FROM "WaitlistEntry" WHERE "id" = ${entryId} AND "organizationId" = ${tenant.organizationId} AND "facilityId" = ${tenant.facilityId} FOR UPDATE`;
-    const entry = await tx.waitlistEntry.findFirst({ where: { id: entryId, organizationId: tenant.organizationId, facilityId: tenant.facilityId } });
-    if (!entry) throw notFound("Waitlist entry not found");
-    if (entry.status === "ACCEPTED" && entry.acceptedAppointmentId) {
-      return { alreadyAccepted: true as const, entry };
-    }
-    if (entry.status !== "OFFERED" || !entry.offeredSlotId || !entry.offerExpiresAt) {
-      throw conflict(`Waitlist entry is ${entry.status}, not OFFERED`, "WAITLIST_NOT_OFFERED");
-    }
-    if (entry.offerExpiresAt.getTime() <= Date.now()) {
-      await tx.waitlistEntry.update({
-        where: { id: entry.id },
-        data: { status: "EXPIRED", offeredSlotId: null, offerTokenHash: null },
-      });
-      await tx.auditLog.create({
-        data: {
-          organizationId: tenant.organizationId,
-          facilityId: tenant.facilityId,
-          actorUserId: verified.id,
-          action: "WAITLIST_OFFER_EXPIRED",
-          entityType: "WaitlistEntry",
-          entityId: entry.id,
-          details: { slotId: entry.offeredSlotId },
-        },
-      });
-      return { expired: true as const };
-    }
-    return { ready: true as const, entry };
-  });
-
-  if ("expired" in prep) {
-    throw conflict("Waitlist offer has expired", "WAITLIST_OFFER_EXPIRED");
-  }
-  if ("alreadyAccepted" in prep) {
-    return { replayed: true, entry: prep.entry, token: null };
-  }
-
-  // Delegate atomically to the canonical token engine (prevents oversell under concurrent accepts!)
-  const issued = await issueTokenForSlot(
-    {
-      slotId: prep.entry.offeredSlotId!,
-      patientId: prep.entry.patientId,
-      visitType: prep.entry.visitType,
-      channel: "RECEPTION",
-      reason: "Waitlist offer accepted",
-      autoCheckIn: false,
-      idempotencyKey: idempotencyKey ?? `wl-accept-${prep.entry.id}`,
-    },
-    { kind: "STAFF", actor: verified }
-  );
-
-  const finalized = await withTenantTransaction(tenant, async (tx) => {
-    const transitioned = await tx.waitlistEntry.updateMany({
-      where: { id: prep.entry.id, status: "OFFERED" },
-      data: {
-        status: "ACCEPTED",
-        acceptedAppointmentId: issued.appointment.id,
-        nextRetryAt: null,
+  // Unlocked peek to discover candidate SlotInstance so canonical lock order holds:
+  // SlotInstance -> WaitlistEntry -> QueueSession -> Appointment/QueueToken
+  const peek = await withTenantRead(tenant, (rtx) =>
+    rtx.waitlistEntry.findFirst({
+      where: {
+        id: entryId,
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
       },
-    });
-    const updated = await tx.waitlistEntry.findUnique({ where: { id: prep.entry.id } });
-    if (!updated) throw notFound("Waitlist entry not found");
-    if (transitioned.count === 1) {
-      await tx.auditLog.create({
-        data: {
-          organizationId: tenant.organizationId,
-          facilityId: tenant.facilityId,
-          actorUserId: verified.id,
-          action: "WAITLIST_ACCEPTED",
-          entityType: "WaitlistEntry",
-          entityId: updated.id,
-          details: {
-            slotId: prep.entry.offeredSlotId,
-            appointmentId: issued.appointment.id,
-            tokenDisplay: issued.token.tokenDisplay,
-          },
-        },
-      });
-    }
-    return updated;
-  });
+      select: {
+        id: true,
+        status: true,
+        offeredSlotId: true,
+        offerExpiresAt: true,
+        acceptedAppointmentId: true,
+      },
+    })
+  );
+  if (!peek) throw notFound("Waitlist entry not found");
+  if (peek.status === "ACCEPTED" && peek.acceptedAppointmentId) {
+    const entry = await withTenantRead(tenant, (rtx) =>
+      rtx.waitlistEntry.findFirstOrThrow({
+        where: { id: entryId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+      })
+    );
+    return { replayed: true, entry, token: null };
+  }
+  if (peek.status !== "OFFERED" || !peek.offeredSlotId || !peek.offerExpiresAt) {
+    throw conflict(`Waitlist entry is ${peek.status}, not OFFERED`, "WAITLIST_NOT_OFFERED");
+  }
 
-  return {
-    replayed: issued.replayed,
-    entry: finalized,
-    token: {
-      id: issued.token.id,
-      tokenDisplay: issued.token.tokenDisplay,
-      status: issued.token.status,
-      accessCodeOnce: issued.accessCodeOnce,
-    },
-  };
+  let candidateSlotId = peek.offeredSlotId;
+  for (let slotAttempt = 0; slotAttempt < 2; slotAttempt++) {
+    let outcome;
+    try {
+      outcome = await withRetryableQueueTx(() =>
+        withTenantTransaction(tenant, async (tx) => {
+          // Canonical Lock Order #1: SlotInstance (tenant-scoped)
+          await tx.$queryRaw`
+            SELECT "id" FROM "SlotInstance"
+            WHERE "id" = ${candidateSlotId}
+              AND "organizationId" = ${tenant.organizationId}
+              AND "facilityId" = ${tenant.facilityId}
+            FOR UPDATE
+          `;
+
+          // Canonical Lock Order #2: WaitlistEntry
+          await tx.$queryRaw`
+            SELECT "id" FROM "WaitlistEntry"
+            WHERE "id" = ${entryId}
+              AND "organizationId" = ${tenant.organizationId}
+              AND "facilityId" = ${tenant.facilityId}
+            FOR UPDATE
+          `;
+
+          const entry = await tx.waitlistEntry.findFirst({
+            where: {
+              id: entryId,
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+            },
+          });
+          if (!entry) throw notFound("Waitlist entry not found");
+          if (entry.status === "ACCEPTED" && entry.acceptedAppointmentId) {
+            return { kind: "ALREADY_ACCEPTED" as const, entry };
+          }
+          if (entry.status !== "OFFERED" || !entry.offeredSlotId || !entry.offerExpiresAt) {
+            throw conflict(`Waitlist entry is ${entry.status}, not OFFERED`, "WAITLIST_NOT_OFFERED");
+          }
+          if (entry.offeredSlotId !== candidateSlotId) {
+            return { kind: "SLOT_CHANGED" as const, nextSlotId: entry.offeredSlotId };
+          }
+
+          if (entry.offerExpiresAt.getTime() <= Date.now()) {
+            const expiredSlotId = entry.offeredSlotId;
+            await tx.waitlistEntry.update({
+              where: { id: entry.id },
+              data: { status: "EXPIRED", offeredSlotId: null, offerTokenHash: null, nextRetryAt: null },
+            });
+            await tx.auditLog.create({
+              data: {
+                organizationId: tenant.organizationId,
+                facilityId: tenant.facilityId,
+                actorUserId: verified.id,
+                action: "WAITLIST_OFFER_EXPIRED",
+                entityType: "WaitlistEntry",
+                entityId: entry.id,
+                details: { slotId: expiredSlotId },
+              },
+            });
+            return { kind: "EXPIRED" as const };
+          }
+
+          // Canonical Lock Order #3+: QueueSession -> Appointment & QueueToken (same tx!)
+          const issued = await issueTokenForSlotInTx(
+            tx,
+            {
+              slotId: entry.offeredSlotId,
+              patientId: entry.patientId,
+              visitType: entry.visitType,
+              channel: "RECEPTION",
+              reason: "Waitlist offer accepted",
+              autoCheckIn: false,
+              idempotencyKey: idempotencyKey ?? `wl-accept-${entry.id}`,
+            },
+            {
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+              effectiveChannel: "RECEPTION",
+              staffUserId: verified.id,
+              kioskDeviceId: null,
+              guestRefHash: null,
+              autoCheckIn: false,
+            }
+          );
+
+          const transitioned = await tx.waitlistEntry.updateMany({
+            where: {
+              id: entry.id,
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+              status: "OFFERED",
+            },
+            data: {
+              status: "ACCEPTED",
+              acceptedAppointmentId: issued.appointment.id,
+              nextRetryAt: null,
+            },
+          });
+          if (transitioned.count !== 1) {
+            throw conflict("Waitlist entry state changed concurrently", "WAITLIST_NOT_OFFERED");
+          }
+
+          const updated = await tx.waitlistEntry.findFirstOrThrow({
+            where: {
+              id: entry.id,
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+            },
+          });
+          await tx.auditLog.create({
+            data: {
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+              actorUserId: verified.id,
+              action: "WAITLIST_ACCEPTED",
+              entityType: "WaitlistEntry",
+              entityId: updated.id,
+              details: {
+                slotId: entry.offeredSlotId,
+                appointmentId: issued.appointment.id,
+                tokenDisplay: issued.token.tokenDisplay,
+              },
+            },
+          });
+
+          return {
+            kind: "ACCEPTED" as const,
+            replayed: issued.replayed,
+            entry: updated,
+            token: {
+              id: issued.token.id,
+              tokenDisplay: issued.token.tokenDisplay,
+              status: issued.token.status,
+              accessCodeOnce: issued.accessCodeOnce,
+            },
+          };
+        })
+      );
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002" &&
+        (JSON.stringify(error.meta ?? "") + " " + error.message).includes("Waitlist_acceptedApptId_key")
+      ) {
+        throw conflict(
+          "This idempotency key is already linked to another accepted waitlist entry",
+          "WAITLIST_ALREADY_LINKED"
+        );
+      }
+      throw error;
+    }
+
+    if (outcome.kind === "SLOT_CHANGED") {
+      candidateSlotId = outcome.nextSlotId;
+      continue;
+    }
+    if (outcome.kind === "EXPIRED") {
+      throw conflict("Waitlist offer has expired", "WAITLIST_OFFER_EXPIRED");
+    }
+    if (outcome.kind === "ALREADY_ACCEPTED") {
+      return { replayed: true, entry: outcome.entry, token: null };
+    }
+    return {
+      replayed: outcome.replayed,
+      entry: outcome.entry,
+      token: outcome.token,
+    };
+  }
+
+  throw conflict("Waitlist offer changed concurrently; please retry", "WAITLIST_OFFER_CHANGED");
 }
 
 export interface WaitlistExpirySweepResult {
