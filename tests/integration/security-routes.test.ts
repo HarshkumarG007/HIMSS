@@ -227,6 +227,10 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
       "health/route.ts",
       "public/display/[facilityCode]/route.ts",
       "public/queue/[code]/route.ts",
+      "public/queue/[code]/cancel/route.ts",
+      "public/slots/route.ts",
+      "public/guest/otp/route.ts",
+      "public/guest/book/route.ts",
     ]);
 
     for (const file of routeFiles) {
@@ -237,7 +241,8 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
         const hasAuthCheck =
           src.includes("requirePermission(") ||
           src.includes("requireRole(") ||
-          src.includes("requireAuth(");
+          src.includes("requireAuth(") ||
+          src.includes("requireKioskDevice(");
         expect(hasAuthCheck, `Missing auth guard in ${rel}`).toBe(true);
       }
 

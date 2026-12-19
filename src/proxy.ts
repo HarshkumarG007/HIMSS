@@ -15,8 +15,10 @@ const PROTECTED_PREFIXES = [
   "/users",
   "/audit-logs",
   "/scheduling",
-  "/queue",
 ];
+
+// `/queue` is the protected Staff Queue Command Center, whereas `/queue/[code]` is the public zero-PII tracker.
+const PROTECTED_EXACT = new Set(["/queue"]);
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -114,9 +116,11 @@ export async function proxy(request: NextRequest) {
   const token = readSessionCookieToken(request.cookies);
   const session = token ? await verifySessionToken(token) : null;
 
-  const isProtected = PROTECTED_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
-  );
+  const isProtected =
+    PROTECTED_EXACT.has(pathname) ||
+    PROTECTED_PREFIXES.some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+    );
 
   const nonce = generateCspNonce();
   const csp = buildPageContentSecurityPolicy(nonce);

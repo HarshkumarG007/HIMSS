@@ -171,6 +171,7 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "QueueTok_access_hash_hex",
   "QueueTok_bucket_valid",
   "QueueTok_emergency_reason",
+  "QueueTok_expiry_after_created",
 ] as const;
 
 const REQUIRED_SEQUENCES = [

@@ -205,6 +205,7 @@ model Facility {
   code           String
   name           String
   timezone       String   @default("Asia/Kolkata")
+  announcement   String?
   active         Boolean  @default(true)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
@@ -968,6 +969,8 @@ model QueueToken {
   tokenSeq             Int
   tokenDisplay         String
   accessCodeHash       String             @unique(map: "QueueTok_accessCodeHash_key")
+  accessCodeExpiresAt  DateTime?
+  accessCodeRevokedAt  DateTime?
   channel              AppointmentChannel
   visitType            VisitType
   priorityBand         QueuePriorityBand

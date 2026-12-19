@@ -30,7 +30,8 @@ import { deriveDepartmentPrefix, getLocalDateKey, assertIanaTimezone } from "@/l
 
 export type TokenIssuerPrincipal =
   | { kind: "STAFF"; actor: AuthenticatedUser }
-  | { kind: "KIOSK"; device: AuthenticatedKioskDevice };
+  | { kind: "KIOSK"; device: AuthenticatedKioskDevice }
+  | { kind: "GUEST"; organizationId: string; facilityId: string; guestRefHash: string };
 
 const RETRYABLE_PG_CODES = new Set(["40001", "40P01", "55P03"]);
 
@@ -254,7 +255,7 @@ export interface IssueTokenInput {
   slotId: string;
   patientId: string;
   visitType: VisitType;
-  channel: Exclude<AppointmentChannel, "REMOTE_GUEST">;
+  channel: AppointmentChannel;
   reason: string;
   autoCheckIn?: boolean;
   idempotencyKey?: string;
@@ -268,13 +269,17 @@ export async function issueTokenForSlot(
   let effectiveChannel: AppointmentChannel;
   let staffUserId: string | null = null;
   let kioskDeviceId: string | null = null;
+  let guestRefHash: string | null = null;
 
   if (principal.kind === "STAFF") {
     const verified = assertPermission(principal.actor, "appointments:write");
     tenant = requireTenantContext(verified);
     staffUserId = verified.id;
-    effectiveChannel = input.channel === "KIOSK" ? "RECEPTION" : input.channel;
-  } else {
+    effectiveChannel =
+      input.channel === "KIOSK" || input.channel === "REMOTE_GUEST"
+        ? "RECEPTION"
+        : input.channel;
+  } else if (principal.kind === "KIOSK") {
     tenant = {
       organizationId: principal.device.organizationId,
       facilityId: principal.device.facilityId,
@@ -282,6 +287,14 @@ export async function issueTokenForSlot(
     };
     kioskDeviceId = principal.device.id;
     effectiveChannel = "KIOSK";
+  } else {
+    tenant = {
+      organizationId: principal.organizationId,
+      facilityId: principal.facilityId,
+      userId: null,
+    };
+    guestRefHash = principal.guestRefHash;
+    effectiveChannel = "REMOTE_GUEST";
   }
 
   const idemKey = input.idempotencyKey?.trim() || null;
@@ -296,7 +309,9 @@ export async function issueTokenForSlot(
     : null;
 
   const autoCheckIn =
-    input.autoCheckIn ?? (effectiveChannel === "KIOSK" || effectiveChannel === "RECEPTION");
+    principal.kind === "GUEST"
+      ? false
+      : (input.autoCheckIn ?? (effectiveChannel === "KIOSK" || effectiveChannel === "RECEPTION"));
 
   return withRetryableQueueTx(async () => {
     try {
@@ -381,13 +396,15 @@ export async function issueTokenForSlot(
         }
 
       return await withTenantTransaction(tenant, async (tx) => {
-        // Canonical Lock Order #1: single RTT SELECT ... FOR UPDATE returning the authoritative row
+        // Canonical Lock Order #1: single RTT SELECT ... FOR UPDATE JOIN Doctor (zero TOCTOU on doctor.active!)
         const lockedSlots = await tx.$queryRaw<
           Array<{
             id: string;
             departmentId: string;
             doctorId: string;
+            doctorActive: boolean;
             startAt: Date;
+            endAt: Date;
             status: string;
             effectiveCapacity: number;
             onsiteQuota: number;
@@ -401,15 +418,20 @@ export async function issueTokenForSlot(
           }>
         >`
           SELECT
-            "id", "departmentId", "doctorId", "startAt", "status"::text AS "status",
-            "effectiveCapacity", "onsiteQuota", "followupQuota", "remoteQuota",
-            "onsiteBooked", "followupBooked", "remoteBooked", "sharedBooked", "releaseAt"
-          FROM "SlotInstance"
-          WHERE "id" = ${slotRef.id}
-          FOR UPDATE
+            s."id", s."departmentId", s."doctorId", d."active" AS "doctorActive",
+            s."startAt", s."endAt", s."status"::text AS "status",
+            s."effectiveCapacity", s."onsiteQuota", s."followupQuota", s."remoteQuota",
+            s."onsiteBooked", s."followupBooked", s."remoteBooked", s."sharedBooked", s."releaseAt"
+          FROM "SlotInstance" s
+          JOIN "Doctor" d ON d."id" = s."doctorId"
+          WHERE s."id" = ${slotRef.id}
+          FOR UPDATE OF s
         `;
         const slot = lockedSlots[0];
         if (!slot) throw notFound("Selected slot not found");
+        if (!slot.doctorActive) {
+          throw unprocessable("Cannot issue token for an inactive doctor", "DOCTOR_INACTIVE");
+        }
 
         // Re-check idempotency inside the SlotInstance lock (handles simultaneous identical keys)
         if (idemKey && reqHash) {
@@ -489,6 +511,7 @@ export async function issueTokenForSlot(
             reason: input.reason.trim(),
             channel: effectiveChannel,
             visitType: input.visitType,
+            guestRefHash,
             idempotencyKey: idemKey,
             requestHash: reqHash,
             status: autoCheckIn ? "CHECKED_IN" : "BOOKED",
@@ -511,6 +534,7 @@ export async function issueTokenForSlot(
           });
         }
 
+        const accessCodeExpiresAt = new Date(slot.endAt.getTime() + 24 * 60 * 60 * 1000);
         const token = await tx.queueToken.create({
           data: {
             organizationId: tenant.organizationId,
@@ -524,6 +548,7 @@ export async function issueTokenForSlot(
             tokenSeq: nextSeq,
             tokenDisplay,
             accessCodeHash,
+            accessCodeExpiresAt,
             channel: effectiveChannel,
             visitType: input.visitType,
             priorityBand,
@@ -1293,6 +1318,10 @@ export async function getPublicFacilityDisplayBoard(facilityCode: string) {
   const todayLocal = getLocalDateKey(new Date(), tz);
 
   return withTenantRead(tenant, async (tx) => {
+    const facMeta = await tx.facility.findUnique({
+      where: { id: fac.facility_id },
+      select: { announcement: true },
+    });
     const sessions = await tx.queueSession.findMany({
       where: { serviceDateLocal: todayLocal, status: { in: ["OPEN", "PAUSED"] } },
       orderBy: [{ department: { name: "asc" } }, { doctor: { name: "asc" } }],
@@ -1363,6 +1392,7 @@ export async function getPublicFacilityDisplayBoard(facilityCode: string) {
       etag: buildQueueEtag(fac.facility_id, maxVersionSum, todayLocal),
       facilityCode: fac.facility_code,
       facilityName: fac.facility_name,
+      announcement: facMeta?.announcement ?? null,
       timezone: tz,
       serviceDateLocal: todayLocal,
       boards,

@@ -233,7 +233,38 @@ This document records **exact executed commands, CI runs, database migration sta
 
 ---
 
-## 9. Open Deferred Items (Human / Non-Code Sign-Offs)
+## 9. Phase 17 Slice D — Patient Access Ecosystem (`/kiosk`, `/book`, `/queue/[code]`, `/display/[facilityCode]` · `himss2-dev` ONLY)
+
+> **Isolation Note:** Strictly on branch `feat/himss-2-clinical-foundation` and isolated Neon branch `himss2-dev` (`br-lucky-queen-avvzdh6e`, PG 18). Zero changes to `main`, tag `v0.1.0-rc.1` (`06c03ca`), Vercel production, Neon `production`, `audit-staging`, or `pre-increment2-20261219`.
+
+### Schema, Migration & Rollback Drill (`20` Migrations on `himss2-dev`)
+- **Migration:** `20261223000000_slice_d_patient_access` (strictly additive):
+  - Adds nullable `Facility.announcement` (Admin-editable TV banner), `QueueToken.accessCodeExpiresAt` (`slot.endAt + 24h` on issuance), `QueueToken.accessCodeRevokedAt`, and SQL `CHECK` `QueueTok_expiry_after_created`.
+  - Updates `public.resolve_queue_token_by_code(text)` to deny revoked or expired QR access codes (`accessCodeRevokedAt IS NULL AND (accessCodeExpiresAt IS NULL OR accessCodeExpiresAt > CURRENT_TIMESTAMP)`).
+- **Rollback Drill (`prisma/sql/rollback-slice-d-patient-access.sql`):** Verified `SLICE D ROLLBACK DRILL OK: {"colsLeft":0,"chkLeft":0}`, then cleanly re-deployed migration #20.
+- **Catalog & Drift Verification:** `prisma migrate diff --exit-code`: **`No difference detected.`** · `PG_OBJECTS OK` (`29` `ENABLE+FORCE RLS`, **`55` CHECK constraints**, `12` `SECURITY DEFINER` helpers) · `PRIVILEGES OK` (`hims_app`: `30` tables, `7` append-only, `10` helpers; `hims_audit_reader`: `AuditLog` + `AuditExport` SELECT-only).
+
+### Real Bugs Caught & Fixed During Slice D Verification
+1. **`src/proxy.ts` `/queue/[code]` Redirect Bug:** Having `"/queue"` inside `PROTECTED_PREFIXES` caused `startsWith("/queue/")` to redirect public patients opening `/queue/[code]` to `/login`. Moved `"/queue"` to `PROTECTED_EXACT` and added regression test in `tests/unit/middleware-trace-safety.test.ts`.
+2. **Demo OTP Fail-Closed Production Guard Verified:** Local `next start` (`NODE_ENV=production`) refused `POST /api/public/guest/otp` cleanly until `ENABLE_DEMO_VERIFICATION=true` was explicitly set.
+3. **TOCTOU Hardening in `issueTokenForSlot`:** Joined `"Doctor"` inside the single-RTT `SELECT ... FROM "SlotInstance" s JOIN "Doctor" d ... FOR UPDATE OF s` lock to re-verify `doctor.active` atomically inside the write lock.
+4. **Slice B `pg@8` Deprecation Warning Cleared:** `slice-b-queue.pg.test.ts` ran with zero pipelined-client deprecation warnings (`18.0s` 16-way burst).
+
+### Verified Checks (`Slice D` + Populated `304` Proof)
+- **`npm run typecheck && npm run lint && npm run build:webpack`:** Exit `0` (`0` errors, `0` warnings; `/book`, `/kiosk`, `/queue/[code]`, `/display/[facilityCode]`, and `8` new API routes built cleanly).
+- **`npx vitest run`:** **`33` files / `165` tests passed** (`2.27s`), incl. `tests/unit/patient-access.test.ts` (dependency-free ISO 18004 QR SVG finder/timing/dark-module checks, `en`/`hi` dictionary key parity, `DemoNoOpNotificationProvider`), `/queue` vs `/queue/[code]` proxy check, and **`83`-handler** `authz-matrix.test.ts` (`KIOSK_DEVICE` mode proves `/api/kiosk/*` returns `401` even with an active `ADMIN` staff cookie!).
+- **Real PostgreSQL (`himss2-dev` direct endpoint as `hims_app`):**
+  - `tests/pg/slice-b-queue.pg.test.ts`: **`4/4` passed** (`162.58s`, `16`-way burst `17.99s`, zero `DeprecationWarning`).
+  - `tests/pg/slice-d-patient-access.pg.test.ts`: **`2/2` passed** (`83.29s`) — honeypot `400`, wrong OTP `401`, `REMOTE_GUEST` stays `ISSUED` (not `WAITING`), zero-PII confirmation, different-name phone collision **`409 STAFF_VERIFICATION_REQUIRED`** + persisted `SELF_SERVICE_DUPLICATE_FLAGGED` `AuditLog`, cross-facility kiosk check-in deny `404`, kiosk check-in -> `WAITING`, self-cancel exact-once release + double-cancel `409`, `QueueTok_expiry_after_created` `23514` rejection, legitimate QR expiry & revocation deny (`null` -> `404`), and TV announcement zero-PII.
+- **Populated-Queue Playwright Chromium E2E (`hims_app` on Neon `-pooler`, `task-10091`):**
+  - **`SLICE D E2E OK: /book, /kiosk, /queue/[code], /display zero-PII + Hindi + SVG QR + clear + CSP=0 + 304_hits={'display': 1, 'tracker': 2, 'queue': 1}`**.
+  - Cleanup + post-run consistency: `SLICE D E2E CLEANUP OK` · **`INVARIANTS OK: 9 occupied bed(s) == 9 active admission(s); 29 bill(s) and 143 AuditLog trigger hash(es) verified cleanly.`** · **`AUDIT EXPORTS RECONCILED OK: verified 10 COMPLETE export checkpoint(s).`**
+- **Operator Manual:** [docs/phase17/SLICE_D_PATIENT_ACCESS_MANUAL.md](phase17/SLICE_D_PATIENT_ACCESS_MANUAL.md).
+- **Honest Production Gaps Remaining:** Paid TRAI-DLT SMS/OTP provider, CAPTCHA/Turnstile, physical kiosk lockdown/thermal-printer QA, native/clinical review of draft Hindi strings, and Slice E clinical safety foundation.
+
+---
+
+## 10. Open Deferred Items (Human / Non-Code Sign-Offs)
 - **Optional Voiceover Narration:** Silent captioned `1m54s` MP4 walkthrough is recorded in `docs/walkthrough/`; record personal voiceover/upload URL into `docs/submission.md` when ready.
 - **Dev-Only Transitive Advisory:** `effect <=3.22.0` (`GHSA-7589-6fvf-x4pw`) under `prisma -> @prisma/config` (allowlisted until `2027-03-31`; never bundled into runtime).
 - **Pre-Production Clinical/Compliance Sign-Off:** See [docs/compliance/ENTERPRISE_READINESS_CHECKLIST.md](compliance/ENTERPRISE_READINESS_CHECKLIST.md) (manual NVDA/VoiceOver/TalkBack review, external `180`-day CERT-In SIEM log archival, scheduled automated DR drills, private Vercel/Neon IAM review, and formal `DPDP Act 2023` governance).
