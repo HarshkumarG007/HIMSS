@@ -47,7 +47,7 @@ async function main() {
 
       const exportsList = await tx.auditExport.findMany({
         where: { status: "COMPLETE" },
-        orderBy: [{ createdAt: "asc" }],
+        orderBy: [{ fromSeq: "asc" }, { lastSeq: "asc" }],
       });
 
       const mismatched: Array<{ id: string; reason: string }> = [];
@@ -94,34 +94,40 @@ async function main() {
           continue;
         }
 
-        if (exp.fromSeq === null || prevAnchor !== undefined) {
-          const rebuilt = buildAuditExportBundle(
-            slice.map((r) => ({
-              id: r.id,
-              dbSeq: BigInt(r.seq),
-              actorUserId: r.actorUserId,
-              action: r.action,
-              entityType: r.entityType,
-              entityId: r.entityId,
-              details: r.details,
-              createdAt: r.createdAt,
-            })),
-            {
-              exportId: exp.id,
-              ordering: "seq ASC",
-              startSeq: exp.startSeq,
-              chainStartAnchor: prevAnchor,
-              signing: { mode: "unsigned" },
-            }
-          );
+        if (exp.fromSeq !== null && prevAnchor === undefined) {
+          mismatched.push({
+            id: exp.id,
+            reason: `Missing prior verified anchor for incremental export starting after seq=${exp.fromSeq}`,
+          });
+          continue;
+        }
 
-          if (rebuilt.manifest.integrity.lastRecordHash !== exp.lastRecordHash) {
-            mismatched.push({
-              id: exp.id,
-              reason: `Hash mismatch at lastSeq=${exp.lastSeq}: stored=${exp.lastRecordHash} recomputed=${rebuilt.manifest.integrity.lastRecordHash}`,
-            });
-            continue;
+        const rebuilt = buildAuditExportBundle(
+          slice.map((r) => ({
+            id: r.id,
+            dbSeq: BigInt(r.seq),
+            actorUserId: r.actorUserId,
+            action: r.action,
+            entityType: r.entityType,
+            entityId: r.entityId,
+            details: r.details,
+            createdAt: r.createdAt,
+          })),
+          {
+            exportId: exp.id,
+            ordering: "seq ASC",
+            startSeq: exp.startSeq,
+            chainStartAnchor: prevAnchor,
+            signing: { mode: "unsigned" },
           }
+        );
+
+        if (rebuilt.manifest.integrity.lastRecordHash !== exp.lastRecordHash) {
+          mismatched.push({
+            id: exp.id,
+            reason: `Hash mismatch at lastSeq=${exp.lastSeq}: stored=${exp.lastRecordHash} recomputed=${rebuilt.manifest.integrity.lastRecordHash}`,
+          });
+          continue;
         }
 
         byLastSeq.set(exp.lastSeq.toString(), exp.lastRecordHash);

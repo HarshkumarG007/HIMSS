@@ -133,46 +133,94 @@ export async function offerWaitlistVacancy(
 
   const offered = await withTenantTransaction(tenant, async (tx) => {
     await lockSlotInstanceForUpdate(tx, slotId);
-    const slot = await tx.slotInstance.findFirst({ where: { id: slotId, organizationId: tenant.organizationId, facilityId: tenant.facilityId } });
+    const slot = await tx.slotInstance.findFirst({
+      where: { id: slotId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+      include: { doctor: { select: { active: true } } },
+    });
     if (!slot) throw notFound("Slot not found");
+    if (!slot.doctor.active) {
+      throw conflict("Cannot offer vacancy for an inactive doctor", "DOCTOR_INACTIVE");
+    }
     if (slot.status !== "OPEN") {
       throw conflict("Cannot offer vacancy for a non-OPEN slot", "SLOT_NOT_OPEN");
     }
+    const now = new Date();
     const used = slot.onsiteBooked + slot.followupBooked + slot.remoteBooked + slot.sharedBooked;
-    if (used >= slot.effectiveCapacity) {
-      throw conflict("Slot has no remaining vacancy to offer", "SLOT_FULL");
-    }
-
-    // Prioritize FOLLOW_UP over NEW, then FIFO by createdAt
-    const candidates = await tx.waitlistEntry.findMany({
+    const activeOffers = await tx.waitlistEntry.count({
       where: {
         organizationId: tenant.organizationId,
         facilityId: tenant.facilityId,
-        status: "ACTIVE",
-        departmentId: slot.departmentId,
-        preferredDateLocal: slot.serviceDateLocal,
-        OR: [{ doctorId: null }, { doctorId: slot.doctorId }],
+        offeredSlotId: slot.id,
+        status: "OFFERED",
+        offerExpiresAt: { gt: now },
       },
-      orderBy: [{ visitType: "desc" }, { createdAt: "asc" }],
-      take: 1,
     });
-    const winner = candidates[0];
+    if (used + activeOffers >= slot.effectiveCapacity) {
+      throw conflict("Slot has no remaining vacancy to offer", "SLOT_FULL");
+    }
+
+    // Atomically claim highest-priority ACTIVE candidate (FOLLOW_UP before NEW, FIFO) with SKIP LOCKED
+    const lockedWinners = await tx.$queryRaw<
+      Array<{ id: string; visitType: VisitType; patientId: string }>
+    >`
+      SELECT w."id", w."visitType"::text AS "visitType", w."patientId"
+      FROM "WaitlistEntry" w
+      JOIN "Patient" p ON p."id" = w."patientId"
+        AND p."organizationId" = w."organizationId"
+        AND p."facilityId" = w."facilityId"
+        AND p."mergedIntoPatientId" IS NULL
+      WHERE w."organizationId" = ${tenant.organizationId}
+        AND w."facilityId" = ${tenant.facilityId}
+        AND w."status" = 'ACTIVE'
+        AND w."departmentId" = ${slot.departmentId}
+        AND w."preferredDateLocal" = ${slot.serviceDateLocal}
+        AND (w."doctorId" IS NULL OR w."doctorId" = ${slot.doctorId})
+      ORDER BY w."visitType" DESC, w."createdAt" ASC
+      LIMIT 1
+      FOR UPDATE OF w SKIP LOCKED
+    `;
+    const winner = lockedWinners[0];
     if (!winner) return null;
 
-    await tx.$queryRaw`SELECT "id" FROM "WaitlistEntry" WHERE "id" = ${winner.id} AND "organizationId" = ${tenant.organizationId} AND "facilityId" = ${tenant.facilityId} FOR UPDATE`;
     const { rawToken, tokenHash } = generateOpaqueTokenAndHash(24);
-    const expiresAt = new Date(Date.now() + ttlMinutes * 60_000);
-
-    const updated = await tx.waitlistEntry.update({
-      where: { id: winner.id },
+    const expiresAt = new Date(now.getTime() + ttlMinutes * 60_000);
+    const cas = await tx.waitlistEntry.updateMany({
+      where: {
+        id: winner.id,
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        status: "ACTIVE",
+      },
       data: {
         status: "OFFERED",
         offeredSlotId: slot.id,
         offerTokenHash: tokenHash,
         offerExpiresAt: expiresAt,
       },
-      include: {
-        facility: { select: { code: true } },
+    });
+    if (cas.count !== 1) return null;
+
+    const updated = await tx.waitlistEntry.findFirstOrThrow({
+      where: { id: winner.id, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+      include: { facility: { select: { code: true } } },
+    });
+
+    // Transactional outbox row: guarantees a worker crash right after commit NEVER loses the offer notification.
+    const deliveryKey = `wl-offer-${updated.id}-${expiresAt.getTime()}`;
+    await tx.notificationDelivery.create({
+      data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        waitlistEntryId: updated.id,
+        channel: "IN_APP",
+        template: "WAITLIST_OFFER",
+        recipientMasked: "waitlist",
+        provider: getNotificationProvider().name,
+        status: "PENDING",
+        attempts: 0,
+        maxAttempts: 5,
+        nextRetryAt: now,
+        idempotencyKey: deliveryKey,
       },
     });
 
@@ -188,19 +236,165 @@ export async function offerWaitlistVacancy(
       },
     });
 
-    return { entry: updated, offerCodeOnce: rawToken };
+    return { entry: updated, offerCodeOnce: rawToken, deliveryKey };
   });
 
   if (offered) {
-    const deliveryKey = `wl-offer-${offered.entry.id}-${offered.entry.offerExpiresAt?.getTime() ?? Date.now()}`;
-    await dispatchIdempotentWaitlistNotification(tenant, {
-      waitlistEntryId: offered.entry.id,
-      facilityCode: offered.entry.facility.code,
-      idempotencyKey: deliveryKey,
-      channel: "IN_APP",
-    });
+    // Immediate best-effort claim attempt; decoupled from offer commit & expiry.
+    // On transient failure or crash, `recoverAndRetryNotifications` retries with backoff -> DEAD_LETTER.
+    await recoverAndRetryNotifications(tenant, 10, offered.deliveryKey).catch(() => undefined);
   }
-  return offered;
+  return offered ? { entry: offered.entry, offerCodeOnce: offered.offerCodeOnce } : null;
+}
+
+/**
+ * Recovers stale `PENDING` notification claims (crash safety) and retries due `FAILED`
+ * deliveries with exponential backoff, transitioning to `DEAD_LETTER` at `maxAttempts`.
+ * Uses `FOR UPDATE SKIP LOCKED` + atomic attempt increment before invoking the provider.
+ */
+export async function recoverAndRetryNotifications(
+  tenant: TenantContext,
+  batchSize = 50,
+  onlyIdempotencyKey?: string
+): Promise<{ processed: number; sent: number; demoNoop: number; failed: number; deadLettered: number }> {
+  const provider = getNotificationProvider();
+  const safeLimit = Math.max(1, Math.min(200, Math.floor(batchSize)));
+  const staleCutoff = new Date(Date.now() - 5 * 60_000);
+  const now = new Date();
+
+  let processed = 0;
+  let sent = 0;
+  let demoNoop = 0;
+  let failed = 0;
+  let deadLettered = 0;
+
+  for (let i = 0; i < safeLimit; i++) {
+    const claimed = await withTenantTransaction(tenant, async (tx) => {
+      const rows = onlyIdempotencyKey
+        ? await tx.$queryRaw<
+            Array<{
+              id: string;
+              attempts: number;
+              maxAttempts: number;
+              channel: string;
+              recipientMasked: string;
+              template: string;
+              idempotencyKey: string | null;
+              facilityCode: string;
+            }>
+          >`
+            SELECT nd."id", nd."attempts", nd."maxAttempts", nd."channel", nd."recipientMasked",
+                   nd."template", nd."idempotencyKey", f."code" AS "facilityCode"
+            FROM "NotificationDelivery" nd
+            JOIN "Facility" f ON f."id" = nd."facilityId"
+            WHERE nd."organizationId" = ${tenant.organizationId}
+              AND nd."facilityId" = ${tenant.facilityId}
+              AND nd."idempotencyKey" = ${onlyIdempotencyKey}
+              AND nd."status" = 'PENDING'
+              AND nd."attempts" = 0
+            LIMIT 1
+            FOR UPDATE OF nd SKIP LOCKED
+          `
+        : await tx.$queryRaw<
+            Array<{
+              id: string;
+              attempts: number;
+              maxAttempts: number;
+              channel: string;
+              recipientMasked: string;
+              template: string;
+              idempotencyKey: string | null;
+              facilityCode: string;
+            }>
+          >`
+            SELECT nd."id", nd."attempts", nd."maxAttempts", nd."channel", nd."recipientMasked",
+                   nd."template", nd."idempotencyKey", f."code" AS "facilityCode"
+            FROM "NotificationDelivery" nd
+            JOIN "Facility" f ON f."id" = nd."facilityId"
+            WHERE nd."organizationId" = ${tenant.organizationId}
+              AND nd."facilityId" = ${tenant.facilityId}
+              AND (
+                (nd."status" = 'PENDING' AND (
+                  (nd."attempts" = 0 AND (nd."nextRetryAt" IS NULL OR nd."nextRetryAt" <= ${now}))
+                  OR nd."updatedAt" <= ${staleCutoff}
+                ))
+                OR (nd."status" = 'FAILED' AND nd."attempts" < nd."maxAttempts" AND (nd."nextRetryAt" IS NULL OR nd."nextRetryAt" <= ${now}))
+              )
+            ORDER BY nd."createdAt" ASC
+            LIMIT 1
+            FOR UPDATE OF nd SKIP LOCKED
+          `;
+      const row = rows[0];
+      if (!row) return null;
+
+      const nextAttempts = row.attempts + 1;
+      await tx.notificationDelivery.update({
+        where: { id: row.id },
+        data: {
+          status: "PENDING",
+          attempts: nextAttempts,
+          provider: provider.name,
+          updatedAt: new Date(),
+        },
+      });
+      return { ...row, nextAttempts };
+    });
+
+    if (!claimed) break;
+    processed += 1;
+
+    let status: "SENT" | "DEMO_NOOP" | "FAILED" | "DEAD_LETTER" = "FAILED";
+    let lastError: string | null = null;
+    try {
+      const res = await provider.enqueue({
+        channel: (claimed.channel === "SMS" || claimed.channel === "WHATSAPP" ? claimed.channel : "IN_APP"),
+        recipientMasked: claimed.recipientMasked,
+        template: "WAITLIST_OFFER",
+        tokenDisplay: "OFFER",
+        facilityCode: claimed.facilityCode,
+        idempotencyKey: claimed.idempotencyKey ?? undefined,
+      });
+      if (res.isDemoStub) {
+        status = "DEMO_NOOP";
+        demoNoop += 1;
+      } else if (res.queued) {
+        status = "SENT";
+        sent += 1;
+      } else {
+        lastError = "Notification provider rejected delivery";
+        status = claimed.nextAttempts >= claimed.maxAttempts ? "DEAD_LETTER" : "FAILED";
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err.message.slice(0, 300) : "Notification dispatch error";
+      status = claimed.nextAttempts >= claimed.maxAttempts ? "DEAD_LETTER" : "FAILED";
+    }
+    if (status === "FAILED") failed += 1;
+    if (status === "DEAD_LETTER") deadLettered += 1;
+
+    await withTenantTransaction(tenant, (tx) =>
+      tx.notificationDelivery.updateMany({
+        where: {
+          id: claimed.id,
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+          status: "PENDING",
+        },
+        data: {
+          status,
+          sentAt: status === "SENT" ? new Date() : null,
+          deadLetteredAt: status === "DEAD_LETTER" ? new Date() : null,
+          nextRetryAt:
+            status === "FAILED"
+              ? new Date(Date.now() + computeWaitlistBackoffMs(claimed.nextAttempts))
+              : null,
+          lastError,
+        },
+      })
+    );
+    if (onlyIdempotencyKey) break;
+  }
+
+  return { processed, sent, demoNoop, failed, deadLettered };
 }
 
 /**
@@ -246,7 +440,7 @@ export async function dispatchIdempotentWaitlistNotification(
       ON CONFLICT ("facilityId", "idempotencyKey") DO NOTHING
       RETURNING "id"
     `
-  ).catch(() => [] as Array<{ id: string }>);
+  );
 
   if (claimedRows.length === 0) {
     return { claimed: false, status: "SKIPPED_DUPLICATE", deliveryId: null };
@@ -259,7 +453,7 @@ export async function dispatchIdempotentWaitlistNotification(
     const res = await provider.enqueue({
       channel,
       recipientMasked: "waitlist",
-      template: "BOOKING_CONFIRMED",
+      template: "WAITLIST_OFFER",
       tokenDisplay: "OFFER",
       facilityCode: input.facilityCode,
       idempotencyKey: input.idempotencyKey,
@@ -424,48 +618,37 @@ export async function runWaitlistExpirySweep(
   actorUserId: string | null,
   batchSize = 50
 ): Promise<WaitlistExpirySweepResult> {
-  const now = new Date();
   const safeLimit = Math.max(1, Math.min(200, Math.floor(batchSize)));
-
-  const candidateIds = await withTenantRead(tenant, (tx) =>
-    tx.waitlistEntry.findMany({
-      where: {
-        organizationId: tenant.organizationId,
-        facilityId: tenant.facilityId,
-        status: "OFFERED",
-        offerExpiresAt: { lte: now },
-        deadLetteredAt: null,
-        OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: now } }],
-      },
-      orderBy: { offerExpiresAt: "asc" },
-      take: safeLimit,
-      select: { id: true },
-    })
-  );
-
   let expiredCount = 0;
   let failedCount = 0;
   let deadLetteredCount = 0;
-  let skippedLocked = 0;
+  const skippedLocked = 0;
 
-  for (const { id } of candidateIds) {
+  // Single-query claim via FOR UPDATE SKIP LOCKED (prevents overlapping cron workers from fighting
+  // over the exact same pre-selected batch) with bounded loop iteration.
+  for (let i = 0; i < safeLimit; i++) {
+    const now = new Date();
+    let candidateId: string | null = null;
     try {
       const outcome = await withTenantTransaction(tenant, async (tx) => {
         const locked = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT "id"
           FROM "WaitlistEntry"
-          WHERE "id" = ${id}
-            AND "organizationId" = ${tenant.organizationId}
+          WHERE "organizationId" = ${tenant.organizationId}
             AND "facilityId" = ${tenant.facilityId}
             AND "status" = 'OFFERED'
             AND "offerExpiresAt" <= ${now}
             AND "deadLetteredAt" IS NULL
+            AND ("nextRetryAt" IS NULL OR "nextRetryAt" <= ${now})
+          ORDER BY "offerExpiresAt" ASC
+          LIMIT 1
           FOR UPDATE SKIP LOCKED
         `;
-        if (locked.length === 0) return "SKIPPED" as const;
+        if (locked.length === 0) return "EMPTY" as const;
+        candidateId = locked[0].id;
 
         await tx.waitlistEntry.update({
-          where: { id },
+          where: { id: candidateId },
           data: {
             status: "EXPIRED",
             offeredSlotId: null,
@@ -481,25 +664,30 @@ export async function runWaitlistExpirySweep(
             actorUserId,
             action: "WAITLIST_OFFER_EXPIRED",
             entityType: "WaitlistEntry",
-            entityId: id,
+            entityId: candidateId,
             details: { source: actorUserId ? "STAFF_SWEEP" : "SCHEDULED_CRON" },
           },
         });
         return "EXPIRED" as const;
       });
-      if (outcome === "EXPIRED") expiredCount += 1;
-      else skippedLocked += 1;
+      if (outcome === "EMPTY") break;
+      expiredCount += 1;
     } catch (err) {
+      if (!candidateId) {
+        failedCount += 1;
+        break;
+      }
       const msg = err instanceof Error ? err.message.slice(0, 300) : "Unknown expiry error";
+      // Isolate DLQ state update from AuditLog insert so an audit-log failure can never loop forever!
       const dlq = await withTenantTransaction(tenant, async (tx) => {
         const row = await tx.waitlistEntry.findFirst({
-          where: { id, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+          where: { id: candidateId!, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
           select: { expireAttempts: true },
         });
         const nextAttempts = (row?.expireAttempts ?? 0) + 1;
         const isDead = nextAttempts >= WAITLIST_MAX_EXPIRE_ATTEMPTS;
         await tx.waitlistEntry.update({
-          where: { id },
+          where: { id: candidateId! },
           data: {
             expireAttempts: nextAttempts,
             lastExpireError: msg,
@@ -507,27 +695,30 @@ export async function runWaitlistExpirySweep(
             deadLetteredAt: isDead ? new Date() : null,
           },
         });
-        if (isDead) {
-          await tx.auditLog.create({
+        return { isDead, nextAttempts };
+      }).catch(() => ({ isDead: false, nextAttempts: 0 }));
+
+      if (dlq.isDead) {
+        deadLetteredCount += 1;
+        await withTenantTransaction(tenant, (tx) =>
+          tx.auditLog.create({
             data: {
               organizationId: tenant.organizationId,
               facilityId: tenant.facilityId,
               actorUserId,
               action: "WAITLIST_EXPIRE_DEAD_LETTER",
               entityType: "WaitlistEntry",
-              entityId: id,
-              details: { attempts: nextAttempts, lastError: msg },
+              entityId: candidateId!,
+              details: { attempts: dlq.nextAttempts, lastError: msg },
             },
-          });
-        }
-        return isDead;
-      }).catch(() => false);
+          })
+        ).catch(() => undefined);
+      }
       failedCount += 1;
-      if (dlq) deadLetteredCount += 1;
     }
   }
 
-  if (expiredCount > 0) {
+  if (expiredCount > 0 || failedCount > 0 || deadLetteredCount > 0) {
     await withTenantTransaction(tenant, async (tx) => {
       await tx.auditLog.create({
         data: {
@@ -540,7 +731,7 @@ export async function runWaitlistExpirySweep(
           details: { expiredCount, failedCount, deadLetteredCount, skippedLocked },
         },
       });
-    });
+    }).catch(() => undefined);
   }
 
   return { expiredCount, failedCount, deadLetteredCount, skippedLocked };
@@ -561,24 +752,32 @@ export async function runScheduledWaitlistExpiryAllFacilities() {
   let totalFailed = 0;
   let totalDeadLettered = 0;
   let totalSkippedLocked = 0;
+  let facilitiesFailed = 0;
+  let notificationsProcessed = 0;
 
   for (const ctx of contexts) {
-    const res = await runWaitlistExpirySweep(
-      { organizationId: ctx.organization_id, facilityId: ctx.facility_id },
-      null
-    );
-    totalExpired += res.expiredCount;
-    totalFailed += res.failedCount;
-    totalDeadLettered += res.deadLetteredCount;
-    totalSkippedLocked += res.skippedLocked;
+    const tenant = { organizationId: ctx.organization_id, facilityId: ctx.facility_id };
+    try {
+      const res = await runWaitlistExpirySweep(tenant, null, 200);
+      totalExpired += res.expiredCount;
+      totalFailed += res.failedCount;
+      totalDeadLettered += res.deadLetteredCount;
+      totalSkippedLocked += res.skippedLocked;
+      const notif = await recoverAndRetryNotifications(tenant, 50);
+      notificationsProcessed += notif.processed;
+    } catch {
+      facilitiesFailed += 1;
+    }
   }
 
   return {
     facilitiesScanned: contexts.length,
+    facilitiesFailed,
     expiredCount: totalExpired,
     failedCount: totalFailed,
     deadLetteredCount: totalDeadLettered,
     skippedLocked: totalSkippedLocked,
+    notificationsProcessed,
   };
 }
 
@@ -655,14 +854,31 @@ export async function cancelWaitlistEntry(entryId: string, actor: AuthenticatedU
   const verified = assertPermission(actor, "waitlist:manage");
   const tenant = requireTenantContext(verified);
   return withTenantTransaction(tenant, async (tx) => {
-    const entry = await tx.waitlistEntry.findFirst({ where: { id: entryId, organizationId: tenant.organizationId, facilityId: tenant.facilityId } });
+    await tx.$queryRaw`
+      SELECT "id" FROM "WaitlistEntry"
+      WHERE "id" = ${entryId}
+        AND "organizationId" = ${tenant.organizationId}
+        AND "facilityId" = ${tenant.facilityId}
+      FOR UPDATE
+    `;
+    const entry = await tx.waitlistEntry.findFirst({
+      where: { id: entryId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+    });
     if (!entry) throw notFound("Waitlist entry not found");
-    if (entry.status === "ACCEPTED" || entry.status === "CANCELLED") {
+    const cas = await tx.waitlistEntry.updateMany({
+      where: {
+        id: entryId,
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        status: { notIn: ["ACCEPTED", "CANCELLED"] },
+      },
+      data: { status: "CANCELLED", offeredSlotId: null, offerTokenHash: null, nextRetryAt: null },
+    });
+    if (cas.count !== 1) {
       throw conflict(`Waitlist entry already finalized as ${entry.status}`, "WAITLIST_ALREADY_FINALIZED");
     }
-    const updated = await tx.waitlistEntry.update({
-      where: { id: entryId },
-      data: { status: "CANCELLED", offeredSlotId: null, offerTokenHash: null, nextRetryAt: null },
+    const updated = await tx.waitlistEntry.findFirstOrThrow({
+      where: { id: entryId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
     });
     await tx.auditLog.create({
       data: {

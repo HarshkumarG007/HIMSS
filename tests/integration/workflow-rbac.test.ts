@@ -19,11 +19,13 @@ const { mockState, txMock, prismaMock } = vi.hoisted(() => {
   const txMock = {
     patient: {
       findUnique: vi.fn(),
-      findMany: vi.fn(),
+      findFirst: vi.fn((...args: unknown[]) => (txMock.patient.findUnique as (...a: unknown[]) => unknown)(...args)),
+      findMany: vi.fn(async () => []),
       create: vi.fn(),
     },
     doctor: {
       findUnique: vi.fn(),
+      findFirst: vi.fn((...args: unknown[]) => (txMock.doctor.findUnique as (...a: unknown[]) => unknown)(...args)),
     },
     admission: {
       findFirst: vi.fn(),
@@ -34,6 +36,7 @@ const { mockState, txMock, prismaMock } = vi.hoisted(() => {
     },
     bed: {
       findUnique: vi.fn(),
+      findFirst: vi.fn((...args: unknown[]) => (txMock.bed.findUnique as (...a: unknown[]) => unknown)(...args)),
       updateMany: vi.fn(),
       update: vi.fn(),
     },

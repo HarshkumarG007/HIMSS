@@ -183,13 +183,20 @@ async function matchOrCreatePatient(
   return { patientId: outcome.patientId, matchOutcome: outcome.status };
 }
 
-export async function listPublicAvailableSlots(params: {
-  facilityCode: string;
-  date?: string;
-  departmentId?: string;
-  doctorId?: string;
-}) {
-  const fac = await resolveFacilityOrThrow(params.facilityCode);
+async function listAvailableSlotsForFacility(
+  fac: {
+    organization_id: string;
+    facility_id: string;
+    facility_code: string;
+    facility_name: string;
+    timezone: string;
+  },
+  params: {
+    date?: string;
+    departmentId?: string;
+    doctorId?: string;
+  }
+) {
   const tz = assertIanaTimezone(fac.timezone);
   const serviceDateLocal =
     params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date.trim())
@@ -200,17 +207,19 @@ export async function listPublicAvailableSlots(params: {
     { organizationId: fac.organization_id, facilityId: fac.facility_id },
     async (tx) => {
       const departments = await tx.department.findMany({
-        where: { active: true },
+        where: { organizationId: fac.organization_id, facilityId: fac.facility_id, active: true },
         orderBy: { name: "asc" },
         select: { id: true, code: true, name: true },
       });
       const doctors = await tx.doctor.findMany({
-        where: { active: true },
+        where: { organizationId: fac.organization_id, facilityId: fac.facility_id, active: true },
         orderBy: { name: "asc" },
         select: { id: true, name: true, speciality: true, departmentId: true, department: true },
       });
       const rawSlots = await tx.slotInstance.findMany({
         where: {
+          organizationId: fac.organization_id,
+          facilityId: fac.facility_id,
           serviceDateLocal,
           status: "OPEN",
           ...(params.departmentId ? { departmentId: params.departmentId } : {}),
@@ -267,6 +276,16 @@ export async function listPublicAvailableSlots(params: {
   );
 }
 
+export async function listPublicAvailableSlots(params: {
+  facilityCode: string;
+  date?: string;
+  departmentId?: string;
+  doctorId?: string;
+}) {
+  const fac = await resolveFacilityOrThrow(params.facilityCode);
+  return listAvailableSlotsForFacility(fac, params);
+}
+
 export async function listKioskSlots(
   device: AuthenticatedKioskDevice,
   date?: string
@@ -274,16 +293,25 @@ export async function listKioskSlots(
   const fac = await withTenantRead(
     { organizationId: device.organizationId, facilityId: device.facilityId },
     (tx) =>
-      tx.facility.findUniqueOrThrow({
-        where: { id: device.facilityId },
+      tx.facility.findFirstOrThrow({
+        where: { id: device.facilityId, organizationId: device.organizationId },
         select: { code: true, name: true, timezone: true },
       })
   );
-  return listPublicAvailableSlots({
-    facilityCode: fac.code,
-    date,
-    departmentId: device.departmentId ?? undefined,
-  });
+  // Query directly by authenticated (organizationId, facilityId) — NEVER re-resolve via colliding global code!
+  return listAvailableSlotsForFacility(
+    {
+      organization_id: device.organizationId,
+      facility_id: device.facilityId,
+      facility_code: fac.code,
+      facility_name: fac.name,
+      timezone: fac.timezone,
+    },
+    {
+      date,
+      departmentId: device.departmentId ?? undefined,
+    }
+  );
 }
 
 export async function sendGuestVerificationChallenge(
@@ -332,21 +360,56 @@ export async function bookRemoteGuestAppointment(
   const fac = await resolveFacilityOrThrow(input.facilityCode);
   const tenant = { organizationId: fac.organization_id, facilityId: fac.facility_id };
 
-  // Enforce per-phone active booking cap from PriorityPolicy (default 2)
-  const capCheck = await withTenantRead(tenant, async (tx) => {
-    const slot = await tx.slotInstance.findUnique({
-      where: { id: input.slotId },
+  // Enforce per-phone active booking cap atomically (serialized per facility + guestRefHash).
+  // NEVER skip the cap merely because a fresh `idempotencyKey` was supplied — only allow
+  // exact replay of an already-committed booking!
+  await withTenantTransaction(tenant, async (tx) => {
+    const capLockKey = `guest_cap:${tenant.facilityId}:${guestRefHash}`;
+    await tx.$queryRaw`
+      SELECT 1 AS locked
+      FROM (SELECT pg_advisory_xact_lock(hashtextextended(${capLockKey}, 0))) AS _cap_lock
+    `;
+
+    if (input.idempotencyKey) {
+      const prior = await tx.appointment.findUnique({
+        where: {
+          facilityId_idempotencyKey: {
+            facilityId: tenant.facilityId,
+            idempotencyKey: input.idempotencyKey,
+          },
+        },
+        select: { id: true },
+      });
+      if (prior) return;
+    }
+
+    const slot = await tx.slotInstance.findFirst({
+      where: {
+        id: input.slotId,
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+      },
       select: { departmentId: true },
     });
     const deptPol = slot
       ? await tx.priorityPolicy.findFirst({
-          where: { departmentId: slot.departmentId, active: true },
+          where: {
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            departmentId: slot.departmentId,
+            active: true,
+          },
           select: { maxActiveGuestBookingsPerPhone: true },
         })
       : null;
     const facPol = !deptPol
       ? await tx.priorityPolicy.findFirst({
-          where: { departmentId: null, active: true },
+          where: {
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            departmentId: null,
+            active: true,
+          },
           select: { maxActiveGuestBookingsPerPhone: true },
         })
       : null;
@@ -357,20 +420,20 @@ export async function bookRemoteGuestAppointment(
 
     const activeCount = await tx.appointment.count({
       where: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
         channel: "REMOTE_GUEST",
         guestRefHash,
         status: { in: ["BOOKED", "CONFIRMED", "CHECKED_IN"] },
       },
     });
-    return { activeCount, maxActive };
+    if (activeCount >= maxActive) {
+      throw conflict(
+        `Maximum active guest bookings (${maxActive}) reached for this mobile number`,
+        "GUEST_BOOKING_CAP_REACHED"
+      );
+    }
   });
-
-  if (capCheck.activeCount >= capCheck.maxActive && !input.idempotencyKey) {
-    throw conflict(
-      `Maximum active guest bookings (${capCheck.maxActive}) reached for this mobile number`,
-      "GUEST_BOOKING_CAP_REACHED"
-    );
-  }
 
   const { patientId } = await matchOrCreatePatient(
     tenant,
@@ -543,15 +606,21 @@ export async function kioskCheckInByCode(
       token_id: string;
       organization_id: string;
       facility_id: string;
+      department_id: string;
       queue_session_id: string;
       token_display: string;
       status: QueueTokenStatus;
     }>
-  >`SELECT token_id, organization_id, facility_id, queue_session_id, token_display, status FROM public.resolve_queue_token_by_code(${codeHash})`;
+  >`SELECT token_id, organization_id, facility_id, department_id, queue_session_id, token_display, status FROM public.resolve_queue_token_by_code(${codeHash})`;
 
   const row = rows[0];
-  if (!row || row.organization_id !== device.organizationId || row.facility_id !== device.facilityId) {
-    throw notFound("Valid booking access code not found for this hospital");
+  if (
+    !row ||
+    row.organization_id !== device.organizationId ||
+    row.facility_id !== device.facilityId ||
+    (device.departmentId && row.department_id !== device.departmentId)
+  ) {
+    throw notFound("Valid booking access code not found for this hospital kiosk");
   }
 
   return withTenantTransaction(

@@ -90,7 +90,12 @@ const { mockState, prismaMock } = vi.hoisted(() => {
     payment: { create: vi.fn() },
     admission: { findMany: vi.fn(), findUnique: vi.fn(), count: vi.fn() },
     appointment: { count: vi.fn(), findMany: vi.fn() },
-    patient: { count: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() },
+    patient: {
+      count: vi.fn(),
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
+      findFirst: vi.fn((...args: unknown[]) => (prismaMock.patient.findUnique as (...a: unknown[]) => unknown)(...args)),
+    },
     discharge: { findMany: vi.fn() },
     loginAttempt: {
       findMany: vi.fn(async () => [] as Array<{ key: string; lockedUntil: Date | null }>),

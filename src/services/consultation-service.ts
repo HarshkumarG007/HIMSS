@@ -107,10 +107,20 @@ export async function saveConsultation(
       );
     }
 
-    // Slice E: Deterministic allergy & recent-medication screening (never silently suppressed!)
+    const mergedSources = await tx.patient.findMany({
+      where: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        mergedIntoPatientId: appointment.patientId,
+      },
+      select: { id: true, uhid: true },
+    });
+    const screeningPatientIds = [appointment.patientId, ...mergedSources.map((m) => m.id)];
+
+    // Slice E / Phase 17.2: Screen active allergies & recent meds across target AND merged source records
     const activeAllergies = await tx.patientAllergy.findMany({
       where: {
-        patientId: appointment.patientId,
+        patientId: { in: screeningPatientIds },
         organizationId: tenant.organizationId,
         facilityId: tenant.facilityId,
         status: "ACTIVE",
@@ -125,10 +135,11 @@ export async function saveConsultation(
               organizationId: tenant.organizationId,
               facilityId: tenant.facilityId,
               consultation: {
-                patientId: appointment.patientId,
+                patientId: { in: screeningPatientIds },
                 createdAt: { gte: recentCutoff },
               },
             },
+            orderBy: { consultation: { createdAt: "desc" } },
             select: { medicineName: true },
             take: 100,
           })
@@ -141,7 +152,7 @@ export async function saveConsultation(
     const allergyConflictAlerts = safety.alerts.filter((a) => a.kind === "ALLERGY_CONFLICT");
     const conflictDigest =
       allergyConflictAlerts.length > 0
-        ? computeAllergyConflictDigest(input.prescriptions, allergyConflictAlerts)
+        ? computeAllergyConflictDigest(input.prescriptions, allergyConflictAlerts, appointment.id)
         : null;
     const hasAckInput =
       allergyConflictAlerts.length > 0 &&

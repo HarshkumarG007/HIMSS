@@ -7,7 +7,7 @@
 export interface NotificationMessage {
   channel: "SMS" | "WHATSAPP" | "IN_APP";
   recipientMasked: string;
-  template: "BOOKING_CONFIRMED" | "TOKEN_CALLED" | "BOOKING_CANCELLED";
+  template: "BOOKING_CONFIRMED" | "TOKEN_CALLED" | "BOOKING_CANCELLED" | "WAITLIST_OFFER";
   tokenDisplay: string;
   facilityCode: string;
   idempotencyKey?: string;

@@ -328,18 +328,24 @@ export async function createAdmission(
   let bedNumberForError = input.bedId;
   try {
     return await withTenantTransaction(tenant, async (tx) => {
-      const patient = await tx.patient.findUnique({ where: { id: input.patientId }, select: { id: true } });
-      const doctor = await tx.doctor.findUnique({
-        where: { id: input.attendingDoctorId },
+      const patient = await tx.patient.findFirst({
+        where: { id: input.patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+        select: { id: true, mergedIntoPatientId: true },
+      });
+      const doctor = await tx.doctor.findFirst({
+        where: { id: input.attendingDoctorId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
         select: { id: true, active: true },
       });
-      const precheckBed = await tx.bed.findUnique({
-        where: { id: input.bedId },
+      const precheckBed = await tx.bed.findFirst({
+        where: { id: input.bedId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
         select: { id: true, status: true, bedNumber: true },
       });
 
       if (!patient) {
         throw notFound("Selected patient not found");
+      }
+      if (patient.mergedIntoPatientId) {
+        throw conflict("Cannot admit a merged patient record", "PATIENT_MERGED");
       }
       if (!doctor) {
         throw notFound("Selected attending doctor not found");

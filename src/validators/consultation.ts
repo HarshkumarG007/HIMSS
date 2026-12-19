@@ -18,7 +18,10 @@ export const createConsultationSchema = z
     icd10Code: z
       .string()
       .trim()
-      .regex(/^[A-TV-Z][0-9][0-9AB](\.[0-9A-TV-Z]{1,4})?$/, "Invalid ICD-10-CM code format")
+      .transform((v) => v.toUpperCase())
+      .pipe(
+        z.string().regex(/^[A-Z][0-9][0-9AB](\.[0-9A-Z]{1,4})?$/, "Invalid ICD-10-CM code format")
+      )
       .optional()
       .nullable(),
     notes: z.string().trim().min(2, "Clinical notes are required").max(3000),

@@ -48,6 +48,7 @@ export async function assertDoctorPatientCareRelationship(
               doctorId: actor.doctorId,
               organizationId: tenant.organizationId,
               facilityId: tenant.facilityId,
+              status: { not: "CANCELLED" },
             },
           },
         },
@@ -158,19 +159,39 @@ export async function updatePatientAllergyStatus(
 
   return withTenantTransaction(tenant, async (tx) => {
     await assertDoctorPatientCareRelationship(tx, verified, tenant, patientId);
+    const pat = await tx.patient.findFirst({
+      where: { id: patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+      select: { id: true, mergedIntoPatientId: true },
+    });
+    if (!pat) throw notFound("Patient not found");
+    if (pat.mergedIntoPatientId) {
+      throw conflict("Cannot modify allergy records on a merged patient", "PATIENT_MERGED");
+    }
     const existing = await tx.patientAllergy.findFirst({
       where: { id: allergyId, patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
       select: { id: true, status: true },
     });
     if (!existing) throw notFound("Allergy record not found");
 
-    const updated = await tx.patientAllergy.update({
-      where: { id: allergyId },
+    const cas = await tx.patientAllergy.updateMany({
+      where: {
+        id: allergyId,
+        patientId,
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        status: existing.status,
+      },
       data: {
         status: input.status,
         resolvedAt: input.status === "ACTIVE" ? null : new Date(),
         resolvedReason: input.status === "ACTIVE" ? null : input.resolvedReason?.trim() ?? null,
       },
+    });
+    if (cas.count !== 1) {
+      throw conflict("Allergy record was modified concurrently; please reload", "CONCURRENT_MODIFICATION");
+    }
+    const updated = await tx.patientAllergy.findFirstOrThrow({
+      where: { id: allergyId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
       include: { recordedBy: { select: { id: true, name: true, role: true } } },
     });
 
@@ -367,12 +388,26 @@ export async function mergeDuplicatePatients(
     if (target.mergedIntoPatientId) {
       throw conflict("Target patient is itself merged; choose the primary active record", "PATIENT_MERGED");
     }
+    const sourceHasIncomingMerges = await tx.patient.count({
+      where: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        mergedIntoPatientId: source.id,
+      },
+    });
+    if (sourceHasIncomingMerges > 0) {
+      throw conflict(
+        "Source patient already has records merged into it; unmerge incoming records first to prevent multi-hop merge chains",
+        "MERGE_CHAIN_NOT_ALLOWED"
+      );
+    }
 
+    const [{ db_now: mergedNow }] = await tx.$queryRaw<Array<{ db_now: Date }>>`SELECT CURRENT_TIMESTAMP AS db_now`;
     const updatedSource = await tx.patient.update({
       where: { id: source.id },
       data: {
         mergedIntoPatientId: target.id,
-        mergedAt: new Date(),
+        mergedAt: mergedNow,
         mergedById: verified.id,
       },
       select: { id: true, uhid: true, mergedIntoPatientId: true, mergedAt: true },
@@ -459,6 +494,9 @@ export async function unmergePatientRecord(
     if (!source || !source.mergedIntoPatientId) {
       throw conflict("Source patient is not currently merged", "PATIENT_NOT_MERGED");
     }
+    if (source.mergedIntoPatientId !== peek.mergedIntoPatientId) {
+      throw conflict("Patient merge target changed concurrently; please reload and retry", "CONCURRENT_MODIFICATION");
+    }
     const target = await tx.patient.findFirst({
       where: {
         id: source.mergedIntoPatientId,
@@ -476,7 +514,7 @@ export async function unmergePatientRecord(
         organizationId: tenant.organizationId,
         facilityId: tenant.facilityId,
         patientId: { in: pairIds },
-        createdAt: { gt: since },
+        OR: [{ createdAt: { gte: since } }, { updatedAt: { gte: since } }],
       },
     });
     const postMergeConsultations = await tx.consultation.count({
@@ -484,7 +522,15 @@ export async function unmergePatientRecord(
         organizationId: tenant.organizationId,
         facilityId: tenant.facilityId,
         patientId: { in: pairIds },
-        createdAt: { gt: since },
+        createdAt: { gte: since },
+      },
+    });
+    const postMergeAmendments = await tx.consultationAmendment.count({
+      where: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        consultation: { patientId: { in: pairIds } },
+        createdAt: { gte: since },
       },
     });
     const postMergeVitals = await tx.patientVital.count({
@@ -492,7 +538,7 @@ export async function unmergePatientRecord(
         organizationId: tenant.organizationId,
         facilityId: tenant.facilityId,
         patientId: { in: pairIds },
-        recordedAt: { gt: since },
+        recordedAt: { gte: since },
       },
     });
     const postMergeAllergies = await tx.patientAllergy.count({
@@ -500,7 +546,7 @@ export async function unmergePatientRecord(
         organizationId: tenant.organizationId,
         facilityId: tenant.facilityId,
         patientId: { in: pairIds },
-        createdAt: { gt: since },
+        OR: [{ createdAt: { gte: since } }, { updatedAt: { gte: since } }],
       },
     });
     const postMergeAdmissions = await tx.admission.count({
@@ -508,23 +554,64 @@ export async function unmergePatientRecord(
         organizationId: tenant.organizationId,
         facilityId: tenant.facilityId,
         patientId: { in: pairIds },
-        admissionAt: { gt: since },
+        OR: [{ createdAt: { gte: since } }, { admissionAt: { gte: since } }],
+      },
+    });
+    const postMergeBills = await tx.bill.count({
+      where: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        patientId: { in: pairIds },
+        OR: [{ createdAt: { gte: since } }, { updatedAt: { gte: since } }],
+      },
+    });
+    const postMergePayments = await tx.payment.count({
+      where: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        bill: { patientId: { in: pairIds } },
+        createdAt: { gte: since },
+      },
+    });
+    const postMergeDischarges = await tx.discharge.count({
+      where: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        admission: { patientId: { in: pairIds } },
+        createdAt: { gte: since },
+      },
+    });
+    const postMergeTokens = await tx.queueToken.count({
+      where: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        patientId: { in: pairIds },
+        OR: [{ createdAt: { gte: since } }, { updatedAt: { gte: since } }],
+      },
+    });
+    const postMergeWaitlist = await tx.waitlistEntry.count({
+      where: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        patientId: { in: pairIds },
+        OR: [{ createdAt: { gte: since } }, { updatedAt: { gte: since } }],
       },
     });
 
     const activityCounts = {
       appointments: postMergeAppointments,
       consultations: postMergeConsultations,
+      amendments: postMergeAmendments,
       vitals: postMergeVitals,
       allergies: postMergeAllergies,
       admissions: postMergeAdmissions,
+      bills: postMergeBills,
+      payments: postMergePayments,
+      discharges: postMergeDischarges,
+      queueTokens: postMergeTokens,
+      waitlist: postMergeWaitlist,
     };
-    const totalActivity =
-      postMergeAppointments +
-      postMergeConsultations +
-      postMergeVitals +
-      postMergeAllergies +
-      postMergeAdmissions;
+    const totalActivity = Object.values(activityCounts).reduce((a, b) => a + b, 0);
 
     const notes = (input.reviewNotes ?? "").trim();
     if (totalActivity > 0 && (!input.reviewConfirmed || notes.length < 10)) {
@@ -621,8 +708,10 @@ export async function getPatient360View(patientId: string, actor: AuthenticatedU
     });
     if (!patient) throw notFound("Patient not found");
 
+    const chartPatientIds = [patientId, ...patient.mergedFrom.map((m) => m.id)];
+
     const vitals = await tx.patientVital.findMany({
-      where: { patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+      where: { patientId: { in: chartPatientIds }, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
       orderBy: { recordedAt: "desc" },
       take: 25,
       include: { recordedBy: { select: { id: true, name: true, role: true } } },
@@ -641,14 +730,14 @@ export async function getPatient360View(patientId: string, actor: AuthenticatedU
     }
 
     const allergies = await tx.patientAllergy.findMany({
-      where: { patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+      where: { patientId: { in: chartPatientIds }, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
       orderBy: [{ status: "asc" }, { createdAt: "desc" }],
       include: { recordedBy: { select: { id: true, name: true, role: true } } },
     });
 
     const doctorFilter = isDoctor ? { doctorId: verified.doctorId ?? "__unlinked__" } : {};
     const consultations = await tx.consultation.findMany({
-      where: { patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId, ...doctorFilter },
+      where: { patientId: { in: chartPatientIds }, organizationId: tenant.organizationId, facilityId: tenant.facilityId, ...doctorFilter },
       orderBy: { createdAt: "desc" },
       take: 20,
       include: {
@@ -667,7 +756,7 @@ export async function getPatient360View(patientId: string, actor: AuthenticatedU
         organizationId: tenant.organizationId,
         facilityId: tenant.facilityId,
         consultation: {
-          patientId,
+          patientId: { in: chartPatientIds },
           ...doctorFilter,
           createdAt: { gte: cutoff90d },
         },

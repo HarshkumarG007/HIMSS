@@ -328,7 +328,23 @@ This document records **exact executed commands, CI runs, database migration sta
 
 ---
 
-## 12. Open Deferred Items (Human / Non-Code Sign-Offs)
+## 12. Phase 17.2 — Independent Security & Clinical-Pilot Readiness Audit (`himss2-dev`, PG 18.7)
+
+> **Full Report:** [docs/audit/15_PHASE_17_2_INDEPENDENT_READINESS_AUDIT.md](audit/15_PHASE_17_2_INDEPENDENT_READINESS_AUDIT.md).  
+> **Release Verdict:** **NOT PRODUCTION-READY — `UNVALIDATED` FOR REAL PATIENT PHI.** Verified strictly on `feat/himss-2-clinical-foundation` and isolated Neon `himss2-dev` (`br-lucky-queen-avvzdh6e`, synthetic data only). `main` (`06c03ca`), tag `v0.1.0-rc.1` (`083dea5`), Vercel production, Neon `production`, `audit-staging`, and `pre-increment2-20261219` remain untouched.
+
+### Summary of Remediations & Observed Verification
+- **Two fresh-context read-only adversarial audits** (Security & DB Auditor + Clinical & Queue Auditor) + live catalog inspection (`35` `ENABLE+FORCE RLS` tables, `0` unsafe roles, all `13` `SECURITY DEFINER` RPCs pinned to `search_path=public, pg_temp` with `PUBLIC` revoked) + `npm run audit:deps` (`critical=0`, `unallowlistedHigh=0`, `expiredAllowlist=0`, `allowlistedHigh=1`).
+- **Additive Migration #23 (`20261226000000_phase17_2_audit_remediation`):** Hardened `create_user_with_membership` (active tenant `ADMIN` caller required), `list_user_facilities` (`app.current_user_id` bound + `d.active = true`), `resolve_active_facility_by_code` (fail-closed `0` rows on colliding normalized codes), `resolve_queue_token_by_code` (`Organization.active = true` + tenant-scoped joins), and embedded conditional `hims_app` grant for `list_active_facility_contexts()`.
+- **High-Impact Code Hardening:** Merged-source allergy/med/vital/consultation visibility; `norm()` NFKC/zero-width/hyphen/Indian-variant + inorganic `sulfate` exclusion + `instructions`/`appointmentId` digest binding + `U07.1` ICD-10 + `DBP < 50` / mild hypothermia alerts; 11-table `unmergePatientRecord` review gate + chain blocking + `PATIENT_MERGED` guards across `appointment`/`admission`/`billing`/`patient`/`allergy`; `offerWaitlistVacancy` active-hold accounting + transactional outbox + `recoverAndRetryNotifications` stale-`PENDING` crash recovery + single-query `SKIP LOCKED` cron loop; `listKioskSlots` direct tenant query + advisory-locked guest booking cap + dept-scoped kiosk check-in; fail-closed proxy IP extraction + `ipEmailKey`-only `clearLoginFailures`; strict cross-batch `requireContiguousLinks: true` in `check-invariants.ts`, fail-closed `prevAnchor` in `verify-audit-exports.ts`, `timingSafeEqual` HMAC, and `CLINICAL_HAZARD_REGISTER.md` code reconciliation (all 7 hazards remain **`UNVALIDATED`**).
+- **Static & Unit Checks:** `npm run typecheck && npm run lint && npm run build:webpack` exit `0`; **`34/34` Vitest files / `172/172` tests passed** (`2.32s`).
+- **Database Checks (`himss2-dev` direct):** `prisma migrate diff --exit-code` **`No difference detected.`** · `PG_OBJECTS OK` (`35` RLS, `78` CHECKs, `50` tenant indexes, `13` helpers) · `PRIVILEGES OK` (`36` tables, `11` `hims_app` helpers) · strict **`INVARIANTS OK`** (`9` beds == `9` admissions, `29` bills, `180` contiguous `AuditLog` hashes) · fail-closed **`AUDIT EXPORTS RECONCILED OK`** (`11` `COMPLETE` checkpoints).
+- **Real PostgreSQL Regression (`himss2-dev` direct, `27/27` passed across 6 suites):** `phase17-2-audit` **`3/3`**, `phase17-1-hardening` **`4/4`**, `slice-e-clinical-safety` **`6/6`**, `slice-d-patient-access` **`2/2`**, `slice-a-scheduling` **`4/4`**, `tenant-rls` **`8/8`**.
+- **Open Pre-Pilot Gates:** Real DB-backed OTP + paid TRAI-DLT SMS/WhatsApp provider, single-tx `acceptWaitlistOffer` + queue/consultation sync, external scheduler + Turnstile/WAF + `PHONE_HASH_SECRET`, `APP_ORIGIN` + `COOKIE_SECURE` defaults + cross-org `updateUser` RPC, v2 audit hash preimage + append-only clinical triggers, external human pentest, clinician hazard sign-off, and staging pilot simulation.
+
+---
+
+## 13. Open Deferred Items (Human / Non-Code Sign-Offs)
 - **Optional Voiceover Narration:** Silent captioned `1m54s` MP4 walkthrough is recorded in `docs/walkthrough/`; record personal voiceover/upload URL into `docs/submission.md` when ready.
 - **Dev-Only Transitive Advisory:** `effect <=3.22.0` (`GHSA-7589-6fvf-x4pw`) under `prisma -> @prisma/config` (allowlisted until `2027-03-31`; never bundled into runtime).
 - **Pre-Production Clinical/Compliance Sign-Off:** See [docs/compliance/ENTERPRISE_READINESS_CHECKLIST.md](compliance/ENTERPRISE_READINESS_CHECKLIST.md) (manual NVDA/VoiceOver/TalkBack review, external `180`-day CERT-In SIEM log archival, scheduled automated DR drills, private Vercel/Neon IAM review, and formal `DPDP Act 2023` governance).

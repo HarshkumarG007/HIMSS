@@ -118,17 +118,20 @@ export async function createAppointment(
   }
 
   return withTenantTransaction(tenant, async (tx) => {
-    const patient = await tx.patient.findUnique({
-      where: { id: input.patientId },
-      select: { id: true },
+    const patient = await tx.patient.findFirst({
+      where: { id: input.patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+      select: { id: true, mergedIntoPatientId: true },
     });
-    const doctor = await tx.doctor.findUnique({
-      where: { id: input.doctorId },
+    const doctor = await tx.doctor.findFirst({
+      where: { id: input.doctorId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
       select: { id: true, active: true, department: true },
     });
 
     if (!patient) {
       throw notFound("Selected patient not found");
+    }
+    if (patient.mergedIntoPatientId) {
+      throw conflict("Cannot book appointment on a merged patient record", "PATIENT_MERGED");
     }
     if (!doctor) {
       throw notFound("Selected doctor not found");

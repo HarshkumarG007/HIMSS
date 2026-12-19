@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { API_SECURITY_HEADERS, handleApiError, ok } from "@/lib/api-response";
@@ -28,9 +28,11 @@ function verifyCronAuthorization(request: NextRequest): NextResponse | null {
     );
   }
 
-  const provided = Buffer.from(header.slice("Bearer ".length).trim(), "utf8");
-  const expected = Buffer.from(secret, "utf8");
-  if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+  const providedHash = createHash("sha256")
+    .update(header.slice("Bearer ".length).trim(), "utf8")
+    .digest();
+  const expectedHash = createHash("sha256").update(secret, "utf8").digest();
+  if (!timingSafeEqual(providedHash, expectedHash)) {
     return NextResponse.json(
       { error: { code: "UNAUTHORIZED", message: "Invalid cron bearer token" } },
       { status: 401, headers: API_SECURITY_HEADERS }

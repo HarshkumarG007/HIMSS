@@ -457,12 +457,15 @@ export async function updatePatient(
   return withTenantTransaction(tenant, async (tx) => {
     await lockPatientForUpdate(tx, id);
 
-    const existing = await tx.patient.findUnique({
-      where: { id },
-      select: { id: true, uhid: true, fullName: true, phone: true },
+    const existing = await tx.patient.findFirst({
+      where: { id, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+      select: { id: true, uhid: true, fullName: true, phone: true, mergedIntoPatientId: true },
     });
     if (!existing) {
       throw notFound("Patient not found");
+    }
+    if (existing.mergedIntoPatientId) {
+      throw conflict("Cannot modify demographics of a merged patient record", "PATIENT_MERGED");
     }
 
     const nextName = (input.fullName ?? existing.fullName)

@@ -276,4 +276,38 @@ describe("Slice E — deterministic clinical safety engine (ADR-031)", () => {
     expect(computeWaitlistBackoffMs(3)).toBe(120_000);
     expect(computeWaitlistBackoffMs(10)).toBe(15 * 60_000);
   });
+
+  it("defends against Unicode/zero-width/hyphen bypasses, Indian spelling variants, sulfate false positives, instructions/appointmentId replay, and DBP/hypothermia", () => {
+    const pen = [{ id: "a1", substance: "Penicillin", reaction: "Anaphylaxis", severity: "LIFE_THREATENING" as const }];
+    expect(evaluateAllergyAndMedSafety(pen, [{ medicineName: "amoxi\u200Bcillin 500mg" }]).hasCriticalAllergyConflict).toBe(true);
+    expect(evaluateAllergyAndMedSafety(pen, [{ medicineName: "co\u2011amoxiclav 625" }]).hasCriticalAllergyConflict).toBe(true);
+    expect(evaluateAllergyAndMedSafety(pen, [{ medicineName: "Amoxyclav 625" }]).hasCriticalAllergyConflict).toBe(true);
+
+    const sulfa = [{ id: "a2", substance: "Sulfa", reaction: "Rash", severity: "MODERATE" as const }];
+    expect(evaluateAllergyAndMedSafety(sulfa, [{ medicineName: "Sulphamethoxazole DS" }]).hasCriticalAllergyConflict).toBe(true);
+    expect(evaluateAllergyAndMedSafety(sulfa, [{ medicineName: "Ferrous sulfate 200mg" }]).hasCriticalAllergyConflict).toBe(false);
+    expect(evaluateAllergyAndMedSafety(sulfa, [{ medicineName: "Magnesium sulphate" }]).hasCriticalAllergyConflict).toBe(false);
+
+    const rxBase = [{ medicineName: "Amoxicillin 500mg", dosage: "1 tab", frequency: "TDS", duration: "5 days", instructions: "After food" }];
+    const rxChangedInst = [{ ...rxBase[0], instructions: "Take double dose" }];
+    const alerts = evaluateAllergyAndMedSafety(pen, rxBase).alerts;
+    const d1 = computeAllergyConflictDigest(rxBase, alerts, "appt_1");
+    expect(computeAllergyConflictDigest(rxChangedInst, alerts, "appt_1")).not.toBe(d1);
+    expect(computeAllergyConflictDigest(rxBase, alerts, "appt_2")).not.toBe(d1);
+
+    expect(
+      createConsultationSchema.parse({
+        appointmentId: "appt_1",
+        symptoms: "Cough",
+        diagnosis: "COVID-19",
+        icd10Code: "u07.1",
+        notes: "Examined",
+        advice: "Isolate",
+        prescriptions: [],
+      }).icd10Code
+    ).toBe("U07.1");
+
+    expect(evaluateVitalsSafety({ diastolicMmHg: 44 }).criticalFlag).toBe("CRITICAL");
+    expect(evaluateVitalsSafety({ tempCelsiusTenths: 354 }).criticalFlag).toBe("ABNORMAL");
+  });
 });

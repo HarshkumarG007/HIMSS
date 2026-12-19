@@ -95,6 +95,7 @@ async function main() {
 
   let auditVerified = 0;
   let cursorSeq: bigint | undefined;
+  let expectedPrevHash: string | undefined;
   while (true) {
     const batch = await prisma.auditLog.findMany({
       where: cursorSeq !== undefined ? { seq: { gt: cursorSeq } } : {},
@@ -127,11 +128,16 @@ async function main() {
         dbPrevHash: r.prevHash,
         dbRecordHash: r.recordHash,
       })),
-      { requireContiguousLinks: false }
+      {
+        requireContiguousLinks: true,
+        ...(expectedPrevHash !== undefined ? { expectedInitialPrevHash: expectedPrevHash } : {}),
+      }
     );
     assert(parity.ok, `AuditLog trigger hash parity failed: ${parity.errors.join("; ")}`);
     auditVerified += parity.verifiedCount;
-    cursorSeq = batch[batch.length - 1].seq;
+    const tail = batch[batch.length - 1];
+    cursorSeq = tail.seq;
+    expectedPrevHash = tail.recordHash;
     if (batch.length < 2000) break;
   }
 

@@ -31,6 +31,8 @@ const DRUG_CLASS_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
     "penicillin",
     "amoxicillin",
     "amoxycillin",
+    "amoxyclav",
+    "amoxiclav",
     "ampicillin",
     "augmentin",
     "co-amoxiclav",
@@ -49,8 +51,11 @@ const DRUG_CLASS_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
   ],
   sulfa: [
     "sulfa",
+    "sulpha",
     "sulfonamide",
+    "sulphonamide",
     "sulfamethoxazole",
+    "sulphamethoxazole",
     "cotrimoxazole",
     "co-trimoxazole",
     "bactrim",
@@ -63,6 +68,9 @@ const DRUG_CLASS_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
     "diclofenac",
     "naproxen",
     "aspirin",
+    "acetylsalicylic",
+    "ecosprin",
+    "combiflam",
     "ketorolac",
     "aceclofenac",
     "piroxicam",
@@ -103,22 +111,56 @@ export interface MedSafetyResult {
   disclaimer: string;
 }
 
+/**
+ * Normalizes medication / allergen strings defensively against Unicode width variants,
+ * combining accents, zero-width invisibles (U+200B/200C/200D/FEFF/00AD), and non-ASCII
+ * hyphens so obfuscated strings cannot bypass deterministic allergy screening.
+ */
 function norm(s: string): string {
-  return s.trim().toLowerCase().replace(/\s+/g, " ");
+  return s
+    .normalize("NFKC")
+    .replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, "")
+    .replace(/[\u2010-\u2015\u2212]/g, "-")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const INORGANIC_SULFUR_SALT = /\b(?:sulfates?|sulphates?|sulfites?|sulphites?|sulfur|sulphur|thiosulfate)\b/i;
+
+function tokenize(s: string): string[] {
+  return s.split(/[^a-z0-9-]+/).filter((t) => t.length >= 2);
+}
+
+function hasClassMatch(normalized: string, tokens: readonly string[], classKey: string, members: readonly string[]): boolean {
+  if (classKey === "sulfa" && INORGANIC_SULFUR_SALT.test(normalized) && !/\b(?:sulfa|sulpha|sulfonamide|sulphonamide|sulfamethoxazole|sulphamethoxazole|cotrimoxazole|co-trimoxazole|bactrim|septran|sulfasalazine)\b/i.test(normalized)) {
+    return false;
+  }
+  const all = [classKey, ...members];
+  return all.some((term) => {
+    if (term.includes("-")) return normalized.includes(term);
+    return tokens.some((tok) => tok === term || (term.length >= 5 && tok.startsWith(term)));
+  });
 }
 
 function matchesAllergySubstance(allergySubstance: string, medicineName: string): boolean {
   const a = norm(allergySubstance);
   const m = norm(medicineName);
-  if (!a || !m) return false;
-  if (m.includes(a) || a.includes(m)) return true;
+  if (a.length < 2 || m.length < 2) return false;
+  if (a === m) return true;
+
+  const aTokens = tokenize(a);
+  const mTokens = tokenize(m);
+  if (aTokens.some((tok) => tok.length >= 3 && mTokens.includes(tok))) return true;
+  if (a.length >= 4 && m.includes(a) && !(a === "sulfa" && INORGANIC_SULFUR_SALT.test(m))) return true;
 
   for (const [classKey, members] of Object.entries(DRUG_CLASS_SYNONYMS)) {
-    const allergyMatchesClass =
-      a.includes(classKey) || members.some((term) => a.includes(term));
-    const medMatchesClass =
-      m.includes(classKey) || members.some((term) => m.includes(term));
-    if (allergyMatchesClass && medMatchesClass) {
+    if (
+      hasClassMatch(a, aTokens, classKey, members) &&
+      hasClassMatch(m, mTokens, classKey, members)
+    ) {
       return true;
     }
   }
@@ -189,12 +231,16 @@ export function evaluateAllergyAndMedSafety(
   };
 }
 
+function stableCompare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 /**
  * Computes a deterministic SHA-256 digest binding an allergy-conflict clinician
  * acknowledgement strictly to the exact prescription set (drug, dosage, frequency,
- * duration) AND the exact set of matched active allergies (ID, allergen, severity,
- * code). Prevents replaying an old acknowledgement after editing a prescription or
- * after a new allergy is recorded.
+ * duration, instructions), optional appointmentId, AND the exact set of matched
+ * active allergies (ID, allergen, reaction, severity, code).
+ * Uses locale-independent code-unit sorting.
  */
 export function computeAllergyConflictDigest(
   prescriptions: ReadonlyArray<{
@@ -202,8 +248,10 @@ export function computeAllergyConflictDigest(
     dosage?: string;
     frequency?: string;
     duration?: string;
+    instructions?: string | null;
   }>,
-  allergyConflictAlerts: readonly SafetyAlert[]
+  allergyConflictAlerts: readonly SafetyAlert[],
+  appointmentId?: string
 ): string {
   const canonicalRx = prescriptions
     .map((p) => ({
@@ -211,8 +259,9 @@ export function computeAllergyConflictDigest(
       dosage: norm(p.dosage ?? ""),
       frequency: norm(p.frequency ?? ""),
       duration: norm(p.duration ?? ""),
+      instructions: norm(p.instructions ?? ""),
     }))
-    .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    .sort((a, b) => stableCompare(JSON.stringify(a), JSON.stringify(b)));
 
   const canonicalConflicts = allergyConflictAlerts
     .filter((a) => a.kind === "ALLERGY_CONFLICT")
@@ -224,10 +273,16 @@ export function computeAllergyConflictDigest(
       code: a.code,
       severity: a.severity ?? "",
     }))
-    .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    .sort((a, b) => stableCompare(JSON.stringify(a), JSON.stringify(b)));
 
   return createHash("sha256")
-    .update(JSON.stringify({ prescriptions: canonicalRx, conflicts: canonicalConflicts }))
+    .update(
+      JSON.stringify({
+        ...(appointmentId ? { appointmentId } : {}),
+        prescriptions: canonicalRx,
+        conflicts: canonicalConflicts,
+      })
+    )
     .digest("hex");
 }
 
@@ -277,7 +332,9 @@ export function evaluateVitalsSafety(vitals: VitalsInput): {
     }
   }
   if (vitals.diastolicMmHg != null) {
-    if (vitals.diastolicMmHg >= 120) {
+    if (vitals.diastolicMmHg < 50) {
+      pushCritical("DBP_HYPOTENSION", `Critical diastolic hypotension alert: DBP ${vitals.diastolicMmHg} mm[Hg] (< 50).`);
+    } else if (vitals.diastolicMmHg >= 120) {
       pushCritical("DBP_HYPERTENSIVE_CRISIS", `Critical diastolic alert: DBP ${vitals.diastolicMmHg} mm[Hg] (>= 120).`);
     } else if (vitals.diastolicMmHg >= 90) {
       pushWarn("DBP_ELEVATED", `Elevated DBP: ${vitals.diastolicMmHg} mm[Hg] (>= 90).`);
@@ -294,6 +351,8 @@ export function evaluateVitalsSafety(vitals: VitalsInput): {
     const c = (vitals.tempCelsiusTenths / 10).toFixed(1);
     if (vitals.tempCelsiusTenths >= 395 || vitals.tempCelsiusTenths < 350) {
       pushCritical("TEMP_CRITICAL", `Critical temperature alert: ${c} Cel.`);
+    } else if (vitals.tempCelsiusTenths < 360) {
+      pushWarn("TEMP_HYPOTHERMIA_MILD", `Mild hypothermia screening alert: ${c} Cel (35.0–35.9).`);
     } else if (vitals.tempCelsiusTenths >= 380) {
       pushWarn("TEMP_FEVER", `Fever detected: ${c} Cel.`);
     }

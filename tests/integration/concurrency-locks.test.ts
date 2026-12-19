@@ -50,8 +50,14 @@ const { lockCalls, txState, txMock, prismaMock } = vi.hoisted(() => {
       activeReleases.push(release);
       return [{ id: String(vals[0] ?? "") }];
     }),
-    patient: { findUnique: vi.fn() },
-    doctor: { findUnique: vi.fn() },
+    patient: {
+      findUnique: vi.fn(),
+      findFirst: vi.fn((...args: unknown[]) => (txMock.patient.findUnique as (...a: unknown[]) => unknown)(...args)),
+    },
+    doctor: {
+      findUnique: vi.fn(),
+      findFirst: vi.fn((...args: unknown[]) => (txMock.doctor.findUnique as (...a: unknown[]) => unknown)(...args)),
+    },
     admission: {
       findFirst: vi.fn(),
       findUnique: vi.fn(),
@@ -61,6 +67,7 @@ const { lockCalls, txState, txMock, prismaMock } = vi.hoisted(() => {
     },
     bed: {
       findUnique: vi.fn(),
+      findFirst: vi.fn((...args: unknown[]) => (txMock.bed.findUnique as (...a: unknown[]) => unknown)(...args)),
       updateMany: vi.fn(),
       update: vi.fn(),
     },

@@ -378,12 +378,15 @@ export async function createBill(
   const verifiedActor = assertPermission(actor, "billing:write");
   const tenant = requireTenantContext(verifiedActor);
   return withTenantTransaction(tenant, async (tx) => {
-    const patient = await tx.patient.findUnique({
-      where: { id: input.patientId },
-      select: { id: true },
+    const patient = await tx.patient.findFirst({
+      where: { id: input.patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+      select: { id: true, mergedIntoPatientId: true },
     });
     if (!patient) {
       throw notFound("Selected patient not found");
+    }
+    if (patient.mergedIntoPatientId) {
+      throw conflict("Cannot create bill on a merged patient record", "PATIENT_MERGED");
     }
 
     if (input.admissionId) {

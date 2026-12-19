@@ -43,37 +43,34 @@ export function extractClientIp(request: NextRequest): string {
     process.env.TRUST_PROXY_PLATFORM === "vercel";
 
   if (isVercel) {
-    return (
-      sanitizeIpCandidate(request.headers.get("x-vercel-forwarded-for")) ??
-      "unknown"
-    );
+    const first = request.headers
+      .get("x-vercel-forwarded-for")
+      ?.split(",")[0];
+    return sanitizeIpCandidate(first) ?? "unknown";
   }
 
   const configuredHeader = process.env.TRUSTED_IP_HEADER?.trim().toLowerCase();
   if (configuredHeader) {
-    return (
-      sanitizeIpCandidate(request.headers.get(configuredHeader)) ?? "unknown"
-    );
-  }
-
-  const fallbackSingleHeaders = [
-    request.headers.get("x-vercel-forwarded-for"),
-    request.headers.get("x-real-ip"),
-  ];
-
-  for (const candidate of fallbackSingleHeaders) {
-    const parsed = sanitizeIpCandidate(candidate);
-    if (parsed) return parsed;
-  }
-
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const parts = forwarded
-      .split(",")
+    const val = request.headers.get(configuredHeader);
+    const parts = val
+      ?.split(",")
       .map((part) => sanitizeIpCandidate(part))
       .filter((part): part is string => Boolean(part));
-    if (parts.length > 0) {
-      return parts[parts.length - 1];
+    return parts && parts.length > 0 ? parts[parts.length - 1] : "unknown";
+  }
+
+  // Fail closed against spoofed proxy headers when no trusted edge platform is configured.
+  // Allow explicit rightmost X-Forwarded-For only if TRUST_X_FORWARDED_FOR=true.
+  if (process.env.TRUST_X_FORWARDED_FOR === "true") {
+    const forwarded = request.headers.get("x-forwarded-for");
+    if (forwarded) {
+      const parts = forwarded
+        .split(",")
+        .map((part) => sanitizeIpCandidate(part))
+        .filter((part): part is string => Boolean(part));
+      if (parts.length > 0) {
+        return parts[parts.length - 1];
+      }
     }
   }
 
@@ -332,21 +329,13 @@ export async function clearLoginFailures(
   email: string
 ): Promise<void> {
   if (!hasLoginAttemptTable()) return;
-  const { ipEmailKey, emailKey, ipKey } = getThrottleKeys(ip, email);
+  const { ipEmailKey } = getThrottleKeys(ip, email);
 
+  // Only clear the caller's own (ip, email) bucket: a single valid login must NOT wipe
+  // global distributed brute-force counters on `emailKey` or clear a shared `ipKey` burst lock.
   await prisma.loginAttempt.deleteMany({
-    where: { key: { in: [ipEmailKey, emailKey] } },
+    where: { key: ipEmailKey },
   });
-
-  if (ip !== "unknown" && hasAtomicExecuteRaw()) {
-    await prisma.$executeRaw`
-      UPDATE "LoginAttempt"
-      SET "failures" = GREATEST(0, "failures" - 1),
-          "lockedUntil" = NULL,
-          "updatedAt" = CURRENT_TIMESTAMP
-      WHERE "key" = ${ipKey}
-    `;
-  }
 }
 
 async function reserveBucketAtomic(

@@ -344,6 +344,11 @@ export async function exportAuditLogsSnapshot(
       fromSeq !== null && prevCheckpoint?.lastRecordHash
         ? prevCheckpoint.lastRecordHash
         : AUDIT_GENESIS_PREV_HASH;
+    if (fromSeq !== null && !prevCheckpoint?.lastRecordHash) {
+      throw badRequest(
+        `No COMPLETE prior AuditExport checkpoint found matching cursor seq=${fromSeq.toString()}`
+      );
+    }
     const startSeq =
       fromSeq !== null && prevCheckpoint
         ? prevCheckpoint.startSeq + prevCheckpoint.recordCount

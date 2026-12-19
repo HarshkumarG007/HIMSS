@@ -203,9 +203,12 @@ describe("Phase 17 Slice A — Scheduling, Capacity, Facility Switcher & RLS Sui
   });
 
   it("1. A1: list_user_facilities returns dual facilities and immediately hides deactivated membership", async () => {
-    const facs = await appPrisma.$queryRaw<Array<{ facility_id: string; role: string }>>`
-      SELECT facility_id, role FROM public.list_user_facilities(${dualUserId})
-    `;
+    const facs = await appPrisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT set_config('app.current_user_id', ${dualUserId}, true)`;
+      return tx.$queryRaw<Array<{ facility_id: string; role: string }>>`
+        SELECT facility_id, role FROM public.list_user_facilities(${dualUserId})
+      `;
+    });
     expect(facs.map((f) => f.facility_id).sort()).toEqual([facA1Id, facA2Id].sort());
 
     await ownerPrisma.facilityMembership.update({
@@ -213,9 +216,12 @@ describe("Phase 17 Slice A — Scheduling, Capacity, Facility Switcher & RLS Sui
       data: { active: false },
     });
     try {
-      const afterRevoke = await appPrisma.$queryRaw<Array<{ facility_id: string }>>`
-        SELECT facility_id FROM public.list_user_facilities(${dualUserId})
-      `;
+      const afterRevoke = await appPrisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT set_config('app.current_user_id', ${dualUserId}, true)`;
+        return tx.$queryRaw<Array<{ facility_id: string }>>`
+          SELECT facility_id FROM public.list_user_facilities(${dualUserId})
+        `;
+      });
       expect(afterRevoke.map((f) => f.facility_id)).toEqual([facA1Id]);
     } finally {
       await ownerPrisma.facilityMembership.update({

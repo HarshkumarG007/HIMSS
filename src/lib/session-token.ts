@@ -152,12 +152,14 @@ export async function verifySessionToken(
 ): Promise<SessionPayload | null> {
   try {
     const { payload } = await jwtVerify(token, getJwtSecretKey(), {
+      algorithms: ["HS256"],
       issuer: JWT_ISSUER,
       audience: JWT_AUDIENCE,
     });
     if (
       typeof payload.sub !== "string" ||
       typeof payload.role !== "string" ||
+      (payload.role !== "ADMIN" && payload.role !== "RECEPTION" && payload.role !== "DOCTOR") ||
       typeof payload.name !== "string"
     ) {
       return null;

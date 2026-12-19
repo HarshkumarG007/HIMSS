@@ -51,11 +51,12 @@ function main() {
   const jsonlContent = readFileSync(jsonlPath, "utf8");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as AuditExportManifest;
 
+  const requireSig = hasFlag("--require-signature");
   const publicKeyPem =
     process.env.AUDIT_SIGNING_PUBLIC_KEY_PEM ||
     (resolvedExplicitPubKey
       ? readFileSync(resolvedExplicitPubKey, "utf8")
-      : resolvedDefaultPubKey
+      : !requireSig && resolvedDefaultPubKey
         ? readFileSync(resolvedDefaultPubKey, "utf8")
         : undefined);
   const hmacSecret = process.env.AUDIT_EXPORT_HMAC_KEY;

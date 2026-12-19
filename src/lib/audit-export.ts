@@ -1,4 +1,4 @@
-import { createHash, createHmac, generateKeyPairSync, sign, verify } from "node:crypto";
+import { createHash, createHmac, generateKeyPairSync, sign, timingSafeEqual, verify } from "node:crypto";
 
 export const AUDIT_EXPORT_SCHEMA_VERSION = "1.0.0" as const;
 export const AUDIT_GENESIS_PREV_HASH = "0".repeat(64);
@@ -663,7 +663,9 @@ export function verifyAuditExportBundle(input: {
       const expectedMac = createHmac("sha256", input.hmacSecret)
         .update(digestBuffer)
         .digest("hex");
-      if (sig.value !== expectedMac) {
+      const a = Buffer.from(sig.value, "utf8");
+      const b = Buffer.from(expectedMac, "utf8");
+      if (a.length !== b.length || !timingSafeEqual(a, b)) {
         errors.push("SIGNATURE_INVALID: HMAC-SHA256 manifest signature verification failed");
       }
     }

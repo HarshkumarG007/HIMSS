@@ -3,7 +3,7 @@ import { Prisma, type UserRole } from "@/generated/prisma/client";
 import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
 import { lockActiveAdminsForUpdate } from "@/lib/db-locks";
-import { conflict, notFound, unprocessable } from "@/lib/errors";
+import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 import { requireTenantContext } from "@/lib/tenant";
 import { normalizePagination } from "@/validators/common";
@@ -176,7 +176,7 @@ export async function updateUser(
   return withTenantTransaction(tenant, async (tx) => {
     let existing = await tx.user.findUnique({
       where: { id },
-      select: { id: true, role: true, active: true, email: true },
+      select: { id: true, name: true, role: true, active: true, email: true },
     });
     if (!existing) {
       throw notFound("User not found");
@@ -192,7 +192,7 @@ export async function updateUser(
       await lockActiveAdminsForUpdate(tx);
       const refreshed = await tx.user.findUnique({
         where: { id },
-        select: { id: true, role: true, active: true, email: true },
+        select: { id: true, name: true, role: true, active: true, email: true },
       });
       if (!refreshed) {
         throw notFound("User not found");
@@ -214,6 +214,69 @@ export async function updateUser(
             "CANNOT_REMOVE_LAST_ADMIN"
           );
         }
+      }
+    }
+
+    // Phase 17.2: Prevent an Org A admin from mutating/taking over a user's global
+    // credentials or status if that user also holds active memberships in another organization.
+    if (
+      (input.password !== undefined ||
+        input.active !== undefined ||
+        input.role !== undefined) &&
+      typeof (tx as { facilityMembership?: { count?: unknown } }).facilityMembership?.count === "function"
+    ) {
+      const otherOrgMemberships = await tx.facilityMembership.count({
+        where: {
+          userId: id,
+          active: true,
+          organizationId: { not: tenant.organizationId },
+        },
+      });
+      if (otherOrgMemberships > 0 && input.password !== undefined) {
+        throw forbidden(
+          "Cannot reset password globally for a user belonging to multiple organizations; use user-initiated password reset"
+        );
+      }
+      if (otherOrgMemberships > 0) {
+        // Scope role/active changes strictly to this facility's FacilityMembership
+        await tx.facilityMembership.updateMany({
+          where: {
+            userId: id,
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+          },
+          data: {
+            ...(input.role !== undefined ? { role: input.role } : {}),
+            ...(input.active !== undefined ? { active: input.active } : {}),
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            actorUserId,
+            action:
+              input.active !== undefined && input.active !== existing.active
+                ? "USER_STATUS_CHANGED"
+                : "USER_UPDATED",
+            entityType: "User",
+            entityId: id,
+            details: {
+              email: existing.email,
+              scopedToFacilityOnly: true,
+              newRole: input.role ?? existing.role,
+              active: input.active ?? existing.active,
+            },
+          },
+        });
+        return {
+          id: existing.id,
+          name: input.name ?? existing.name,
+          email: existing.email,
+          role: input.role ?? existing.role,
+          active: input.active ?? existing.active,
+          updatedAt: new Date(),
+        };
       }
     }
 

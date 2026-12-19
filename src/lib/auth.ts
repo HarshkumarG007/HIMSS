@@ -231,12 +231,23 @@ export async function listUserFacilities(userId: string): Promise<UserFacilityOp
   if (typeof (prisma as unknown as { $queryRaw?: unknown }).$queryRaw !== "function") {
     return [];
   }
-  const rows = await prisma.$queryRaw<UserFacilityRow[]>`
-    SELECT
-      organization_id, organization_name, facility_id, facility_code,
-      facility_name, timezone, role, department_id, doctor_id
-    FROM public.list_user_facilities(${userId})
-  `;
+  const rows =
+    typeof (prisma as unknown as { $transaction?: unknown }).$transaction === "function"
+      ? await prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT set_config('app.current_user_id', ${userId}, true)`;
+          return tx.$queryRaw<UserFacilityRow[]>`
+            SELECT
+              organization_id, organization_name, facility_id, facility_code,
+              facility_name, timezone, role, department_id, doctor_id
+            FROM public.list_user_facilities(${userId})
+          `;
+        })
+      : await prisma.$queryRaw<UserFacilityRow[]>`
+          SELECT
+            organization_id, organization_name, facility_id, facility_code,
+            facility_name, timezone, role, department_id, doctor_id
+          FROM public.list_user_facilities(${userId})
+        `;
   return rows.map((r) => ({
     organizationId: r.organization_id,
     organizationName: r.organization_name,
