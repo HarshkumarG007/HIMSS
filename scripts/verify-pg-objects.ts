@@ -79,6 +79,8 @@ const REQUIRED_TENANT_INDEXES = [
   "Waitlist_acceptedApptId_key",
   "Waitlist_fac_idem_key",
   "Waitlist_org_fac_stat_date_idx",
+  "NotifDeliv_fac_idem_key",
+  "NotifDeliv_org_fac_stat_idx",
 ] as const;
 
 const REQUIRED_RLS_TABLES = [
@@ -116,6 +118,7 @@ const REQUIRED_RLS_TABLES = [
   "ConsultationAmendment",
   "PatientMergeLog",
   "WaitlistEntry",
+  "NotificationDelivery",
 ] as const;
 
 const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [
@@ -201,8 +204,14 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "ConsultAmend_text_len",
   "MergeLog_distinct_ids",
   "MergeLog_reason_len",
+  "MergeLog_activity_nonneg",
+  "MergeLog_review_notes",
   "Waitlist_date_format",
   "Waitlist_offer_expiry",
+  "Waitlist_expire_attempts_nonneg",
+  "Waitlist_dead_letter_attempts",
+  "NotifDeliv_attempts_bounds",
+  "NotifDeliv_state_timestamps",
 ] as const;
 
 const REQUIRED_SEQUENCES = [
@@ -224,6 +233,7 @@ const REQUIRED_FUNCTIONS = [
   "resolve_kiosk_device",
   "resolve_queue_token_by_code",
   "resolve_active_facility_by_code",
+  "list_active_facility_contexts",
 ] as const;
 
 async function main() {
@@ -276,7 +286,8 @@ async function main() {
           'create_user_with_membership',
           'resolve_kiosk_device',
           'resolve_queue_token_by_code',
-          'resolve_active_facility_by_code'
+          'resolve_active_facility_by_code',
+          'list_active_facility_contexts'
         )
     `,
     prisma.$queryRaw<Array<{ sequencename: string }>>`

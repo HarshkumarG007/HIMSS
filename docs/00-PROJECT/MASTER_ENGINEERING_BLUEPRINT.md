@@ -13,7 +13,7 @@
 | **Version** | `1.1` (reconciled against repository state `06af0d8`) |
 | **Active Branch** | `feat/himss-2-clinical-foundation` (branched off immutable `main` / `v0.1.0-rc.1` at `06c03ca`) |
 | **Isolated Dev Database** | Neon branch `himss2-dev` (`br-lucky-queen-avvzdh6e`, PostgreSQL 18) — **synthetic data only** |
-| **Status** | **Slices A–E complete & dev-verified on `himss2-dev`** (`ADR-030`/`ADR-031`; `21` migrations, `34` `ENABLE+FORCE RLS` tables, `72` `CHECK` constraints, `34` Vitest / `170`, `97`-handler authz matrix, `20/20` Slice E/privilege/RLS real-PG tests, Slice E + full regression Playwright E2E green, `175` `AuditLog` hashes & `11` export checkpoints verified) — ready for Phase 17 Step 5 (Clinical Validation / Pilot Readiness & Interoperability) |
+| **Status** | **Phase 17 (Slices A–E) + Phase 17.1 Hardening dev-verified on `himss2-dev`** (`ADR-030`/`ADR-031`; `22` migrations, `35` `ENABLE+FORCE RLS` tables, `78` `CHECK` constraints, `101`-handler authz matrix, `34` Vitest / `171`, `10/10` Slice E + 17.1 real-PG suites, Playwright E2E green, `180` `AuditLog` hashes & `11` export checkpoints verified; unpushed) — pending clinician hazard sign-off, paid TRAI-DLT SMS/WhatsApp, and pilot simulation before Phase 18 (FHIR/ABDM) |
 
 > **Shared Source of Truth:** This file governs HIMSS 2.0 work across human developers, AI coding agents, database/backend/frontend engineers, QA/security reviewers, and operations.
 >

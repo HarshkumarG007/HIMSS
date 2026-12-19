@@ -121,6 +121,7 @@ import * as doctorIdRoute from "@/app/api/doctors/[id]/route";
 import * as healthRoute from "@/app/api/health/route";
 import * as patientsRoute from "@/app/api/patients/route";
 import * as patientMergeRoute from "@/app/api/patients/merge/route";
+import * as patientUnmergeRoute from "@/app/api/patients/unmerge/route";
 import * as patientIdRoute from "@/app/api/patients/[id]/route";
 import * as patient360Route from "@/app/api/patients/[id]/360/route";
 import * as patientAllergiesRoute from "@/app/api/patients/[id]/allergies/route";
@@ -130,10 +131,12 @@ import * as reportsOverviewRoute from "@/app/api/reports/overview/route";
 import * as usersRoute from "@/app/api/users/route";
 import * as userIdRoute from "@/app/api/users/[id]/route";
 import * as waitlistRoute from "@/app/api/waitlist/route";
+import * as waitlistHealthRoute from "@/app/api/waitlist/health/route";
 import * as waitlistOfferRoute from "@/app/api/waitlist/offer/route";
 import * as waitlistExpireRoute from "@/app/api/waitlist/expire/route";
 import * as waitlistAcceptRoute from "@/app/api/waitlist/[id]/accept/route";
 import * as waitlistCancelRoute from "@/app/api/waitlist/[id]/cancel/route";
+import * as cronWaitlistExpireRoute from "@/app/api/cron/waitlist-expire/route";
 import * as wardsRoute from "@/app/api/wards/route";
 
 type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
@@ -142,7 +145,7 @@ type RouteHandler = (...args: never[]) => Promise<Response>;
 interface RouteMatrixSpec {
   file: string;
   method: HttpMethod;
-  access: "PUBLIC" | "KIOSK_DEVICE" | "AUTH" | Permission;
+  access: "PUBLIC" | "KIOSK_DEVICE" | "CRON_SECRET" | "AUTH" | Permission;
   call: () => Promise<Response>;
 }
 
@@ -242,6 +245,7 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "patients/route.ts", method: "GET", access: "patients:read", call: () => patientsRoute.GET(makeReq("/api/patients", "GET")) },
   { file: "patients/route.ts", method: "POST", access: "patients:write", call: () => patientsRoute.POST(makeReq("/api/patients", "POST", {})) },
   { file: "patients/merge/route.ts", method: "POST", access: "patients:merge", call: () => patientMergeRoute.POST(makeReq("/api/patients/merge", "POST", {})) },
+  { file: "patients/unmerge/route.ts", method: "POST", access: "patients:merge", call: () => patientUnmergeRoute.POST(makeReq("/api/patients/unmerge", "POST", {})) },
   { file: "patients/[id]/route.ts", method: "GET", access: "patients:read", call: () => patientIdRoute.GET(makeReq("/api/patients/test_id", "GET"), idCtx()) },
   { file: "patients/[id]/route.ts", method: "PATCH", access: "patients:write", call: () => patientIdRoute.PATCH(makeReq("/api/patients/test_id", "PATCH", {}), idCtx()) },
   { file: "patients/[id]/360/route.ts", method: "GET", access: "patients:read", call: () => patient360Route.GET(makeReq("/api/patients/test_id/360", "GET"), idCtx()) },
@@ -256,10 +260,13 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "users/[id]/route.ts", method: "PATCH", access: "users:manage", call: () => userIdRoute.PATCH(makeReq("/api/users/test_id", "PATCH", {}), idCtx()) },
   { file: "waitlist/route.ts", method: "GET", access: "waitlist:manage", call: () => waitlistRoute.GET(makeReq("/api/waitlist", "GET")) },
   { file: "waitlist/route.ts", method: "POST", access: "waitlist:manage", call: () => waitlistRoute.POST(makeReq("/api/waitlist", "POST", {})) },
+  { file: "waitlist/health/route.ts", method: "GET", access: "waitlist:manage", call: () => waitlistHealthRoute.GET() },
   { file: "waitlist/offer/route.ts", method: "POST", access: "waitlist:manage", call: () => waitlistOfferRoute.POST(makeReq("/api/waitlist/offer", "POST", {})) },
   { file: "waitlist/expire/route.ts", method: "POST", access: "waitlist:manage", call: () => waitlistExpireRoute.POST() },
   { file: "waitlist/[id]/accept/route.ts", method: "POST", access: "waitlist:manage", call: () => waitlistAcceptRoute.POST(makeReq("/api/waitlist/test_id/accept", "POST", {}), idCtx()) },
   { file: "waitlist/[id]/cancel/route.ts", method: "POST", access: "waitlist:manage", call: () => waitlistCancelRoute.POST(makeReq("/api/waitlist/test_id/cancel", "POST"), idCtx()) },
+  { file: "cron/waitlist-expire/route.ts", method: "GET", access: "CRON_SECRET", call: () => cronWaitlistExpireRoute.GET(makeReq("/api/cron/waitlist-expire", "GET")) },
+  { file: "cron/waitlist-expire/route.ts", method: "POST", access: "CRON_SECRET", call: () => cronWaitlistExpireRoute.POST(makeReq("/api/cron/waitlist-expire", "POST")) },
   { file: "wards/route.ts", method: "GET", access: "wards:read", call: () => wardsRoute.GET(makeReq("/api/wards", "GET")) },
   { file: "wards/route.ts", method: "POST", access: "wards:manage", call: () => wardsRoute.POST(makeReq("/api/wards", "POST", {})) },
 ];
@@ -323,6 +330,7 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "health/route.ts": healthRoute,
   "patients/route.ts": patientsRoute,
   "patients/merge/route.ts": patientMergeRoute,
+  "patients/unmerge/route.ts": patientUnmergeRoute,
   "patients/[id]/route.ts": patientIdRoute,
   "patients/[id]/360/route.ts": patient360Route,
   "patients/[id]/allergies/route.ts": patientAllergiesRoute,
@@ -332,10 +340,12 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "users/route.ts": usersRoute,
   "users/[id]/route.ts": userIdRoute,
   "waitlist/route.ts": waitlistRoute,
+  "waitlist/health/route.ts": waitlistHealthRoute,
   "waitlist/offer/route.ts": waitlistOfferRoute,
   "waitlist/expire/route.ts": waitlistExpireRoute,
   "waitlist/[id]/accept/route.ts": waitlistAcceptRoute,
   "waitlist/[id]/cancel/route.ts": waitlistCancelRoute,
+  "cron/waitlist-expire/route.ts": cronWaitlistExpireRoute,
   "wards/route.ts": wardsRoute,
 };
 
@@ -371,7 +381,8 @@ function findUnguardedRouteSources(
         !block.includes("requirePermission(") &&
         !block.includes("requireRole(") &&
         !block.includes("requireAuth(") &&
-        !block.includes("requireKioskDevice(")
+        !block.includes("requireKioskDevice(") &&
+        !block.includes("verifyCronAuthorization(")
       ) {
         unguarded.push(`${method} ${rel}`);
       }
@@ -411,7 +422,7 @@ const ROLE_ACTORS: Record<"ADMIN" | "RECEPTION" | "DOCTOR", AuthenticatedUser> =
   },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (97 HTTP handlers × Unauth / 3 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (101 HTTP handlers × Unauth / 3 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -438,7 +449,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (97 HTTP handlers × 
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(97);
+    expect(matrixPairs).toHaveLength(101);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",
@@ -486,6 +497,18 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (97 HTTP handlers × 
         expect((await entry.call()).status, `${entry.method} ${entry.file} must reject unauth with 401`).toBe(401);
         mockState.currentUser = ROLE_ACTORS.ADMIN;
         expect((await entry.call()).status, `${entry.method} ${entry.file} must ignore staff session and reject with 401`).toBe(401);
+        continue;
+      }
+
+      if (entry.access === "CRON_SECRET") {
+        const prev = process.env.CRON_SECRET;
+        delete process.env.CRON_SECRET;
+        mockState.currentUser = ROLE_ACTORS.ADMIN;
+        expect((await entry.call()).status, `${entry.method} ${entry.file} must fail closed 503 without CRON_SECRET`).toBe(503);
+        process.env.CRON_SECRET = "super-secret-cron-token-12345";
+        expect((await entry.call()).status, `${entry.method} ${entry.file} must reject staff session without bearer token`).toBe(401);
+        if (prev === undefined) delete process.env.CRON_SECRET;
+        else process.env.CRON_SECRET = prev;
         continue;
       }
 

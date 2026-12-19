@@ -1,6 +1,9 @@
 import { Prisma } from "@/generated/prisma/client";
 import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
-import { evaluateAllergyAndMedSafety } from "@/lib/clinical-safety";
+import {
+  computeAllergyConflictDigest,
+  evaluateAllergyAndMedSafety,
+} from "@/lib/clinical-safety";
 import { conflict, forbidden, notFound } from "@/lib/errors";
 import { lockAppointmentForUpdate } from "@/lib/db-locks";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
@@ -53,6 +56,7 @@ export async function saveConsultation(
     allergyConflictAck?: {
       acknowledged: boolean;
       reason: string;
+      conflictDigest?: string;
     };
   },
   actor: AuthenticatedUser
@@ -135,20 +139,51 @@ export async function saveConsultation(
       priorMeds.map((m) => m.medicineName)
     );
     const allergyConflictAlerts = safety.alerts.filter((a) => a.kind === "ALLERGY_CONFLICT");
-    const acked =
+    const conflictDigest =
+      allergyConflictAlerts.length > 0
+        ? computeAllergyConflictDigest(input.prescriptions, allergyConflictAlerts)
+        : null;
+    const hasAckInput =
       allergyConflictAlerts.length > 0 &&
       Boolean(input.allergyConflictAck?.acknowledged) &&
       (input.allergyConflictAck?.reason.trim().length ?? 0) >= 5;
 
-    if (safety.hasCriticalAllergyConflict && !acked) {
+    if (safety.hasCriticalAllergyConflict && !hasAckInput) {
       throw conflict(
-        "Prescription conflicts with recorded patient allergy. Explicit clinician acknowledgement and reason are required.",
+        "Prescription conflicts with recorded patient allergy. Explicit clinician acknowledgement and clinical justification are required.",
         "ALLERGY_CONFLICT_REQUIRES_ACK",
         {
+          conflictDigest,
           conflicts: allergyConflictAlerts.map((c) => c.message),
+          alerts: allergyConflictAlerts,
+          disclaimer: safety.disclaimer,
         }
       );
     }
+
+    if (
+      safety.hasCriticalAllergyConflict &&
+      hasAckInput &&
+      conflictDigest &&
+      input.allergyConflictAck?.conflictDigest !== conflictDigest
+    ) {
+      throw conflict(
+        "The submitted allergy acknowledgement does not match the current prescription or active allergy profile. Please review the updated warning and acknowledge again.",
+        "ALLERGY_ACK_STALE_OR_MISMATCH",
+        {
+          conflictDigest,
+          conflicts: allergyConflictAlerts.map((c) => c.message),
+          alerts: allergyConflictAlerts,
+          disclaimer: safety.disclaimer,
+        }
+      );
+    }
+
+    const acked =
+      safety.hasCriticalAllergyConflict &&
+      hasAckInput &&
+      Boolean(conflictDigest) &&
+      input.allergyConflictAck?.conflictDigest === conflictDigest;
 
     const transitioned = await tx.appointment.updateMany({
       where: {
@@ -186,6 +221,7 @@ export async function saveConsultation(
           ...(safety.alerts.length > 0
             ? {
                 allergyConflictDetails: {
+                  ...(conflictDigest ? { conflictDigest } : {}),
                   alerts: safety.alerts,
                   disclaimer: safety.disclaimer,
                 } as unknown as Prisma.InputJsonValue,
@@ -233,6 +269,7 @@ export async function saveConsultation(
           authoredByUserId: verifiedActor.id,
           allergyConflictAcked: acked,
           allergyAlertCount: allergyConflictAlerts.length,
+          ...(conflictDigest ? { conflictDigest } : {}),
         },
       },
     });

@@ -3,12 +3,89 @@ import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { CLINICAL_DISCLAIMER, evaluateVitalsSafety, type VitalsInput } from "@/lib/clinical-safety";
 import { badRequest, conflict, forbidden, notFound } from "@/lib/errors";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
-import { requireTenantContext } from "@/lib/tenant";
+import { requireTenantContext, type TenantContext } from "@/lib/tenant";
+
+/**
+ * Enforces P0.1 doctor care-relationship authorization on direct patient endpoints
+ * (`/api/patients/[id]/360`, `/allergies`, `/vitals`). Matches `getPatientById`:
+ *  - Missing patient in active facility -> 404 (no tenant enumeration).
+ *  - Existing patient with no appointment, consultation, or admission assigned
+ *    to `actor.doctorId` (or unlinked doctor) -> 403.
+ */
+export async function assertDoctorPatientCareRelationship(
+  tx: Prisma.TransactionClient,
+  actor: AuthenticatedUser,
+  tenant: TenantContext,
+  patientId: string
+): Promise<void> {
+  if (actor.role !== "DOCTOR") return;
+
+  const exists = await tx.patient.findFirst({
+    where: {
+      id: patientId,
+      organizationId: tenant.organizationId,
+      facilityId: tenant.facilityId,
+    },
+    select: { id: true },
+  });
+  if (!exists) throw notFound("Patient not found");
+
+  if (!actor.doctorId) {
+    throw forbidden(
+      "Doctors may only access clinical records for patients assigned to their care"
+    );
+  }
+
+  const cared = await tx.patient.findFirst({
+    where: {
+      id: patientId,
+      organizationId: tenant.organizationId,
+      facilityId: tenant.facilityId,
+      OR: [
+        {
+          appointments: {
+            some: {
+              doctorId: actor.doctorId,
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+            },
+          },
+        },
+        {
+          consultations: {
+            some: {
+              doctorId: actor.doctorId,
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+            },
+          },
+        },
+        {
+          admissions: {
+            some: {
+              attendingDoctorId: actor.doctorId,
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+            },
+          },
+        },
+      ],
+    },
+    select: { id: true },
+  });
+
+  if (!cared) {
+    throw forbidden(
+      "Doctors may only access clinical records for patients assigned to their care"
+    );
+  }
+}
 
 export async function listPatientAllergies(patientId: string, actor: AuthenticatedUser) {
   const verified = assertPermission(actor, "consultations:read");
   const tenant = requireTenantContext(verified);
   return withTenantRead(tenant, async (tx) => {
+    await assertDoctorPatientCareRelationship(tx, verified, tenant, patientId);
     const patient = await tx.patient.findFirst({
       where: { id: patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
       select: { id: true },
@@ -31,6 +108,7 @@ export async function recordPatientAllergy(
   const tenant = requireTenantContext(verified);
 
   return withTenantTransaction(tenant, async (tx) => {
+    await assertDoctorPatientCareRelationship(tx, verified, tenant, patientId);
     const patient = await tx.patient.findFirst({
       where: { id: patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
       select: { id: true, mergedIntoPatientId: true },
@@ -79,6 +157,7 @@ export async function updatePatientAllergyStatus(
   const tenant = requireTenantContext(verified);
 
   return withTenantTransaction(tenant, async (tx) => {
+    await assertDoctorPatientCareRelationship(tx, verified, tenant, patientId);
     const existing = await tx.patientAllergy.findFirst({
       where: { id: allergyId, patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
       select: { id: true, status: true },
@@ -119,6 +198,7 @@ export async function listPatientVitals(patientId: string, actor: AuthenticatedU
   const verified = assertPermission(actor, "patients:read");
   const tenant = requireTenantContext(verified);
   return withTenantRead(tenant, async (tx) => {
+    await assertDoctorPatientCareRelationship(tx, verified, tenant, patientId);
     const patient = await tx.patient.findFirst({
       where: { id: patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
       select: { id: true },
@@ -143,6 +223,7 @@ export async function recordPatientVitals(
   const evalResult = evaluateVitalsSafety(input);
 
   return withTenantTransaction(tenant, async (tx) => {
+    await assertDoctorPatientCareRelationship(tx, verified, tenant, patientId);
     const patient = await tx.patient.findFirst({
       where: { id: patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
       select: { id: true, mergedIntoPatientId: true },
@@ -330,6 +411,191 @@ export async function mergeDuplicatePatients(
   });
 }
 
+/**
+ * Administrator-only, non-destructive Patient Identity Unmerge (Phase 17.1 P0.3).
+ * Preserves original UHIDs, consultation ownership, prescriptions, prior MERGE logs,
+ * and audit history. Requires explicit clinical review confirmation + notes whenever
+ * EITHER the source or target patient acquired new clinical activity after `mergedAt`.
+ */
+export async function unmergePatientRecord(
+  input: {
+    sourcePatientId: string;
+    reason: string;
+    reviewConfirmed?: boolean;
+    reviewNotes?: string;
+  },
+  actor: AuthenticatedUser
+) {
+  const verified = assertPermission(actor, "patients:merge");
+  const tenant = requireTenantContext(verified);
+
+  return withTenantTransaction(tenant, async (tx) => {
+    const peek = await tx.patient.findFirst({
+      where: {
+        id: input.sourcePatientId,
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+      },
+      select: { id: true, mergedIntoPatientId: true },
+    });
+    if (!peek) throw notFound("Source patient not found in active facility");
+    if (!peek.mergedIntoPatientId) {
+      throw conflict("Source patient is not currently merged", "PATIENT_NOT_MERGED");
+    }
+
+    const orderedIds = [peek.id, peek.mergedIntoPatientId].sort();
+    for (const pid of orderedIds) {
+      await tx.$queryRaw`SELECT "id" FROM "Patient" WHERE "id" = ${pid} AND "organizationId" = ${tenant.organizationId} AND "facilityId" = ${tenant.facilityId} FOR UPDATE`;
+    }
+
+    const source = await tx.patient.findFirst({
+      where: {
+        id: input.sourcePatientId,
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+      },
+      select: { id: true, uhid: true, mergedIntoPatientId: true, mergedAt: true },
+    });
+    if (!source || !source.mergedIntoPatientId) {
+      throw conflict("Source patient is not currently merged", "PATIENT_NOT_MERGED");
+    }
+    const target = await tx.patient.findFirst({
+      where: {
+        id: source.mergedIntoPatientId,
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+      },
+      select: { id: true, uhid: true },
+    });
+    if (!target) throw notFound("Target patient record not found in active facility");
+
+    const since = source.mergedAt ?? new Date(0);
+    const pairIds = [source.id, target.id];
+    const postMergeAppointments = await tx.appointment.count({
+      where: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        patientId: { in: pairIds },
+        createdAt: { gt: since },
+      },
+    });
+    const postMergeConsultations = await tx.consultation.count({
+      where: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        patientId: { in: pairIds },
+        createdAt: { gt: since },
+      },
+    });
+    const postMergeVitals = await tx.patientVital.count({
+      where: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        patientId: { in: pairIds },
+        recordedAt: { gt: since },
+      },
+    });
+    const postMergeAllergies = await tx.patientAllergy.count({
+      where: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        patientId: { in: pairIds },
+        createdAt: { gt: since },
+      },
+    });
+    const postMergeAdmissions = await tx.admission.count({
+      where: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        patientId: { in: pairIds },
+        admissionAt: { gt: since },
+      },
+    });
+
+    const activityCounts = {
+      appointments: postMergeAppointments,
+      consultations: postMergeConsultations,
+      vitals: postMergeVitals,
+      allergies: postMergeAllergies,
+      admissions: postMergeAdmissions,
+    };
+    const totalActivity =
+      postMergeAppointments +
+      postMergeConsultations +
+      postMergeVitals +
+      postMergeAllergies +
+      postMergeAdmissions;
+
+    const notes = (input.reviewNotes ?? "").trim();
+    if (totalActivity > 0 && (!input.reviewConfirmed || notes.length < 10)) {
+      throw conflict(
+        "Clinical activity occurred after the merge. Explicit clinical review confirmation and notes (>= 10 characters) are required before unmerging.",
+        "UNMERGE_REQUIRES_CLINICAL_REVIEW",
+        {
+          totalPostMergeActivity: totalActivity,
+          activityCounts,
+          mergedAt: since.toISOString(),
+        }
+      );
+    }
+
+    const unmergedSource = await tx.patient.update({
+      where: { id: source.id },
+      data: {
+        mergedIntoPatientId: null,
+        mergedAt: null,
+        mergedById: null,
+      },
+      select: { id: true, uhid: true, mergedIntoPatientId: true, mergedAt: true },
+    });
+
+    const mergeLog = await tx.patientMergeLog.create({
+      data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        eventType: "UNMERGE",
+        sourcePatientId: source.id,
+        targetPatientId: target.id,
+        reason: input.reason.trim(),
+        postMergeActivityChecked: true,
+        postMergeActivityCount: totalActivity,
+        reviewConfirmed: totalActivity > 0 ? Boolean(input.reviewConfirmed) : false,
+        reviewNotes: totalActivity > 0 ? notes : null,
+        mergedById: verified.id,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        actorUserId: verified.id,
+        action: "PATIENT_UNMERGED",
+        entityType: "PatientMergeLog",
+        entityId: mergeLog.id,
+        details: {
+          sourcePatientId: source.id,
+          sourceUhid: source.uhid,
+          targetPatientId: target.id,
+          targetUhid: target.uhid,
+          reason: input.reason.trim(),
+          postMergeActivityCount: totalActivity,
+          reviewConfirmed: totalActivity > 0 ? Boolean(input.reviewConfirmed) : false,
+          activityCounts,
+        },
+      },
+    });
+
+    return {
+      source: unmergedSource,
+      formerTargetUhid: target.uhid,
+      mergeLogId: mergeLog.id,
+      postMergeActivityCount: totalActivity,
+      activityCounts,
+    };
+  });
+}
+
 export async function getPatient360View(patientId: string, actor: AuthenticatedUser) {
   const verified = assertPermission(actor, "patients:read");
   const tenant = requireTenantContext(verified);
@@ -337,6 +603,7 @@ export async function getPatient360View(patientId: string, actor: AuthenticatedU
   const isDoctor = verified.role === "DOCTOR";
 
   return withTenantRead(tenant, async (tx) => {
+    await assertDoctorPatientCareRelationship(tx, verified, tenant, patientId);
     const patient = await tx.patient.findFirst({
       where: { id: patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
       select: {

@@ -41,6 +41,20 @@ interface SlotOpt {
   status: string;
 }
 
+interface WaitlistHealth {
+  overdueUnprocessedOffers: number;
+  retryScheduledOffers: number;
+  deadLetteredOffers: number;
+  oldestOverdueAt: string | null;
+  notificationCounts: {
+    PENDING: number;
+    SENT: number;
+    FAILED: number;
+    DEAD_LETTER: number;
+    DEMO_NOOP: number;
+  };
+}
+
 function todayLocal(): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata",
@@ -55,6 +69,7 @@ export function WaitlistConsole() {
   const [departments, setDepartments] = useState<DeptOpt[]>([]);
   const [patients, setPatients] = useState<PatientOpt[]>([]);
   const [slots, setSlots] = useState<SlotOpt[]>([]);
+  const [health, setHealth] = useState<WaitlistHealth | null>(null);
   const [selectedSlotId, setSelectedSlotId] = useState("");
   const [form, setForm] = useState({
     departmentId: "",
@@ -67,15 +82,17 @@ export function WaitlistConsole() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
-    const [wlRes, depRes, patRes, slotRes] = await Promise.all([
+    const [wlRes, depRes, patRes, slotRes, healthRes] = await Promise.all([
       apiFetch<{ entries: WaitlistRow[] }>("/api/waitlist"),
       apiFetch<{ departments: DeptOpt[] }>("/api/scheduling/departments"),
       apiFetch<{ patients: PatientOpt[] }>("/api/patients?limit=50"),
       apiFetch<{ slots: SlotOpt[] }>(`/api/scheduling/slots?date=${encodeURIComponent(form.preferredDateLocal)}`),
+      apiFetch<WaitlistHealth>("/api/waitlist/health"),
     ]);
     setEntries(wlRes.entries);
     setDepartments(depRes.departments);
     setPatients(patRes.patients);
+    setHealth(healthRes);
     const open = slotRes.slots.filter((s) => s.status === "OPEN");
     setSlots(open);
     setSelectedSlotId((prev) => (prev && open.some((s) => s.id === prev) ? prev : open[0]?.id ?? ""));
@@ -93,12 +110,14 @@ export function WaitlistConsole() {
       apiFetch<{ departments: DeptOpt[] }>("/api/scheduling/departments"),
       apiFetch<{ patients: PatientOpt[] }>("/api/patients?limit=50"),
       apiFetch<{ slots: SlotOpt[] }>(`/api/scheduling/slots?date=${encodeURIComponent(todayLocal())}`),
+      apiFetch<WaitlistHealth>("/api/waitlist/health"),
     ])
-      .then(([wlRes, depRes, patRes, slotRes]) => {
+      .then(([wlRes, depRes, patRes, slotRes, healthRes]) => {
         if (cancelled) return;
         setEntries(wlRes.entries);
         setDepartments(depRes.departments);
         setPatients(patRes.patients);
+        setHealth(healthRes);
         const open = slotRes.slots.filter((s) => s.status === "OPEN");
         setSlots(open);
         setSelectedSlotId(open[0]?.id ?? "");
@@ -221,6 +240,33 @@ export function WaitlistConsole() {
       {notice && (
         <div aria-live="polite" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           {notice}
+        </div>
+      )}
+
+      {health && (
+        <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs sm:grid-cols-4">
+          <div>
+            <p className="font-medium text-slate-600">Overdue Unprocessed</p>
+            <p className={`mt-0.5 text-lg font-bold tabular-nums ${health.overdueUnprocessedOffers > 0 ? "text-amber-700" : "text-slate-900"}`}>
+              {health.overdueUnprocessedOffers}
+            </p>
+          </div>
+          <div>
+            <p className="font-medium text-slate-600">Retry Scheduled</p>
+            <p className="mt-0.5 text-lg font-bold tabular-nums text-slate-900">{health.retryScheduledOffers}</p>
+          </div>
+          <div>
+            <p className="font-medium text-slate-600">Expiry Dead-Letter</p>
+            <p className={`mt-0.5 text-lg font-bold tabular-nums ${health.deadLetteredOffers > 0 ? "text-red-700" : "text-slate-900"}`}>
+              {health.deadLetteredOffers}
+            </p>
+          </div>
+          <div>
+            <p className="font-medium text-slate-600">Delivery (Sent / Fail / Demo)</p>
+            <p className="mt-0.5 text-sm font-bold tabular-nums text-slate-900">
+              {health.notificationCounts.SENT} / {health.notificationCounts.FAILED + health.notificationCounts.DEAD_LETTER} / {health.notificationCounts.DEMO_NOOP}
+            </p>
+          </div>
         </div>
       )}
 

@@ -33,5 +33,8 @@ HIMSS 2.0 uses **non-destructive pointer lineage**:
   - `POST /api/waitlist`
 - Historical records stay readable under the original source ID for medico-legal traceability.
 
-## 4. Erroneous Merge Recovery
-Because merging is non-destructive and `PatientMergeLog` is immutable (`42501` against `UPDATE`/`DELETE` by `hims_app`), reversing a mistaken merge must **not** erase the merge log. An authorized database administrator (following formal hospital change approval) may clear `mergedIntoPatientId`, `mergedAt`, and `mergedById` on the source row via an audited maintenance ticket while keeping the original `PatientMergeLog` and recording a compensating incident note. A dedicated `ADMIN` API unmerge workflow is recommended before multi-hospital pilot rollout.
+## 4. Administrator-Only Non-Destructive Unmerge (`POST /api/patients/unmerge`)
+- **Permission:** `patients:merge` (`ADMIN` only; `RECEPTION` and `DOCTOR` denied `403`).
+- **Post-Merge Activity Gate:** Before clearing `mergedIntoPatientId`, `mergedAt`, and `mergedById`, `unmergePatientRecord` checks `Appointment`, `Consultation`, `PatientVital`, `PatientAllergy`, and `Admission` rows strictly after `source.mergedAt` across **both** `source` and `target` UHIDs. If activity exists and `reviewConfirmed !== true` or `reviewNotes.trim().length < 10`, it fails closed with **`409 UNMERGE_REQUIRES_CLINICAL_REVIEW`** (and PostgreSQL `MergeLog_review_notes` enforces the rule directly with `23514`).
+- **Immutable Provenance:** Appends a new `eventType = 'UNMERGE'` row to `PatientMergeLog` (leaving original `MERGE` rows untouched) and emits `PATIENT_UNMERGED` in `AuditLog`. Original UHIDs, consultations, and prescriptions are never reassigned or deleted.
+- **UI:** Opening a merged source record in `/patients/[id]` displays an `ADMIN`-only **Unmerge Record (Admin)** panel that surfaces activity counts and requires explicit confirmation + notes when post-merge clinical activity exists.

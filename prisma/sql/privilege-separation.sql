@@ -78,7 +78,8 @@ BEGIN
     "KioskDevice",
     "QueueToken",
     "PatientAllergy",
-    "WaitlistEntry"
+    "WaitlistEntry",
+    "NotificationDelivery"
   TO "hims_app"';
 
   -- 2) hims_app: Read + Insert + Update + Delete strictly on pre-discharge line items & rate-limit buckets
@@ -178,6 +179,10 @@ BEGIN
   IF to_regprocedure('public.resolve_active_facility_by_code(text)') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.resolve_active_facility_by_code(text) FROM PUBLIC, "hims_audit_reader"';
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.resolve_active_facility_by_code(text) TO "hims_app"';
+  END IF;
+  IF to_regprocedure('public.list_active_facility_contexts()') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.list_active_facility_contexts() FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.list_active_facility_contexts() TO "hims_app"';
   END IF;
 
   -- 5) hims_audit_reader: Read-only SELECT strictly on AuditLog & AuditExport (0 PII/PHI/credential tables, 0 sequences, 0 mutations)

@@ -10,6 +10,7 @@ export interface NotificationMessage {
   template: "BOOKING_CONFIRMED" | "TOKEN_CALLED" | "BOOKING_CANCELLED";
   tokenDisplay: string;
   facilityCode: string;
+  idempotencyKey?: string;
 }
 
 export interface NotificationResult {

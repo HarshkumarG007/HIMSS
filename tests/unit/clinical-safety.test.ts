@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CLINICAL_DISCLAIMER,
   UCUM_VITALS_UNITS,
+  computeAllergyConflictDigest,
   evaluateAllergyAndMedSafety,
   evaluateVitalsSafety,
 } from "@/lib/clinical-safety";
@@ -13,8 +14,11 @@ import {
   createWaitlistEntrySchema,
   mergePatientsSchema,
   offerWaitlistSchema,
+  unmergePatientSchema,
   updateAllergyStatusSchema,
 } from "@/validators/clinical-safety";
+import { createConsultationSchema } from "@/validators/consultation";
+import { computeWaitlistBackoffMs } from "@/services/waitlist-service";
 
 describe("Slice E — deterministic clinical safety engine (ADR-031)", () => {
   it("flags cross-class penicillin allergy conflict (Amoxicillin vs Penicillin) with non-erasable alert metadata", () => {
@@ -192,5 +196,84 @@ describe("Slice E — deterministic clinical safety engine (ADR-031)", () => {
 
     expect(offerWaitlistSchema.parse({ slotId: "s1" }).ttlMinutes).toBe(30);
     expect(() => acceptWaitlistSchema.parse({ unknown: true })).toThrow();
+
+    expect(
+      unmergePatientSchema.parse({
+        sourcePatientId: "p1",
+        reason: "Mistaken duplicate merge confirmed",
+      }).reviewConfirmed
+    ).toBe(false);
+    expect(() =>
+      unmergePatientSchema.parse({
+        sourcePatientId: "p1",
+        reason: "Mistaken duplicate merge",
+        reviewConfirmed: true,
+        reviewNotes: "short",
+      })
+    ).toThrow();
+  });
+
+  it("computes replay-proof SHA-256 allergy conflict digests and enforces digest presence on consultation ack", () => {
+    const allergies = [
+      { id: "alg_1", substance: "Penicillin", reaction: "Anaphylaxis", severity: "LIFE_THREATENING" as const },
+    ];
+    const rxA = [{ medicineName: "Amoxicillin 500mg", dosage: "1 tab", frequency: "TDS", duration: "5 days" }];
+    const rxADiffDose = [{ medicineName: "Amoxicillin 500mg", dosage: "2 tab", frequency: "TDS", duration: "5 days" }];
+    const rxAPlusExtra = [
+      ...rxA,
+      { medicineName: "Ibuprofen 400mg", dosage: "1 tab", frequency: "BD", duration: "3 days" },
+    ];
+
+    const resA = evaluateAllergyAndMedSafety(allergies, rxA);
+    const digestA = computeAllergyConflictDigest(rxA, resA.alerts);
+    const digestARepeat = computeAllergyConflictDigest(rxA, resA.alerts);
+    const digestDiffDose = computeAllergyConflictDigest(rxADiffDose, resA.alerts);
+    const digestExtraMed = computeAllergyConflictDigest(rxAPlusExtra, resA.alerts);
+
+    expect(digestA).toMatch(/^[a-f0-9]{64}$/);
+    expect(digestARepeat).toBe(digestA);
+    expect(digestDiffDose).not.toBe(digestA);
+    expect(digestExtraMed).not.toBe(digestA);
+
+    // Consultation validator rejects ack without conflictDigest or with acknowledged: false
+    expect(() =>
+      createConsultationSchema.parse({
+        appointmentId: "appt_1",
+        symptoms: "Fever",
+        diagnosis: "URI",
+        notes: "Examined",
+        advice: "Rest",
+        prescriptions: rxA,
+        allergyConflictAck: { acknowledged: true, reason: "Prior tolerance verified" },
+      })
+    ).toThrow();
+    expect(() =>
+      createConsultationSchema.parse({
+        appointmentId: "appt_1",
+        symptoms: "Fever",
+        diagnosis: "URI",
+        notes: "Examined",
+        advice: "Rest",
+        prescriptions: rxA,
+        allergyConflictAck: { acknowledged: false, reason: "Prior tolerance verified", conflictDigest: digestA },
+      })
+    ).toThrow();
+    expect(
+      createConsultationSchema.parse({
+        appointmentId: "appt_1",
+        symptoms: "Fever",
+        diagnosis: "URI",
+        notes: "Examined",
+        advice: "Rest",
+        prescriptions: rxA,
+        allergyConflictAck: { acknowledged: true, reason: "Prior tolerance verified", conflictDigest: digestA },
+      }).allergyConflictAck?.conflictDigest
+    ).toBe(digestA);
+
+    // Exponential backoff bounds for waitlist expiry retry
+    expect(computeWaitlistBackoffMs(1)).toBe(30_000);
+    expect(computeWaitlistBackoffMs(2)).toBe(60_000);
+    expect(computeWaitlistBackoffMs(3)).toBe(120_000);
+    expect(computeWaitlistBackoffMs(10)).toBe(15 * 60_000);
   });
 });

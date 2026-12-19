@@ -1,0 +1,62 @@
+import { timingSafeEqual } from "node:crypto";
+import type { NextRequest } from "next/server";
+import { NextResponse } from "next/server";
+import { API_SECURITY_HEADERS, handleApiError, ok } from "@/lib/api-response";
+import { runScheduledWaitlistExpiryAllFacilities } from "@/services/waitlist-service";
+
+export const dynamic = "force-dynamic";
+
+function verifyCronAuthorization(request: NextRequest): NextResponse | null {
+  const secret = (process.env.CRON_SECRET ?? "").trim();
+  if (secret.length < 16) {
+    return NextResponse.json(
+      {
+        error: {
+          code: "CRON_NOT_CONFIGURED",
+          message: "Automated waitlist cron endpoint is disabled because CRON_SECRET is not configured",
+        },
+      },
+      { status: 503, headers: API_SECURITY_HEADERS }
+    );
+  }
+
+  const header = request.headers.get("authorization") ?? "";
+  if (!header.startsWith("Bearer ")) {
+    return NextResponse.json(
+      { error: { code: "UNAUTHORIZED", message: "Valid cron bearer token required" } },
+      { status: 401, headers: API_SECURITY_HEADERS }
+    );
+  }
+
+  const provided = Buffer.from(header.slice("Bearer ".length).trim(), "utf8");
+  const expected = Buffer.from(secret, "utf8");
+  if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+    return NextResponse.json(
+      { error: { code: "UNAUTHORIZED", message: "Invalid cron bearer token" } },
+      { status: 401, headers: API_SECURITY_HEADERS }
+    );
+  }
+  return null;
+}
+
+export async function GET(request: NextRequest) {
+  const authError = verifyCronAuthorization(request);
+  if (authError) return authError;
+  try {
+    const summary = await runScheduledWaitlistExpiryAllFacilities();
+    return ok(summary);
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function POST(request: NextRequest) {
+  const authError = verifyCronAuthorization(request);
+  if (authError) return authError;
+  try {
+    const summary = await runScheduledWaitlistExpiryAllFacilities();
+    return ok(summary);
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

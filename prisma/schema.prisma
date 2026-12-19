@@ -189,6 +189,19 @@ enum WaitlistStatus {
   CANCELLED
 }
 
+enum PatientMergeEventType {
+  MERGE
+  UNMERGE
+}
+
+enum NotificationDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+  DEAD_LETTER
+  DEMO_NOOP
+}
+
 model Organization {
   id        String   @id @default(cuid())
   slug      String   @unique
@@ -229,6 +242,7 @@ model Organization {
   consultAmendments  ConsultationAmendment[]
   patientMergeLogs   PatientMergeLog[]
   waitlistEntries    WaitlistEntry[]
+  notificationLogs   NotificationDelivery[]
 }
 
 model Facility {
@@ -274,6 +288,7 @@ model Facility {
   consultAmendments  ConsultationAmendment[]
   patientMergeLogs   PatientMergeLog[]
   waitlistEntries    WaitlistEntry[]
+  notificationLogs   NotificationDelivery[]
 
   @@unique([organizationId, code])
   @@index([organizationId, active])
@@ -1169,14 +1184,19 @@ model ConsultationAmendment {
 }
 
 model PatientMergeLog {
-  id              String   @id @default(cuid())
-  organizationId  String
-  facilityId      String
-  sourcePatientId String
-  targetPatientId String
-  reason          String
-  mergedById      String
-  createdAt       DateTime @default(now())
+  id                       String                @id @default(cuid())
+  organizationId           String
+  facilityId               String
+  eventType                PatientMergeEventType @default(MERGE)
+  sourcePatientId          String
+  targetPatientId          String
+  reason                   String
+  postMergeActivityChecked Boolean               @default(false)
+  postMergeActivityCount   Int                   @default(0)
+  reviewConfirmed          Boolean               @default(false)
+  reviewNotes              String?
+  mergedById               String
+  createdAt                DateTime              @default(now())
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
@@ -1201,21 +1221,54 @@ model WaitlistEntry {
   offeredSlotId         String?
   offerTokenHash        String?        @unique(map: "Waitlist_offerTokenHash_key")
   offerExpiresAt        DateTime?
+  expireAttempts        Int            @default(0)
+  nextRetryAt           DateTime?
+  lastExpireError       String?
+  deadLetteredAt        DateTime?
   acceptedAppointmentId String?        @unique(map: "Waitlist_acceptedApptId_key")
   idempotencyKey        String?
   createdById           String?
   createdAt             DateTime       @default(now())
   updatedAt             DateTime       @updatedAt
 
-  organization        Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  facility            Facility      @relation(fields: [facilityId], references: [id], onDelete: Restrict)
-  department          Department    @relation(fields: [departmentId], references: [id], onDelete: Restrict)
-  doctor              Doctor?       @relation(fields: [doctorId], references: [id], onDelete: SetNull)
-  patient             Patient       @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  offeredSlot         SlotInstance? @relation(fields: [offeredSlotId], references: [id], onDelete: SetNull)
-  acceptedAppointment Appointment?  @relation(fields: [acceptedAppointmentId], references: [id], onDelete: SetNull)
-  createdBy           User?         @relation("WaitlistCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  organization        Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility            Facility               @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  department          Department             @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  doctor              Doctor?                @relation(fields: [doctorId], references: [id], onDelete: SetNull)
+  patient             Patient                @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  offeredSlot         SlotInstance?          @relation(fields: [offeredSlotId], references: [id], onDelete: SetNull)
+  acceptedAppointment Appointment?           @relation(fields: [acceptedAppointmentId], references: [id], onDelete: SetNull)
+  createdBy           User?                  @relation("WaitlistCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  notifications       NotificationDelivery[]
 
   @@unique([facilityId, idempotencyKey], map: "Waitlist_fac_idem_key")
   @@index([organizationId, facilityId, status, preferredDateLocal], map: "Waitlist_org_fac_stat_date_idx")
+}
+
+model NotificationDelivery {
+  id              String                     @id @default(cuid())
+  organizationId  String
+  facilityId      String
+  waitlistEntryId String?
+  channel         String
+  template        String
+  recipientMasked String
+  provider        String
+  status          NotificationDeliveryStatus @default(PENDING)
+  attempts        Int                        @default(0)
+  maxAttempts     Int                        @default(5)
+  nextRetryAt     DateTime?
+  lastError       String?
+  sentAt          DateTime?
+  deadLetteredAt  DateTime?
+  idempotencyKey  String?
+  createdAt       DateTime                   @default(now())
+  updatedAt       DateTime                   @updatedAt
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility      Facility       @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  waitlistEntry WaitlistEntry? @relation(fields: [waitlistEntryId], references: [id], onDelete: SetNull)
+
+  @@unique([facilityId, idempotencyKey], map: "NotifDeliv_fac_idem_key")
+  @@index([organizationId, facilityId, status, nextRetryAt], map: "NotifDeliv_org_fac_stat_idx")
 }

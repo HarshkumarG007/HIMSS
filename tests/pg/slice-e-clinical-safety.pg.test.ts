@@ -245,6 +245,7 @@ describe("Phase 17 Slice E — Patient 360, Clinical Safety, Amendments, Merge &
       await ownerPrisma.$transaction(async (tx) => {
         await tx.$executeRaw`SET LOCAL hims.allow_audit_purge = 'on'`;
         await tx.auditLog.deleteMany({ where: { organizationId: { in: [orgAId, orgBId] } } });
+        await tx.notificationDelivery.deleteMany({ where: { organizationId: { in: [orgAId, orgBId] } } });
         await tx.waitlistEntry.deleteMany({ where: { organizationId: { in: [orgAId, orgBId] } } });
         await tx.patientMergeLog.deleteMany({ where: { organizationId: { in: [orgAId, orgBId] } } });
         await tx.consultationAmendment.deleteMany({ where: { organizationId: { in: [orgAId, orgBId] } } });
@@ -285,9 +286,10 @@ describe("Phase 17 Slice E — Patient 360, Clinical Safety, Amendments, Merge &
     // RECEPTION denied allergy read
     await expect(listPatientAllergies(patientPrimaryId, receptionA)).rejects.toMatchObject({ statusCode: 403 });
 
-    // Unacknowledged cross-class prescription must fail 409
-    await expect(
-      saveConsultation(
+    // Unacknowledged cross-class prescription must fail 409 and issue a 64-hex conflictDigest
+    let conflictErr: unknown;
+    try {
+      await saveConsultation(
         {
           appointmentId: apptForAllergyId,
           symptoms: "Sore throat and fever",
@@ -298,10 +300,17 @@ describe("Phase 17 Slice E — Patient 360, Clinical Safety, Amendments, Merge &
           prescriptions: [{ medicineName: "Amoxicillin 500mg", dosage: "1 tab", frequency: "TDS", duration: "5 days" }],
         },
         docA1
-      )
-    ).rejects.toMatchObject({ statusCode: 409, code: "ALLERGY_CONFLICT_REQUIRES_ACK" });
+      );
+    } catch (e) {
+      conflictErr = e;
+    }
+    expect(conflictErr).toMatchObject({ statusCode: 409, code: "ALLERGY_CONFLICT_REQUIRES_ACK" });
+    const conflictDigest = String(
+      ((conflictErr as { details?: Record<string, unknown> }).details ?? {}).conflictDigest ?? ""
+    );
+    expect(conflictDigest).toMatch(/^[a-f0-9]{64}$/);
 
-    // Explicit ack with rationale succeeds AND persists immutable warning snapshot + signedAt + icd10Code
+    // Explicit ack with matching conflictDigest succeeds AND persists immutable warning snapshot + signedAt + icd10Code
     const signed = await saveConsultation(
       {
         appointmentId: apptForAllergyId,
@@ -314,6 +323,7 @@ describe("Phase 17 Slice E — Patient 360, Clinical Safety, Amendments, Merge &
         allergyConflictAck: {
           acknowledged: true,
           reason: "Patient previously tolerated oral amoxicillin after negative skin challenge",
+          conflictDigest,
         },
       },
       docA1

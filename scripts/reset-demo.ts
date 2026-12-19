@@ -39,6 +39,7 @@ async function main() {
       await tx.billItem.deleteMany();
       await tx.bill.deleteMany();
       await tx.admission.deleteMany();
+      await tx.notificationDelivery.deleteMany();
       await tx.waitlistEntry.deleteMany();
       await tx.patientMergeLog.deleteMany();
       await tx.consultationAmendment.deleteMany();

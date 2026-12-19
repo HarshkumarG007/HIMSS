@@ -1,14 +1,14 @@
 export class AppError extends Error {
   public readonly statusCode: number;
   public readonly code: string;
-  public readonly details?: Record<string, string[]>;
+  public readonly details?: Record<string, unknown>;
   public readonly headers?: Record<string, string>;
 
   constructor(
     statusCode: number,
     code: string,
     message: string,
-    details?: Record<string, string[]>,
+    details?: Record<string, unknown>,
     headers?: Record<string, string>
   ) {
     super(message);
@@ -44,7 +44,7 @@ export function notFound(message = "Resource not found"): AppError {
 export function conflict(
   message: string,
   code = "CONFLICT",
-  details?: Record<string, string[]>
+  details?: Record<string, unknown>
 ): AppError {
   return new AppError(409, code, message, details);
 }

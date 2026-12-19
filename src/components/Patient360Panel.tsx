@@ -10,7 +10,7 @@ import {
   Pill,
   ShieldAlert,
 } from "lucide-react";
-import { apiFetch } from "@/lib/client-api";
+import { ClientApiError, apiFetch } from "@/lib/client-api";
 import { useDashboardUser } from "./DashboardAuthProvider";
 import { StatusBadge } from "./StatusBadge";
 
@@ -95,6 +95,7 @@ export function Patient360Panel({ patientId }: { patientId: string }) {
   const { role } = useDashboardUser();
   const canWriteAllergy = role === "DOCTOR" || role === "ADMIN";
   const canAmend = role === "DOCTOR";
+  const isAdmin = role === "ADMIN";
 
   const [data, setData] = useState<Patient360Payload | null>(null);
   const [busy, setBusy] = useState(false);
@@ -122,6 +123,16 @@ export function Patient360Panel({ patientId }: { patientId: string }) {
     reason: "",
     addendumDiagnosis: "",
   });
+
+  // ADMIN-only non-destructive unmerge workflow (Phase 17.1 P0.3)
+  const [unmergeOpen, setUnmergeOpen] = useState(false);
+  const [unmergeReason, setUnmergeReason] = useState("");
+  const [unmergeReviewNeeded, setUnmergeReviewNeeded] = useState<{
+    total: number;
+    counts: Record<string, number>;
+  } | null>(null);
+  const [unmergeReviewConfirmed, setUnmergeReviewConfirmed] = useState(false);
+  const [unmergeReviewNotes, setUnmergeReviewNotes] = useState("");
 
   const reload = useCallback(async () => {
     const res = await apiFetch<Patient360Payload>(
@@ -234,6 +245,55 @@ export function Patient360Panel({ patientId }: { patientId: string }) {
     }
   }
 
+  async function handleUnmerge(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch("/api/patients/unmerge", {
+        method: "POST",
+        body: JSON.stringify({
+          sourcePatientId: patientId,
+          reason: unmergeReason.trim(),
+          ...(unmergeReviewNeeded
+            ? {
+                reviewConfirmed: unmergeReviewConfirmed,
+                reviewNotes: unmergeReviewNotes.trim(),
+              }
+            : {}),
+        }),
+      });
+      setUnmergeOpen(false);
+      setUnmergeReason("");
+      setUnmergeReviewNeeded(null);
+      setUnmergeReviewConfirmed(false);
+      setUnmergeReviewNotes("");
+      setNotice("Patient record unmerged non-destructively. All UHIDs, notes, and merge history preserved.");
+      await reload();
+    } catch (err) {
+      if (
+        err instanceof ClientApiError &&
+        err.status === 409 &&
+        err.code === "UNMERGE_REQUIRES_CLINICAL_REVIEW"
+      ) {
+        const d = err.details ?? {};
+        const total = typeof d.totalPostMergeActivity === "number" ? d.totalPostMergeActivity : 0;
+        const counts =
+          d.activityCounts && typeof d.activityCounts === "object"
+            ? (d.activityCounts as Record<string, number>)
+            : {};
+        setUnmergeReviewNeeded({ total, counts });
+        setUnmergeReviewConfirmed(false);
+        setError(err.message);
+      } else {
+        setError(err instanceof Error ? err.message : "Failed unmerging patient record");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!data) {
     return error ? (
       <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
@@ -247,18 +307,91 @@ export function Patient360Panel({ patientId }: { patientId: string }) {
   return (
     <section className="space-y-5">
       {data.patient.mergedInto && (
-        <div role="alert" className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-          <GitMerge className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-          <div>
-            <p className="font-bold">Merged Record — Read-Only Historical Archive</p>
-            <p>
-              This profile was non-destructively merged into{" "}
-              <Link href={`/patients/${data.patient.mergedInto.id}`} className="font-semibold underline">
-                {data.patient.mergedInto.uhid} · {data.patient.mergedInto.fullName}
-              </Link>
-              .
-            </p>
+        <div role="alert" className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex items-start gap-2">
+              <GitMerge className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+              <div>
+                <p className="font-bold">Merged Record — Read-Only Historical Archive</p>
+                <p>
+                  This profile was non-destructively merged into{" "}
+                  <Link href={`/patients/${data.patient.mergedInto.id}`} className="font-semibold underline">
+                    {data.patient.mergedInto.uhid} · {data.patient.mergedInto.fullName}
+                  </Link>
+                  .
+                </p>
+              </div>
+            </div>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setUnmergeOpen((v) => !v)}
+                className="rounded-md border border-amber-600 bg-white px-3 py-1 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+              >
+                {unmergeOpen ? "Cancel Unmerge" : "Unmerge Record (Admin)"}
+              </button>
+            )}
           </div>
+
+          {isAdmin && unmergeOpen && (
+            <form onSubmit={(e) => void handleUnmerge(e)} className="space-y-2 border-t border-amber-200 pt-3 text-xs">
+              <div>
+                <label htmlFor="unmerge-reason" className="block font-semibold text-amber-950">
+                  Reason for Unmerge (&gt;= 5 characters) *
+                </label>
+                <input
+                  id="unmerge-reason"
+                  required
+                  minLength={5}
+                  value={unmergeReason}
+                  onChange={(e) => setUnmergeReason(e.target.value)}
+                  placeholder="e.g. Incorrect merge identified during identity audit"
+                  className="mt-1 w-full rounded border border-amber-300 bg-white px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              {unmergeReviewNeeded && (
+                <div className="space-y-2 rounded border border-red-300 bg-red-50 p-3 text-red-950">
+                  <p className="font-semibold">
+                    Post-merge clinical activity detected ({unmergeReviewNeeded.total} event(s)):{" "}
+                    {Object.entries(unmergeReviewNeeded.counts)
+                      .filter(([, count]) => count > 0)
+                      .map(([k, v]) => `${k}: ${v}`)
+                      .join(", ")}
+                  </p>
+                  <label htmlFor="unmerge-review-confirmed" className="flex items-start gap-2 font-medium">
+                    <input
+                      id="unmerge-review-confirmed"
+                      type="checkbox"
+                      checked={unmergeReviewConfirmed}
+                      onChange={(e) => setUnmergeReviewConfirmed(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-red-400"
+                    />
+                    <span>I have reviewed post-merge clinical records across both UHIDs and approve non-destructive unmerge.</span>
+                  </label>
+                  <textarea
+                    id="unmerge-review-notes"
+                    required
+                    minLength={10}
+                    rows={2}
+                    aria-label="Clinical reconciliation review notes"
+                    value={unmergeReviewNotes}
+                    onChange={(e) => setUnmergeReviewNotes(e.target.value)}
+                    placeholder="Document clinician/identity reconciliation review (>= 10 characters)"
+                    className="w-full rounded border border-red-300 bg-white px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+              )}
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="rounded bg-amber-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-900 disabled:opacity-60"
+                >
+                  Confirm Non-Destructive Unmerge
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       )}
 

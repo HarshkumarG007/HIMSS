@@ -1,14 +1,17 @@
 export class ClientApiError extends Error {
   public readonly status: number;
-  public readonly details?: Record<string, string[]>;
+  public readonly code?: string;
+  public readonly details?: Record<string, unknown>;
 
   constructor(
     message: string,
     status: number,
-    details?: Record<string, string[]>
+    details?: Record<string, unknown>,
+    code?: string
   ) {
     super(message);
     this.status = status;
+    this.code = code;
     this.details = details;
   }
 }
@@ -50,14 +53,21 @@ export async function apiFetch<T>(
 
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const details = json?.error?.details as Record<string, string[]> | undefined;
+    const code = typeof json?.error?.code === "string" ? json.error.code : undefined;
+    const details = json?.error?.details as Record<string, unknown> | undefined;
     const firstFieldMsg = details
-      ? Object.values(details).flat().find(Boolean)
+      ? Object.values(details)
+          .filter((v): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string"))
+          .flat()
+          .find(Boolean)
       : undefined;
     throw new ClientApiError(
-      firstFieldMsg || json?.error?.message || `Request failed (${res.status})`,
+      code && code !== "VALIDATION_ERROR" && code !== "BAD_REQUEST"
+        ? json?.error?.message || firstFieldMsg || `Request failed (${res.status})`
+        : firstFieldMsg || json?.error?.message || `Request failed (${res.status})`,
       res.status,
-      details
+      details,
+      code
     );
   }
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AllergySeverity, VitalFlag } from "@/generated/prisma/client";
 
 /**
@@ -89,7 +90,9 @@ export interface SafetyAlert {
   kind: "ALLERGY_CONFLICT" | "DUPLICATE_MEDICATION" | "VITAL_CRITICAL" | "VITAL_ABNORMAL";
   code: string;
   message: string;
+  allergyId?: string;
   allergen?: string;
+  reaction?: string;
   medicine?: string;
   severity?: AllergySeverity;
 }
@@ -148,7 +151,9 @@ export function evaluateAllergyAndMedSafety(
           kind: "ALLERGY_CONFLICT",
           code: isCritical ? "ALLERGY_CRITICAL_MATCH" : "ALLERGY_MODERATE_MATCH",
           message: `Possible ${allergy.severity.replace(/_/g, " ").toLowerCase()} allergy conflict: "${medName}" vs recorded "${allergy.substance}" (${allergy.reaction}).`,
+          allergyId: allergy.id,
           allergen: allergy.substance,
+          reaction: allergy.reaction,
           medicine: medName,
           severity: allergy.severity,
         });
@@ -182,6 +187,48 @@ export function evaluateAllergyAndMedSafety(
     alerts,
     disclaimer: CLINICAL_DISCLAIMER,
   };
+}
+
+/**
+ * Computes a deterministic SHA-256 digest binding an allergy-conflict clinician
+ * acknowledgement strictly to the exact prescription set (drug, dosage, frequency,
+ * duration) AND the exact set of matched active allergies (ID, allergen, severity,
+ * code). Prevents replaying an old acknowledgement after editing a prescription or
+ * after a new allergy is recorded.
+ */
+export function computeAllergyConflictDigest(
+  prescriptions: ReadonlyArray<{
+    medicineName: string;
+    dosage?: string;
+    frequency?: string;
+    duration?: string;
+  }>,
+  allergyConflictAlerts: readonly SafetyAlert[]
+): string {
+  const canonicalRx = prescriptions
+    .map((p) => ({
+      medicineName: norm(p.medicineName),
+      dosage: norm(p.dosage ?? ""),
+      frequency: norm(p.frequency ?? ""),
+      duration: norm(p.duration ?? ""),
+    }))
+    .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+
+  const canonicalConflicts = allergyConflictAlerts
+    .filter((a) => a.kind === "ALLERGY_CONFLICT")
+    .map((a) => ({
+      allergyId: a.allergyId ?? "",
+      allergen: norm(a.allergen ?? ""),
+      reaction: norm(a.reaction ?? ""),
+      medicine: norm(a.medicine ?? ""),
+      code: a.code,
+      severity: a.severity ?? "",
+    }))
+    .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+
+  return createHash("sha256")
+    .update(JSON.stringify({ prescriptions: canonicalRx, conflicts: canonicalConflicts }))
+    .digest("hex");
 }
 
 export interface VitalsInput {

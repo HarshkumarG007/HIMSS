@@ -83,6 +83,15 @@ export const mergePatientsSchema = z
   })
   .strict();
 
+export const unmergePatientSchema = z
+  .object({
+    sourcePatientId: z.string().trim().min(1).max(64),
+    reason: z.string().trim().min(5).max(400),
+    reviewConfirmed: z.boolean().default(false),
+    reviewNotes: z.string().trim().min(10).max(600).optional(),
+  })
+  .strict();
+
 export const createWaitlistEntrySchema = z
   .object({
     departmentId: z.string().trim().min(1).max(64),

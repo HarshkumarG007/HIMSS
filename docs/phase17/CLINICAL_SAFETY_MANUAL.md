@@ -8,7 +8,7 @@
 
 ## 1. Allergy & Medication Screening Flow
 - **Permissions:**
-  - Read allergies (`GET /api/patients/[id]/allergies`): `consultations:read` (`ADMIN`, `DOCTOR`; **`RECEPTION` denied `403`**).
+  - Read allergies (`GET /api/patients/[id]/allergies`): `consultations:read` (`ADMIN`, `DOCTOR`; **`RECEPTION` denied `403`**). `DOCTOR` access across `/360`, `/allergies`, `/allergies/[allergyId]`, and `/vitals` additionally requires an active care relationship (`Appointment`, `Consultation`, or `Admission` assigned to `actor.doctorId`; otherwise `403` for existing facility patients, `404` when absent).
   - Record or change allergy status (`POST`, `PATCH`): `allergies:write` (`ADMIN`, `DOCTOR`).
 - **Lifecycle:** Allergies start `ACTIVE`. They are **never deleted**. Marking `RESOLVED` or `ENTERED_IN_ERROR` requires `resolvedReason` (`>= 5` chars, enforced by Zod **and** SQL `CHECK` constraint `Allergy_resolve_reason`) and emits `PATIENT_ALLERGY_STATUS_UPDATED` in `AuditLog`.
 - **Deterministic Class Matching (`DRUG_CLASS_SYNONYMS`):** Substring plus six starter drug-class synonym groups:
@@ -20,7 +20,8 @@
   - `paracetamol` (acetaminophen, crocin, dolo, calpol)
 - **Non-Erasable Override Contract:**
   - Signing a consultation whose prescription matches an `ACTIVE` allergy without explicit acknowledgement fails closed with **`409 ALLERGY_CONFLICT_REQUIRES_ACK`** and returns the conflict list.
-  - To proceed, the clinician submits `allergyConflictAck: { acknowledged: true, reason: ">= 5 chars" }`.
+  - To proceed, the clinician submits `allergyConflictAck: { acknowledged: true, reason: ">= 5 chars", conflictDigest: "<64-hex>" }` (where `conflictDigest` is the SHA-256 hash issued by the server binding the acknowledgement strictly to the exact prescription drug/dosage/frequency/duration and active allergy IDs). Replaying an old digest after editing the prescription or adding an allergy fails closed with **`409 ALLERGY_ACK_STALE_OR_MISMATCH`**.
+  - Inside `/consultations`, editing any prescription row or switching appointments automatically clears the warning panel, unchecked checkbox, justification, and digest.
   - The server persists `allergyConflictAcked = true`, `allergyConflictReason`, and the **immutable `allergyConflictDetails` JSON snapshot** (exact alerts + disclaimer) and logs `CONSULTATION_ALLERGY_ACKED`.
 - **Duplicate / Recent-Med Warnings:** Flags exact case-insensitive duplicates inside the current prescription (`DUPLICATE_RX_IN_ORDER`) and against `30`-day prior prescriptions (`RECENT_ACTIVE_MEDICATION`).
 

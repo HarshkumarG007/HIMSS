@@ -296,7 +296,39 @@ This document records **exact executed commands, CI runs, database migration sta
 
 ---
 
-## 11. Open Deferred Items (Human / Non-Code Sign-Offs)
+## 11. Phase 17.1 — Clinical & Security Hardening (`himss2-dev`, PG 18.7)
+
+> **Scope & Safety Boundary:** Verified strictly on isolated Git branch `feat/himss-2-clinical-foundation` and isolated Neon dev branch `himss2-dev` (`br-lucky-queen-avvzdh6e`, synthetic data only). `main` (`06c03ca`), tag `v0.1.0-rc.1` (`083dea5`), Vercel production, Neon `production`, `audit-staging`, and `pre-increment2-20261219` remain untouched. Unpushed local development release — **NOT** clinical certification; every hazard in [CLINICAL_HAZARD_REGISTER.md](clinical/CLINICAL_HAZARD_REGISTER.md) remains **`UNVALIDATED`** pending practicing clinician sign-off.
+
+### Hardening Deliverables Implemented
+- **P0.1 Doctor Care-Relationship Authorization:** `assertDoctorPatientCareRelationship` enforced on `/api/patients/[id]/360`, `/allergies`, `/allergies/[allergyId]`, and `/vitals` (`404` if missing in facility; `403` if existing patient has no appointment/consultation/admission assigned to `actor.doctorId`).
+- **P0.2 Replay-Proof Allergy Override & Interactive UI:** `computeAllergyConflictDigest` binds SHA-256 ack digests strictly to normalized `{ medicineName, dosage, frequency, duration }` and matched active allergies (`allergyId`, `allergen`, `reaction`, `code`, `severity`). Mismatched or replayed digests reject **`409 ALLERGY_ACK_STALE_OR_MISMATCH`**. Interactive `role="alert"` panel in `src/app/(dashboard)/consultations/page.tsx` starts unchecked, requires justification `>= 5` chars, and auto-clears on any prescription edit or appointment switch.
+- **P0.3 `ADMIN`-Only Non-Destructive Unmerge:** Additive `PatientMergeLog.eventType` (`MERGE` | `UNMERGE`) plus post-merge clinical activity counters across both source and target UHIDs. Post-merge activity triggers **`409 UNMERGE_REQUIRES_CLINICAL_REVIEW`** unless explicitly reviewed with notes `>= 10` chars (backed by `MergeLog_review_notes` and `MergeLog_activity_nonneg` SQL `CHECK`s). All prior UHIDs, consultations, prescriptions, and `MERGE`/`UNMERGE` history remain intact.
+- **P0.4 Waitlist Expiry Automation & Claim-First Notification Idempotency:** Additive `WaitlistEntry` retry/backoff/dead-letter columns (`expireAttempts`, `nextRetryAt`, `lastExpireError`, `deadLetteredAt`), RLS-forced `NotificationDelivery` table (`SELECT, INSERT, UPDATE` for `hims_app`, zero `DELETE`, zero `hims_audit_reader` grants), `SECURITY DEFINER list_active_facility_contexts()` helper, fail-closed `GET`/`POST /api/cron/waitlist-expire` (`503` without `CRON_SECRET`, `401` on invalid bearer token), `GET /api/waitlist/health` + UI health strip, `FOR UPDATE SKIP LOCKED` sweep decoupled from SMS status, and **claim-first** `dispatchIdempotentWaitlistNotification` (`INSERT ... ON CONFLICT ("facilityId", "idempotencyKey") DO NOTHING` before `provider.enqueue`, then CAS `WHERE status = 'PENDING'`).
+
+### Verified Checks (`Phase 17.1`)
+- **Migration #22, Parity, Privileges & Rollback Drill (`himss2-dev` direct):**
+  - `20261225000000_phase17_1_hardening` deployed (`22` migrations) → `prisma migrate diff --exit-code` (**`No difference detected.`**).
+  - `rollback-phase17-1-hardening.sql` drilled cleanly (`tablesLeft=0`, `colsLeft=0`, `fnsLeft=0`, `enumsLeft=0`, `remainingRls=34`; header warns to verify zero `UNMERGE` rows before rolling back a live DB), then re-deployed cleanly.
+  - `npm run verify:pg-objects`: **`PG_OBJECTS OK`** — `35` `ENABLE+FORCE RLS` tables, `78` `CHECK` constraints (incl. `MergeLog_activity_nonneg`, `Waitlist_dead_letter_attempts`, `NotifDeliv_state_timestamps`), `50` tenant unique/composite indexes, `21` sequences, `13` `SECURITY DEFINER` helpers.
+  - `npm run verify:privileges`: **`PRIVILEGES OK`** — `hims_app` (`36` operational/tenant tables; `10` append-only; `2` deletable; `21` `USAGE`-only sequences; `11` `SECURITY DEFINER` helpers; `0` `_prisma_migrations`) & `hims_audit_reader` (`AuditLog` + `AuditExport` `SELECT`-only, `0` functions).
+- **`npm run typecheck && npm run lint && npx vitest run && npm run build:webpack`:** Exit `0` (`0` errors, `0` warnings; **`34/34` Vitest files / `171/171` tests passed**, incl. **`101`-handler** `authz-matrix.test.ts` with `CRON_SECRET` fail-closed mode, `accessibility.test.ts`, `security-routes.test.ts`, and `clinical-safety.test.ts`).
+- **Real PostgreSQL (`himss2-dev` direct, `10/10` passed):**
+  - `tests/pg/slice-e-clinical-safety.pg.test.ts`: **`6/6` passed** (`112.7s`, mandatory `conflictDigest`).
+  - `tests/pg/phase17-1-hardening.pg.test.ts`: **`4/4` passed** (`107.1s`) — doctor unassigned/unlinked `403` + cross-tenant `404` on all 6 direct endpoints; replay-proof allergy ack `409 ALLERGY_ACK_STALE_OR_MISMATCH`; clean & post-merge-reviewed unmerge + `MergeLog_review_notes` / `MergeLog_activity_nonneg` `23514`; decoupled `NotificationDelivery` + concurrent `SKIP LOCKED` expiry (`sum === 1`) + concurrent claim-first notification idempotency (`1` claimed / `1` `SKIPPED_DUPLICATE`, `1` row) + `NotifDeliv_state_timestamps` / `Waitlist_dead_letter_attempts` `23514` + `list_active_facility_contexts()` / RLS / `hims_app` `DELETE` `42501` / `hims_audit_reader` `42501`.
+- **Playwright Chromium E2E (`hims_app` on Neon `-pooler`):**
+  - `verify_phase17_1_ui.py`: **`PHASE 17.1 UI E2E OK`** — `DOCTOR` direct cross-patient `/360`, `/allergies`, `/vitals` `403`; `/consultations` allergy override banner triggered, auto-cleared on dosage edit, saved on fresh confirm; `ADMIN` unmerge post-merge review gate; `RECEPTION` unmerge `403`; `/waitlist` health strip; `375/768/1280` overflow `0`; CSP/console/page/`5xx` `0`.
+  - Post-E2E cleanup + consistency: `[PW-171]` removed (`AuditLog` untouched); **`INVARIANTS OK: 9 occupied bed(s) == 9 active admission(s); 29 bill(s) and 180 AuditLog trigger hash(es) verified cleanly.`** · **`AUDIT EXPORTS RECONCILED OK: verified 11 COMPLETE export checkpoint(s).`**
+
+### Still Open (External / Non-Code Before Pilot)
+- **P1.5 Paid SMS/WhatsApp Infrastructure:** TRAI-DLT registration, templates, WhatsApp Business API, consent preferences, upstream provider idempotency, and failover (`NotificationDelivery` currently records `DEMO_NOOP`).
+- **P0.6 Clinical Hazard Sign-Off:** Practicing clinician validation of allergy synonyms, conflict rules, adult vital thresholds, escalation workflows, and unmerge review criteria (`CLINICAL_HAZARD_REGISTER.md` stays `UNVALIDATED`).
+- **External Scheduler Wiring:** `vercel.json` intentionally omitted so Hobby-plan previews do not fail `*/5 * * * *`; wire Vercel Pro cron or external scheduler calling `POST /api/cron/waitlist-expire` with `Authorization: Bearer <CRON_SECRET>`.
+- **Crash-Window Note:** Claim-first dispatch prevents concurrent double-sends inside PostgreSQL; end-to-end exactly-once external SMS still requires forwarding `idempotencyKey` to a real provider and reconciling any `PENDING` row stranded by a process crash mid-call.
+
+---
+
+## 12. Open Deferred Items (Human / Non-Code Sign-Offs)
 - **Optional Voiceover Narration:** Silent captioned `1m54s` MP4 walkthrough is recorded in `docs/walkthrough/`; record personal voiceover/upload URL into `docs/submission.md` when ready.
 - **Dev-Only Transitive Advisory:** `effect <=3.22.0` (`GHSA-7589-6fvf-x4pw`) under `prisma -> @prisma/config` (allowlisted until `2027-03-31`; never bundled into runtime).
 - **Pre-Production Clinical/Compliance Sign-Off:** See [docs/compliance/ENTERPRISE_READINESS_CHECKLIST.md](compliance/ENTERPRISE_READINESS_CHECKLIST.md) (manual NVDA/VoiceOver/TalkBack review, external `180`-day CERT-In SIEM log archival, scheduled automated DR drills, private Vercel/Neon IAM review, and formal `DPDP Act 2023` governance).

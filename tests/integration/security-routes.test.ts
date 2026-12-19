@@ -242,7 +242,8 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
           src.includes("requirePermission(") ||
           src.includes("requireRole(") ||
           src.includes("requireAuth(") ||
-          src.includes("requireKioskDevice(");
+          src.includes("requireKioskDevice(") ||
+          src.includes("verifyCronAuthorization(");
         expect(hasAuthCheck, `Missing auth guard in ${rel}`).toBe(true);
       }
 

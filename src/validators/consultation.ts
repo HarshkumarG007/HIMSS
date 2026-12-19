@@ -26,8 +26,16 @@ export const createConsultationSchema = z
     prescriptions: z.array(prescriptionItemSchema).max(30).default([]),
     allergyConflictAck: z
       .object({
-        acknowledged: z.boolean(),
-        reason: z.string().trim().min(5, "Acknowledgement reason must be at least 5 characters").max(400),
+        acknowledged: z.literal(true),
+        reason: z
+          .string()
+          .trim()
+          .min(5, "Acknowledgement reason must be at least 5 characters")
+          .max(400),
+        conflictDigest: z
+          .string()
+          .trim()
+          .regex(/^[a-f0-9]{64}$/, "Valid conflict digest is required to prevent ack replay"),
       })
       .strict()
       .optional(),
