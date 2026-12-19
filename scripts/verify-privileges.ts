@@ -17,6 +17,7 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   Bill: ["INSERT", "SELECT", "UPDATE"],
   BillItem: ["DELETE", "INSERT", "SELECT", "UPDATE"],
   Consultation: ["INSERT", "SELECT"],
+  ConsultationAmendment: ["INSERT", "SELECT"],
   Department: ["INSERT", "SELECT", "UPDATE"],
   Discharge: ["INSERT", "SELECT"],
   Doctor: ["INSERT", "SELECT", "UPDATE"],
@@ -26,6 +27,9 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   LoginAttempt: ["DELETE", "INSERT", "SELECT", "UPDATE"],
   Organization: ["INSERT", "SELECT", "UPDATE"],
   Patient: ["INSERT", "SELECT", "UPDATE"],
+  PatientAllergy: ["INSERT", "SELECT", "UPDATE"],
+  PatientMergeLog: ["INSERT", "SELECT"],
+  PatientVital: ["INSERT", "SELECT"],
   Payment: ["INSERT", "SELECT"],
   PrescriptionItem: ["INSERT", "SELECT"],
   PriorityPolicy: ["INSERT", "SELECT", "UPDATE"],
@@ -38,6 +42,7 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   ScheduleTemplate: ["INSERT", "SELECT", "UPDATE"],
   SlotInstance: ["INSERT", "SELECT", "UPDATE"],
   User: ["INSERT", "SELECT", "UPDATE"],
+  WaitlistEntry: ["INSERT", "SELECT", "UPDATE"],
   Ward: ["INSERT", "SELECT", "UPDATE"],
   _prisma_migrations: [],
 };
@@ -249,7 +254,7 @@ async function main() {
     }
 
     console.log(
-      `PRIVILEGES OK: hims_app (30 operational/tenant tables; 7 append-only; 2 deletable; ${sequencePrivs.length} USAGE-only sequences; 10 SECURITY DEFINER helpers; 0 _prisma_migrations) & hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
+      `PRIVILEGES OK: hims_app (35 operational/tenant tables; 10 append-only; 2 deletable; ${sequencePrivs.length} USAGE-only sequences; 10 SECURITY DEFINER helpers; 0 _prisma_migrations) & hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
     );
   } finally {
     await prisma.$disconnect();

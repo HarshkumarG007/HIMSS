@@ -1,5 +1,6 @@
 import { Prisma } from "@/generated/prisma/client";
 import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
+import { evaluateAllergyAndMedSafety } from "@/lib/clinical-safety";
 import { conflict, forbidden, notFound } from "@/lib/errors";
 import { lockAppointmentForUpdate } from "@/lib/db-locks";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
@@ -39,6 +40,7 @@ export async function saveConsultation(
     appointmentId: string;
     symptoms: string;
     diagnosis: string;
+    icd10Code?: string | null;
     notes: string;
     advice: string;
     prescriptions: Array<{
@@ -48,6 +50,10 @@ export async function saveConsultation(
       duration: string;
       instructions?: string | null;
     }>;
+    allergyConflictAck?: {
+      acknowledged: boolean;
+      reason: string;
+    };
   },
   actor: AuthenticatedUser
 ) {
@@ -86,6 +92,64 @@ export async function saveConsultation(
       );
     }
 
+    const patientRow = await tx.patient.findUnique({
+      where: { id: appointment.patientId },
+      select: { id: true, mergedIntoPatientId: true },
+    });
+    if (patientRow?.mergedIntoPatientId) {
+      throw conflict(
+        "This patient record has been merged into a primary record. Open the target patient before charting.",
+        "PATIENT_MERGED"
+      );
+    }
+
+    // Slice E: Deterministic allergy & recent-medication screening (never silently suppressed!)
+    const activeAllergies = await tx.patientAllergy.findMany({
+      where: {
+        patientId: appointment.patientId,
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        status: "ACTIVE",
+      },
+      select: { id: true, substance: true, reaction: true, severity: true },
+    });
+    const recentCutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const priorMeds =
+      input.prescriptions.length > 0
+        ? await tx.prescriptionItem.findMany({
+            where: {
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+              consultation: {
+                patientId: appointment.patientId,
+                createdAt: { gte: recentCutoff },
+              },
+            },
+            select: { medicineName: true },
+            take: 100,
+          })
+        : [];
+    const safety = evaluateAllergyAndMedSafety(
+      activeAllergies,
+      input.prescriptions,
+      priorMeds.map((m) => m.medicineName)
+    );
+    const allergyConflictAlerts = safety.alerts.filter((a) => a.kind === "ALLERGY_CONFLICT");
+    const acked =
+      allergyConflictAlerts.length > 0 &&
+      Boolean(input.allergyConflictAck?.acknowledged) &&
+      (input.allergyConflictAck?.reason.trim().length ?? 0) >= 5;
+
+    if (safety.hasCriticalAllergyConflict && !acked) {
+      throw conflict(
+        "Prescription conflicts with recorded patient allergy. Explicit clinician acknowledgement and reason are required.",
+        "ALLERGY_CONFLICT_REQUIRES_ACK",
+        {
+          conflicts: allergyConflictAlerts.map((c) => c.message),
+        }
+      );
+    }
+
     const transitioned = await tx.appointment.updateMany({
       where: {
         id: appointment.id,
@@ -113,8 +177,20 @@ export async function saveConsultation(
           authoredByUserId: verifiedActor.id,
           symptoms: input.symptoms,
           diagnosis: input.diagnosis,
+          icd10Code: input.icd10Code?.trim() || null,
           notes: input.notes,
           advice: input.advice,
+          signedAt: new Date(),
+          allergyConflictAcked: acked,
+          allergyConflictReason: acked ? input.allergyConflictAck!.reason.trim() : null,
+          ...(safety.alerts.length > 0
+            ? {
+                allergyConflictDetails: {
+                  alerts: safety.alerts,
+                  disclaimer: safety.disclaimer,
+                } as unknown as Prisma.InputJsonValue,
+              }
+            : {}),
           prescriptions: {
             create: input.prescriptions.map((p) => ({
               organizationId: tenant.organizationId,
@@ -147,7 +223,7 @@ export async function saveConsultation(
         organizationId: tenant.organizationId,
         facilityId: tenant.facilityId,
         actorUserId: verifiedActor.id,
-        action: "CONSULTATION_COMPLETED",
+        action: acked ? "CONSULTATION_ALLERGY_ACKED" : "CONSULTATION_COMPLETED",
         entityType: "Consultation",
         entityId: consultation.id,
         details: {
@@ -155,6 +231,8 @@ export async function saveConsultation(
           patientId: appointment.patientId,
           doctorId: appointment.doctorId,
           authoredByUserId: verifiedActor.id,
+          allergyConflictAcked: acked,
+          allergyAlertCount: allergyConflictAlerts.length,
         },
       },
     });

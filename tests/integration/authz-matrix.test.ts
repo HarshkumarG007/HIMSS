@@ -113,16 +113,27 @@ import * as billItemIdRoute from "@/app/api/bills/[id]/items/[itemId]/route";
 import * as billPaymentsRoute from "@/app/api/bills/[id]/payments/route";
 import * as billRefundsRoute from "@/app/api/bills/[id]/refunds/route";
 import * as consultationsRoute from "@/app/api/consultations/route";
+import * as consultationAmendmentsRoute from "@/app/api/consultations/[id]/amendments/route";
 import * as dashboardRoute from "@/app/api/dashboard/route";
 import * as dischargesRoute from "@/app/api/discharges/route";
 import * as doctorsRoute from "@/app/api/doctors/route";
 import * as doctorIdRoute from "@/app/api/doctors/[id]/route";
 import * as healthRoute from "@/app/api/health/route";
 import * as patientsRoute from "@/app/api/patients/route";
+import * as patientMergeRoute from "@/app/api/patients/merge/route";
 import * as patientIdRoute from "@/app/api/patients/[id]/route";
+import * as patient360Route from "@/app/api/patients/[id]/360/route";
+import * as patientAllergiesRoute from "@/app/api/patients/[id]/allergies/route";
+import * as patientAllergyIdRoute from "@/app/api/patients/[id]/allergies/[allergyId]/route";
+import * as patientVitalsRoute from "@/app/api/patients/[id]/vitals/route";
 import * as reportsOverviewRoute from "@/app/api/reports/overview/route";
 import * as usersRoute from "@/app/api/users/route";
 import * as userIdRoute from "@/app/api/users/[id]/route";
+import * as waitlistRoute from "@/app/api/waitlist/route";
+import * as waitlistOfferRoute from "@/app/api/waitlist/offer/route";
+import * as waitlistExpireRoute from "@/app/api/waitlist/expire/route";
+import * as waitlistAcceptRoute from "@/app/api/waitlist/[id]/accept/route";
+import * as waitlistCancelRoute from "@/app/api/waitlist/[id]/cancel/route";
 import * as wardsRoute from "@/app/api/wards/route";
 
 type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
@@ -146,6 +157,9 @@ function makeReq(urlPath: string, method: HttpMethod, body?: unknown) {
 }
 
 const idCtx = () => ({ params: Promise.resolve({ id: "test_id" }) });
+const allergyIdCtx = () => ({
+  params: Promise.resolve({ id: "patient_id", allergyId: "allergy_id" }),
+});
 const billItemCtx = () => ({
   params: Promise.resolve({ id: "bill_id", itemId: "item_id" }),
 });
@@ -217,6 +231,7 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "bills/[id]/refunds/route.ts", method: "POST", access: "payments:refund", call: () => billRefundsRoute.POST(makeReq("/api/bills/test_id/refunds", "POST", {}), idCtx()) },
   { file: "consultations/route.ts", method: "GET", access: "consultations:read", call: () => consultationsRoute.GET(makeReq("/api/consultations", "GET")) },
   { file: "consultations/route.ts", method: "POST", access: "consultations:write", call: () => consultationsRoute.POST(makeReq("/api/consultations", "POST", {})) },
+  { file: "consultations/[id]/amendments/route.ts", method: "POST", access: "consultations:amend", call: () => consultationAmendmentsRoute.POST(makeReq("/api/consultations/test_id/amendments", "POST", {}), idCtx()) },
   { file: "dashboard/route.ts", method: "GET", access: "dashboard:read", call: () => dashboardRoute.GET() },
   { file: "discharges/route.ts", method: "GET", access: "discharge:process", call: () => dischargesRoute.GET(makeReq("/api/discharges", "GET")) },
   { file: "discharges/route.ts", method: "POST", access: "discharge:process", call: () => dischargesRoute.POST(makeReq("/api/discharges", "POST", {})) },
@@ -226,12 +241,25 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "health/route.ts", method: "GET", access: "PUBLIC", call: () => healthRoute.GET() },
   { file: "patients/route.ts", method: "GET", access: "patients:read", call: () => patientsRoute.GET(makeReq("/api/patients", "GET")) },
   { file: "patients/route.ts", method: "POST", access: "patients:write", call: () => patientsRoute.POST(makeReq("/api/patients", "POST", {})) },
+  { file: "patients/merge/route.ts", method: "POST", access: "patients:merge", call: () => patientMergeRoute.POST(makeReq("/api/patients/merge", "POST", {})) },
   { file: "patients/[id]/route.ts", method: "GET", access: "patients:read", call: () => patientIdRoute.GET(makeReq("/api/patients/test_id", "GET"), idCtx()) },
   { file: "patients/[id]/route.ts", method: "PATCH", access: "patients:write", call: () => patientIdRoute.PATCH(makeReq("/api/patients/test_id", "PATCH", {}), idCtx()) },
+  { file: "patients/[id]/360/route.ts", method: "GET", access: "patients:read", call: () => patient360Route.GET(makeReq("/api/patients/test_id/360", "GET"), idCtx()) },
+  { file: "patients/[id]/allergies/route.ts", method: "GET", access: "consultations:read", call: () => patientAllergiesRoute.GET(makeReq("/api/patients/test_id/allergies", "GET"), idCtx()) },
+  { file: "patients/[id]/allergies/route.ts", method: "POST", access: "allergies:write", call: () => patientAllergiesRoute.POST(makeReq("/api/patients/test_id/allergies", "POST", {}), idCtx()) },
+  { file: "patients/[id]/allergies/[allergyId]/route.ts", method: "PATCH", access: "allergies:write", call: () => patientAllergyIdRoute.PATCH(makeReq("/api/patients/patient_id/allergies/allergy_id", "PATCH", {}), allergyIdCtx()) },
+  { file: "patients/[id]/vitals/route.ts", method: "GET", access: "patients:read", call: () => patientVitalsRoute.GET(makeReq("/api/patients/test_id/vitals", "GET"), idCtx()) },
+  { file: "patients/[id]/vitals/route.ts", method: "POST", access: "vitals:write", call: () => patientVitalsRoute.POST(makeReq("/api/patients/test_id/vitals", "POST", {}), idCtx()) },
   { file: "reports/overview/route.ts", method: "GET", access: "reports:read", call: () => reportsOverviewRoute.GET(makeReq("/api/reports/overview", "GET")) },
   { file: "users/route.ts", method: "GET", access: "users:manage", call: () => usersRoute.GET(makeReq("/api/users", "GET")) },
   { file: "users/route.ts", method: "POST", access: "users:manage", call: () => usersRoute.POST(makeReq("/api/users", "POST", {})) },
   { file: "users/[id]/route.ts", method: "PATCH", access: "users:manage", call: () => userIdRoute.PATCH(makeReq("/api/users/test_id", "PATCH", {}), idCtx()) },
+  { file: "waitlist/route.ts", method: "GET", access: "waitlist:manage", call: () => waitlistRoute.GET(makeReq("/api/waitlist", "GET")) },
+  { file: "waitlist/route.ts", method: "POST", access: "waitlist:manage", call: () => waitlistRoute.POST(makeReq("/api/waitlist", "POST", {})) },
+  { file: "waitlist/offer/route.ts", method: "POST", access: "waitlist:manage", call: () => waitlistOfferRoute.POST(makeReq("/api/waitlist/offer", "POST", {})) },
+  { file: "waitlist/expire/route.ts", method: "POST", access: "waitlist:manage", call: () => waitlistExpireRoute.POST() },
+  { file: "waitlist/[id]/accept/route.ts", method: "POST", access: "waitlist:manage", call: () => waitlistAcceptRoute.POST(makeReq("/api/waitlist/test_id/accept", "POST", {}), idCtx()) },
+  { file: "waitlist/[id]/cancel/route.ts", method: "POST", access: "waitlist:manage", call: () => waitlistCancelRoute.POST(makeReq("/api/waitlist/test_id/cancel", "POST"), idCtx()) },
   { file: "wards/route.ts", method: "GET", access: "wards:read", call: () => wardsRoute.GET(makeReq("/api/wards", "GET")) },
   { file: "wards/route.ts", method: "POST", access: "wards:manage", call: () => wardsRoute.POST(makeReq("/api/wards", "POST", {})) },
 ];
@@ -287,16 +315,27 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "bills/[id]/payments/route.ts": billPaymentsRoute,
   "bills/[id]/refunds/route.ts": billRefundsRoute,
   "consultations/route.ts": consultationsRoute,
+  "consultations/[id]/amendments/route.ts": consultationAmendmentsRoute,
   "dashboard/route.ts": dashboardRoute,
   "discharges/route.ts": dischargesRoute,
   "doctors/route.ts": doctorsRoute,
   "doctors/[id]/route.ts": doctorIdRoute,
   "health/route.ts": healthRoute,
   "patients/route.ts": patientsRoute,
+  "patients/merge/route.ts": patientMergeRoute,
   "patients/[id]/route.ts": patientIdRoute,
+  "patients/[id]/360/route.ts": patient360Route,
+  "patients/[id]/allergies/route.ts": patientAllergiesRoute,
+  "patients/[id]/allergies/[allergyId]/route.ts": patientAllergyIdRoute,
+  "patients/[id]/vitals/route.ts": patientVitalsRoute,
   "reports/overview/route.ts": reportsOverviewRoute,
   "users/route.ts": usersRoute,
   "users/[id]/route.ts": userIdRoute,
+  "waitlist/route.ts": waitlistRoute,
+  "waitlist/offer/route.ts": waitlistOfferRoute,
+  "waitlist/expire/route.ts": waitlistExpireRoute,
+  "waitlist/[id]/accept/route.ts": waitlistAcceptRoute,
+  "waitlist/[id]/cancel/route.ts": waitlistCancelRoute,
   "wards/route.ts": wardsRoute,
 };
 
@@ -372,7 +411,7 @@ const ROLE_ACTORS: Record<"ADMIN" | "RECEPTION" | "DOCTOR", AuthenticatedUser> =
   },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (83 HTTP handlers × Unauth / 3 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (97 HTTP handlers × Unauth / 3 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -399,7 +438,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (83 HTTP handlers × 
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(83);
+    expect(matrixPairs).toHaveLength(97);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",

@@ -264,7 +264,39 @@ This document records **exact executed commands, CI runs, database migration sta
 
 ---
 
-## 10. Open Deferred Items (Human / Non-Code Sign-Offs)
+## 10. Phase 17 Slice E — OPD Clinical Safety Foundation, Patient 360°, Amendments, Merge & Waitlist (`himss2-dev`, PG 18.7)
+
+> **Scope & Safety Boundary:** Verified strictly on isolated Git branch `feat/himss-2-clinical-foundation` and isolated Neon dev branch `himss2-dev` (`br-lucky-queen-avvzdh6e`, synthetic data only). `main` (`06c03ca`), tag `v0.1.0-rc.1` (`083dea5`), Vercel production, Neon `production`, `audit-staging`, and `pre-increment2-20261219` remain untouched. Passing automated tests does **not** certify clinical safety or regulatory compliance — every clinical hazard remains `UNVALIDATED` pending practicing clinician sign-off.
+
+### Deliverables & Key Hardening
+- **`ADR-031`** appended to [docs/decisions.md](decisions.md) (deterministic screening only — zero AI/LLM diagnosis or automated dosing; non-erasable allergy override snapshot; valid UCUM units != clinical safety; non-destructive `Patient` merge; atomic waitlist delegating to `issueTokenForSlot`).
+- **Additive Migration #21:** `20261224000000_slice_e_clinical_safety_waitlist` adds `4` enums (`AllergySeverity`, `AllergyStatus`, `VitalFlag`, `WaitlistStatus`), `Patient` merge lineage columns + `Patient_no_self_merge`, `Consultation` signing/allergy-ack columns + `Consult_allergy_ack_reason`, and `5` RLS-forced tables (`PatientAllergy`, `PatientVital`, `ConsultationAmendment`, `PatientMergeLog`, `WaitlistEntry`).
+- **Defense-in-Depth Hardening Found During Verification:**
+  1. Aligned `GET /api/patients/[id]/allergies` and `listPatientAllergies` to `consultations:read` (`ROLE_PERMISSIONS` single source of truth; `RECEPTION` denied `403` at RBAC gate).
+  2. Guarded `acceptWaitlistOffer` finalization with `updateMany({ where: { id, status: "OFFERED" } })` to prevent duplicate `WAITLIST_ACCEPTED` audit logs on concurrent same-entry accept clicks.
+  3. Added explicit `organizationId` + `facilityId` predicates across `clinical-safety-service.ts`, `waitlist-service.ts`, and Slice E queries in `consultation-service.ts` after `slice-e` test #6 caught reliance on RLS alone when invoked on an owner (`rolbypassrls = true`) connection.
+
+### Verified Checks (`Slice E`)
+- **Migration Parity, Privilege Separation & Rollback Drill (`himss2-dev` direct):**
+  - `prisma migrate deploy` (`21` migrations) → `prisma migrate diff --exit-code` (**`No difference detected.`**).
+  - `rollback-slice-e-clinical-safety.sql` drilled cleanly (`tablesLeft=0`, `colsLeft=0`, `enumsLeft=0`, `remainingRls=29`), then re-deployed cleanly.
+  - `npm run verify:pg-objects`: **`PG_OBJECTS OK`** — `34` `ENABLE+FORCE RLS` tables, `72` `CHECK` constraints, `48` tenant unique/composite indexes, `21` sequences (`headroom through 2035`), `12` `SECURITY DEFINER` helpers.
+  - `npm run verify:privileges`: **`PRIVILEGES OK`** — `hims_app` (`35` operational/tenant tables; `10` append-only incl. `PatientVital`, `ConsultationAmendment`, `PatientMergeLog`; `2` deletable; `21` `USAGE`-only sequences; `10` `SECURITY DEFINER` helpers; `0` `_prisma_migrations`) & `hims_audit_reader` (`AuditLog` + `AuditExport` `SELECT`-only, `0` functions).
+- **`npm run typecheck && npm run lint && npx vitest run && npm run build:webpack`:** Exit `0` (`0` errors, `0` warnings; **`34` Vitest files / `170` tests passed**, incl. `tests/unit/clinical-safety.test.ts` and **`97`-handler** `authz-matrix.test.ts`).
+- **Real PostgreSQL (`himss2-dev` direct, `20/20` passed):**
+  - `tests/pg/slice-e-clinical-safety.pg.test.ts`: **`6/6` passed** (`109.5s`) — allergy `409 ALLERGY_CONFLICT_REQUIRES_ACK` + immutable `allergyConflictDetails` snapshot, UCUM vitals `23514` `CHECK` + `CRITICAL` flag + `42501` append-only, `ConsultationAmendment` cross-doctor `403` + `42501` append-only, non-destructive `Patient` merge + `409 PATIENT_MERGED` + `42501` `PatientMergeLog` + role-redacted Patient 360°, waitlist `FOLLOW_UP`-first + concurrent accept `1` win / `1` `409 SLOT_FULL` + expiry sweep, defense-in-depth tenant isolation + `hims_app` RLS zero cross-tenant rows + `hims_audit_reader` `42501` denied inserts.
+  - `tests/pg/privilege-separation.pg.test.ts`: **`6/6` passed** (`109.7s`).
+  - `tests/pg/tenant-rls.pg.test.ts`: **`8/8` passed** (`49.8s`).
+- **Playwright Chromium E2E (`hims_app` on Neon `-pooler`):**
+  - `verify_slice_e_ui.py`: **`SLICE E UI E2E OK`** — `ADMIN` Patient 360° live allergy + `CRITICAL` vital (`SpO2 88%`) + `/waitlist` enroll, `RECEPTION` clinical redaction verified + `/waitlist` access, `DOCTOR` `Waitlist` nav hidden + care-relationship Patient 360° verified (`phone`/`address` absent from `{ data: { patient } }`), `375/768/1280` overflow `0`, CSP violations `0`.
+  - `tests/e2e/verify_browser_e2e.py`: **`PASS`** — full clinical/billing/refund/discharge/audit-export regression (`UHID=HIMS-2026-00139`).
+  - Cleanup + post-run consistency: synthetic `[PW-SE]` & `[PW-E2E]` rows removed (`AuditLog` untouched); **`INVARIANTS OK: 9 occupied bed(s) == 9 active admission(s); 29 bill(s) and 175 AuditLog trigger hash(es) verified cleanly.`** · **`AUDIT EXPORTS RECONCILED OK: verified 11 COMPLETE export checkpoint(s).`**
+- **Operator Manuals Published (`docs/phase17/`):** [PATIENT_360_MANUAL.md](phase17/PATIENT_360_MANUAL.md), [CLINICAL_SAFETY_MANUAL.md](phase17/CLINICAL_SAFETY_MANUAL.md), [CONSULTATION_INTEGRITY_MANUAL.md](phase17/CONSULTATION_INTEGRITY_MANUAL.md), [PATIENT_IDENTITY_RECONCILIATION_MANUAL.md](phase17/PATIENT_IDENTITY_RECONCILIATION_MANUAL.md), [INTELLIGENT_WAITLIST_MANUAL.md](phase17/INTELLIGENT_WAITLIST_MANUAL.md).
+- **Honest Remaining Pilot Gaps:** Practicing clinician validation of allergy synonym table & adult vital thresholds, automated cron for `POST /api/waitlist/expire`, real SMS/WhatsApp notification provider for waitlist offers, dedicated `ADMIN` unmerge API workflow, and manual `DOCTOR` care-relationship scoping review on direct `/api/patients/[id]/360`, `/allergies`, and `/vitals` endpoints.
+
+---
+
+## 11. Open Deferred Items (Human / Non-Code Sign-Offs)
 - **Optional Voiceover Narration:** Silent captioned `1m54s` MP4 walkthrough is recorded in `docs/walkthrough/`; record personal voiceover/upload URL into `docs/submission.md` when ready.
 - **Dev-Only Transitive Advisory:** `effect <=3.22.0` (`GHSA-7589-6fvf-x4pw`) under `prisma -> @prisma/config` (allowlisted until `2027-03-31`; never bundled into runtime).
 - **Pre-Production Clinical/Compliance Sign-Off:** See [docs/compliance/ENTERPRISE_READINESS_CHECKLIST.md](compliance/ENTERPRISE_READINESS_CHECKLIST.md) (manual NVDA/VoiceOver/TalkBack review, external `180`-day CERT-In SIEM log archival, scheduled automated DR drills, private Vercel/Neon IAM review, and formal `DPDP Act 2023` governance).

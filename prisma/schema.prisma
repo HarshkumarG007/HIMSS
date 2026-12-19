@@ -162,6 +162,33 @@ enum QueueEventType {
   NOTE
 }
 
+enum AllergySeverity {
+  MILD
+  MODERATE
+  SEVERE
+  LIFE_THREATENING
+}
+
+enum AllergyStatus {
+  ACTIVE
+  RESOLVED
+  ENTERED_IN_ERROR
+}
+
+enum VitalFlag {
+  NORMAL
+  ABNORMAL
+  CRITICAL
+}
+
+enum WaitlistStatus {
+  ACTIVE
+  OFFERED
+  ACCEPTED
+  EXPIRED
+  CANCELLED
+}
+
 model Organization {
   id        String   @id @default(cuid())
   slug      String   @unique
@@ -197,6 +224,11 @@ model Organization {
   kioskDevices       KioskDevice[]
   queueTokens        QueueToken[]
   queueEvents        QueueEvent[]
+  patientAllergies   PatientAllergy[]
+  patientVitals      PatientVital[]
+  consultAmendments  ConsultationAmendment[]
+  patientMergeLogs   PatientMergeLog[]
+  waitlistEntries    WaitlistEntry[]
 }
 
 model Facility {
@@ -237,6 +269,11 @@ model Facility {
   kioskDevices       KioskDevice[]
   queueTokens        QueueToken[]
   queueEvents        QueueEvent[]
+  patientAllergies   PatientAllergy[]
+  patientVitals      PatientVital[]
+  consultAmendments  ConsultationAmendment[]
+  patientMergeLogs   PatientMergeLog[]
+  waitlistEntries    WaitlistEntry[]
 
   @@unique([organizationId, code])
   @@index([organizationId, active])
@@ -265,6 +302,7 @@ model Department {
   appointments       Appointment[]
   kioskDevices       KioskDevice[]
   queueTokens        QueueToken[]
+  waitlistEntries    WaitlistEntry[]
 
   @@unique([facilityId, code])
   @@index([organizationId, facilityId, active])
@@ -312,8 +350,14 @@ model User {
   authoredConsultations      Consultation[]      @relation("ConsultationAuthoredBy")
   createdScheduleExceptions  ScheduleException[] @relation("ScheduleExceptionCreatedBy")
   createdKioskDevices        KioskDevice[]       @relation("KioskDeviceCreatedBy")
-  escalatedQueueTokens       QueueToken[]        @relation("QueueTokenEscalatedBy")
-  queueEvents                QueueEvent[]        @relation("QueueEventActor")
+  escalatedQueueTokens       QueueToken[]            @relation("QueueTokenEscalatedBy")
+  queueEvents                QueueEvent[]            @relation("QueueEventActor")
+  recordedAllergies          PatientAllergy[]        @relation("AllergyRecordedBy")
+  recordedVitals             PatientVital[]          @relation("VitalRecordedBy")
+  consultationAmendments     ConsultationAmendment[] @relation("ConsultationAmendmentAuthor")
+  mergedPatients             Patient[]               @relation("PatientMergedBy")
+  performedMerges            PatientMergeLog[]       @relation("MergeLogActor")
+  createdWaitlistEntries     WaitlistEntry[]         @relation("WaitlistCreatedBy")
   auditLogs                  AuditLog[]
   auditExports               AuditExport[]
 
@@ -349,6 +393,7 @@ model Doctor {
   slotInstances      SlotInstance[]
   queueSessions      QueueSession[]
   queueTokens        QueueToken[]
+  waitlistEntries    WaitlistEntry[]
 
   @@unique([facilityId, userId])
   @@index([organizationId, facilityId, department, active])
@@ -369,16 +414,27 @@ model Patient {
   address               String
   emergencyContactName  String
   emergencyContactPhone String
+  mergedIntoPatientId   String?
+  mergedAt              DateTime?
+  mergedById            String?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
-  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  facility      Facility       @relation(fields: [facilityId], references: [id], onDelete: Restrict)
-  appointments  Appointment[]
-  consultations Consultation[]
-  admissions    Admission[]
-  bills         Bill[]
-  queueTokens   QueueToken[]
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility        Facility          @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  mergedInto      Patient?          @relation("PatientMergeChain", fields: [mergedIntoPatientId], references: [id], onDelete: Restrict)
+  mergedFrom      Patient[]         @relation("PatientMergeChain")
+  mergedBy        User?             @relation("PatientMergedBy", fields: [mergedById], references: [id], onDelete: SetNull)
+  appointments    Appointment[]
+  consultations   Consultation[]
+  admissions      Admission[]
+  bills           Bill[]
+  queueTokens     QueueToken[]
+  allergies       PatientAllergy[]
+  vitals          PatientVital[]
+  mergesAsSource  PatientMergeLog[] @relation("MergeSourcePatient")
+  mergesAsTarget  PatientMergeLog[] @relation("MergeTargetPatient")
+  waitlistEntries WaitlistEntry[]
 
   @@unique([organizationId, uhid])
   @@index([organizationId, facilityId, createdAt(sort: Desc)])
@@ -420,6 +476,8 @@ model Appointment {
   consultation Consultation?
   bill         Bill?
   queueToken   QueueToken?
+  vitals       PatientVital[]
+  waitlistAccepted WaitlistEntry?
 
   @@unique([facilityId, idempotencyKey], map: "Appointment_fac_idem_key")
   @@index([organizationId, facilityId, scheduledAt(sort: Desc)])
@@ -437,20 +495,26 @@ model Consultation {
   patientId        String
   doctorId         String
   authoredByUserId String?
-  symptoms         String
-  diagnosis        String
-  notes            String
-  advice           String
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  symptoms              String
+  diagnosis             String
+  icd10Code             String?
+  notes                 String
+  advice                String
+  signedAt              DateTime?
+  allergyConflictAcked  Boolean   @default(false)
+  allergyConflictReason String?
+  allergyConflictDetails Json?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
-  organization  Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  facility      Facility           @relation(fields: [facilityId], references: [id], onDelete: Restrict)
-  appointment   Appointment        @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
-  patient       Patient            @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  doctor        Doctor             @relation(fields: [doctorId], references: [id], onDelete: Restrict)
-  authoredBy    User?              @relation("ConsultationAuthoredBy", fields: [authoredByUserId], references: [id], onDelete: SetNull)
+  organization  Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility      Facility                @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  appointment   Appointment             @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  patient       Patient                 @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor        Doctor                  @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  authoredBy    User?                   @relation("ConsultationAuthoredBy", fields: [authoredByUserId], references: [id], onDelete: SetNull)
   prescriptions PrescriptionItem[]
+  amendments    ConsultationAmendment[]
 
   @@index([organizationId, facilityId, createdAt(sort: Desc)])
   @@index([patientId])
@@ -893,6 +957,7 @@ model SlotInstance {
   template     ScheduleTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
   appointments Appointment[]
   queueTokens  QueueToken[]
+  waitlistOffers WaitlistEntry[]
 
   @@unique([facilityId, doctorId, startAt], map: "SlotInst_fac_doc_start_key")
   @@index([organizationId, facilityId, serviceDateLocal, status], map: "SlotInst_org_fac_date_stat_idx")
@@ -1030,4 +1095,127 @@ model QueueEvent {
 
   @@index([organizationId, facilityId, tokenId, createdAt], map: "QueueEvt_org_fac_tok_idx")
   @@index([queueSessionId, createdAt], map: "QueueEvt_sess_created_idx")
+}
+
+model PatientAllergy {
+  id             String          @id @default(cuid())
+  organizationId String
+  facilityId     String
+  patientId      String
+  substance      String
+  reaction       String
+  severity       AllergySeverity
+  status         AllergyStatus   @default(ACTIVE)
+  recordedById   String
+  resolvedAt     DateTime?
+  resolvedReason String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  recordedBy   User         @relation("AllergyRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, patientId], map: "PatientAllergy_org_fac_pat_idx")
+}
+
+model PatientVital {
+  id                String    @id @default(cuid())
+  organizationId    String
+  facilityId        String
+  patientId         String
+  appointmentId     String?
+  systolicMmHg      Int?
+  diastolicMmHg     Int?
+  heartRateBpm      Int?
+  tempCelsiusTenths Int?
+  spo2Pct           Int?
+  respRatePerMin    Int?
+  weightGrams       Int?
+  heightCmTenths    Int?
+  unitMap           Json
+  criticalFlag      VitalFlag @default(NORMAL)
+  alerts            Json
+  recordedById      String
+  recordedAt        DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  appointment  Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  recordedBy   User         @relation("VitalRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, patientId], map: "PatientVital_org_fac_pat_idx")
+}
+
+model ConsultationAmendment {
+  id                String   @id @default(cuid())
+  organizationId    String
+  facilityId        String
+  consultationId    String
+  authorUserId      String
+  amendmentText     String
+  reason            String
+  addendumDiagnosis String?
+  createdAt         DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  consultation Consultation @relation(fields: [consultationId], references: [id], onDelete: Restrict)
+  author       User         @relation("ConsultationAmendmentAuthor", fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, consultationId], map: "ConsultAmend_org_fac_con_idx")
+}
+
+model PatientMergeLog {
+  id              String   @id @default(cuid())
+  organizationId  String
+  facilityId      String
+  sourcePatientId String
+  targetPatientId String
+  reason          String
+  mergedById      String
+  createdAt       DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  source       Patient      @relation("MergeSourcePatient", fields: [sourcePatientId], references: [id], onDelete: Restrict)
+  target       Patient      @relation("MergeTargetPatient", fields: [targetPatientId], references: [id], onDelete: Restrict)
+  mergedBy     User         @relation("MergeLogActor", fields: [mergedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, sourcePatientId], map: "MergeLog_org_fac_src_idx")
+  @@index([organizationId, facilityId, targetPatientId], map: "MergeLog_org_fac_tgt_idx")
+}
+
+model WaitlistEntry {
+  id                    String         @id @default(cuid())
+  organizationId        String
+  facilityId            String
+  departmentId          String
+  doctorId              String?
+  patientId             String
+  visitType             VisitType      @default(NEW)
+  preferredDateLocal    String
+  status                WaitlistStatus @default(ACTIVE)
+  offeredSlotId         String?
+  offerTokenHash        String?        @unique(map: "Waitlist_offerTokenHash_key")
+  offerExpiresAt        DateTime?
+  acceptedAppointmentId String?        @unique(map: "Waitlist_acceptedApptId_key")
+  idempotencyKey        String?
+  createdById           String?
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  organization        Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility            Facility      @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  department          Department    @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  doctor              Doctor?       @relation(fields: [doctorId], references: [id], onDelete: SetNull)
+  patient             Patient       @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  offeredSlot         SlotInstance? @relation(fields: [offeredSlotId], references: [id], onDelete: SetNull)
+  acceptedAppointment Appointment?  @relation(fields: [acceptedAppointmentId], references: [id], onDelete: SetNull)
+  createdBy           User?         @relation("WaitlistCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([facilityId, idempotencyKey], map: "Waitlist_fac_idem_key")
+  @@index([organizationId, facilityId, status, preferredDateLocal], map: "Waitlist_org_fac_stat_date_idx")
 }

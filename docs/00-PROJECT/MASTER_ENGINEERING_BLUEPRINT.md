@@ -13,7 +13,7 @@
 | **Version** | `1.1` (reconciled against repository state `06af0d8`) |
 | **Active Branch** | `feat/himss-2-clinical-foundation` (branched off immutable `main` / `v0.1.0-rc.1` at `06c03ca`) |
 | **Isolated Dev Database** | Neon branch `himss2-dev` (`br-lucky-queen-avvzdh6e`, PostgreSQL 18) — **synthetic data only** |
-| **Status** | **Slices A–D complete & verified on `himss2-dev`** (`ADR-030`; `20` migrations, `33` Vitest / `165`, `83`-handler authz matrix, populated Playwright E2E with `304_hits={'display': 1, 'tracker': 2, 'queue': 1}`, Hindi + SVG QR + zero-PII verified) — ready for Slice E (OPD Clinical Safety Foundation + Waitlist) |
+| **Status** | **Slices A–E complete & dev-verified on `himss2-dev`** (`ADR-030`/`ADR-031`; `21` migrations, `34` `ENABLE+FORCE RLS` tables, `72` `CHECK` constraints, `34` Vitest / `170`, `97`-handler authz matrix, `20/20` Slice E/privilege/RLS real-PG tests, Slice E + full regression Playwright E2E green, `175` `AuditLog` hashes & `11` export checkpoints verified) — ready for Phase 17 Step 5 (Clinical Validation / Pilot Readiness & Interoperability) |
 
 > **Shared Source of Truth:** This file governs HIMSS 2.0 work across human developers, AI coding agents, database/backend/frontend engineers, QA/security reviewers, and operations.
 >

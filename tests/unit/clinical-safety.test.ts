@@ -1,0 +1,196 @@
+import { describe, expect, it } from "vitest";
+import {
+  CLINICAL_DISCLAIMER,
+  UCUM_VITALS_UNITS,
+  evaluateAllergyAndMedSafety,
+  evaluateVitalsSafety,
+} from "@/lib/clinical-safety";
+import {
+  acceptWaitlistSchema,
+  createAllergySchema,
+  createConsultationAmendmentSchema,
+  createVitalsSchema,
+  createWaitlistEntrySchema,
+  mergePatientsSchema,
+  offerWaitlistSchema,
+  updateAllergyStatusSchema,
+} from "@/validators/clinical-safety";
+
+describe("Slice E — deterministic clinical safety engine (ADR-031)", () => {
+  it("flags cross-class penicillin allergy conflict (Amoxicillin vs Penicillin) with non-erasable alert metadata", () => {
+    const res = evaluateAllergyAndMedSafety(
+      [
+        {
+          id: "alg_1",
+          substance: "Penicillin",
+          reaction: "Anaphylaxis",
+          severity: "LIFE_THREATENING",
+        },
+      ],
+      [{ medicineName: "Amoxicillin 500mg" }]
+    );
+
+    expect(res.hasCriticalAllergyConflict).toBe(true);
+    expect(res.disclaimer).toBe(CLINICAL_DISCLAIMER);
+    expect(res.alerts).toHaveLength(1);
+    expect(res.alerts[0]).toMatchObject({
+      level: "CRITICAL",
+      kind: "ALLERGY_CONFLICT",
+      code: "ALLERGY_CRITICAL_MATCH",
+      allergen: "Penicillin",
+      medicine: "Amoxicillin 500mg",
+      severity: "LIFE_THREATENING",
+    });
+  });
+
+  it("matches sulfa, NSAID, cephalosporin, fluoroquinolone, and paracetamol synonyms plus direct substring matches", () => {
+    expect(
+      evaluateAllergyAndMedSafety(
+        [{ id: "a1", substance: "Sulfa", reaction: "Rash", severity: "MODERATE" }],
+        [{ medicineName: "Cotrimoxazole DS" }]
+      ).hasCriticalAllergyConflict
+    ).toBe(true);
+
+    expect(
+      evaluateAllergyAndMedSafety(
+        [{ id: "a2", substance: "Ibuprofen", reaction: "Bronchospasm", severity: "SEVERE" }],
+        [{ medicineName: "Diclofenac 50mg" }]
+      ).hasCriticalAllergyConflict
+    ).toBe(true);
+
+    expect(
+      evaluateAllergyAndMedSafety(
+        [{ id: "a3", substance: "Cefuroxime", reaction: "Hives", severity: "MILD" }],
+        [{ medicineName: "Cefixime 200mg" }]
+      ).hasCriticalAllergyConflict
+    ).toBe(true);
+
+    expect(
+      evaluateAllergyAndMedSafety(
+        [{ id: "a4", substance: "Ciprofloxacin", reaction: "Tendon pain", severity: "MODERATE" }],
+        [{ medicineName: "Levofloxacin 500mg" }]
+      ).alerts[0]?.level
+    ).toBe("WARNING");
+
+    expect(
+      evaluateAllergyAndMedSafety(
+        [{ id: "a5", substance: "Acetaminophen", reaction: "Itching", severity: "MILD" }],
+        [{ medicineName: "Dolo 650" }]
+      ).hasCriticalAllergyConflict
+    ).toBe(true);
+  });
+
+  it("detects duplicate medications within the same order and against recent active medications without false allergy conflict", () => {
+    const res = evaluateAllergyAndMedSafety(
+      [{ id: "a1", substance: "Penicillin", reaction: "Rash", severity: "SEVERE" }],
+      [
+        { medicineName: "Paracetamol 500mg" },
+        { medicineName: "  paracetamol 500mg " },
+        { medicineName: "Pantoprazole 40mg" },
+      ],
+      ["pantoprazole 40mg"]
+    );
+
+    expect(res.hasCriticalAllergyConflict).toBe(false);
+    expect(res.alerts.map((a) => a.code)).toEqual([
+      "DUPLICATE_RX_IN_ORDER",
+      "RECENT_ACTIVE_MEDICATION",
+    ]);
+  });
+
+  it("classifies UCUM vitals into NORMAL, ABNORMAL, and CRITICAL alerts", () => {
+    const normal = evaluateVitalsSafety({
+      systolicMmHg: 118,
+      diastolicMmHg: 76,
+      heartRateBpm: 72,
+      tempCelsiusTenths: 368,
+      spo2Pct: 98,
+      respRatePerMin: 16,
+    });
+    expect(normal.criticalFlag).toBe("NORMAL");
+    expect(normal.alerts).toEqual([]);
+    expect(normal.unitMap).toEqual(UCUM_VITALS_UNITS);
+
+    const abnormal = evaluateVitalsSafety({
+      systolicMmHg: 152,
+      diastolicMmHg: 94,
+      tempCelsiusTenths: 384,
+      spo2Pct: 93,
+      heartRateBpm: 108,
+      respRatePerMin: 22,
+    });
+    expect(abnormal.criticalFlag).toBe("ABNORMAL");
+    expect(abnormal.alerts).toHaveLength(6);
+    expect(abnormal.alerts.every((a) => a.level === "WARNING")).toBe(true);
+
+    const critical = evaluateVitalsSafety({
+      systolicMmHg: 84,
+      diastolicMmHg: 50,
+      spo2Pct: 87,
+      heartRateBpm: 142,
+      tempCelsiusTenths: 398,
+      respRatePerMin: 30,
+    });
+    expect(critical.criticalFlag).toBe("CRITICAL");
+    expect(critical.alerts.map((a) => a.code)).toEqual([
+      "SPO2_LOW_CRITICAL",
+      "SBP_HYPOTENSION",
+      "HR_CRITICAL",
+      "TEMP_CRITICAL",
+      "RR_CRITICAL",
+    ]);
+  });
+
+  it("validates strict Zod schemas for allergies, vitals, amendments, merge, and waitlist", () => {
+    expect(() =>
+      createAllergySchema.parse({
+        substance: "Penicillin",
+        reaction: "Hives",
+        severity: "SEVERE",
+        extra: "nope",
+      })
+    ).toThrow();
+
+    expect(() =>
+      updateAllergyStatusSchema.parse({ status: "RESOLVED" })
+    ).toThrow();
+    expect(
+      updateAllergyStatusSchema.parse({
+        status: "RESOLVED",
+        resolvedReason: "Confirmed tolerant on challenge test",
+      }).status
+    ).toBe("RESOLVED");
+
+    expect(() => createVitalsSchema.parse({})).toThrow();
+    expect(() =>
+      createVitalsSchema.parse({ systolicMmHg: 80, diastolicMmHg: 90 })
+    ).toThrow();
+    expect(createVitalsSchema.parse({ spo2Pct: 99 }).spo2Pct).toBe(99);
+
+    expect(() =>
+      createConsultationAmendmentSchema.parse({
+        amendmentText: "ok",
+        reason: "typo",
+      })
+    ).toThrow();
+
+    expect(
+      mergePatientsSchema.parse({
+        sourcePatientId: "p1",
+        targetPatientId: "p2",
+        reason: "Confirmed duplicate phone and DOB",
+      }).sourcePatientId
+    ).toBe("p1");
+
+    expect(() =>
+      createWaitlistEntrySchema.parse({
+        departmentId: "d1",
+        patientId: "p1",
+        preferredDateLocal: "22-12-2026",
+      })
+    ).toThrow();
+
+    expect(offerWaitlistSchema.parse({ slotId: "s1" }).ttlMinutes).toBe(30);
+    expect(() => acceptWaitlistSchema.parse({ unknown: true })).toThrow();
+  });
+});

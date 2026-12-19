@@ -70,6 +70,15 @@ const REQUIRED_TENANT_INDEXES = [
   "QueueTok_fac_slot_stat_idx",
   "QueueEvt_org_fac_tok_idx",
   "QueueEvt_sess_created_idx",
+  "PatientAllergy_org_fac_pat_idx",
+  "PatientVital_org_fac_pat_idx",
+  "ConsultAmend_org_fac_con_idx",
+  "MergeLog_org_fac_src_idx",
+  "MergeLog_org_fac_tgt_idx",
+  "Waitlist_offerTokenHash_key",
+  "Waitlist_acceptedApptId_key",
+  "Waitlist_fac_idem_key",
+  "Waitlist_org_fac_stat_date_idx",
 ] as const;
 
 const REQUIRED_RLS_TABLES = [
@@ -102,6 +111,11 @@ const REQUIRED_RLS_TABLES = [
   "KioskDevice",
   "QueueToken",
   "QueueEvent",
+  "PatientAllergy",
+  "PatientVital",
+  "ConsultationAmendment",
+  "PatientMergeLog",
+  "WaitlistEntry",
 ] as const;
 
 const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [
@@ -172,6 +186,23 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "QueueTok_bucket_valid",
   "QueueTok_emergency_reason",
   "QueueTok_expiry_after_created",
+  "Patient_no_self_merge",
+  "Consult_allergy_ack_reason",
+  "Allergy_substance_len",
+  "Allergy_resolve_reason",
+  "Vital_bp_bounds",
+  "Vital_hr_bounds",
+  "Vital_temp_bounds",
+  "Vital_spo2_bounds",
+  "Vital_rr_bounds",
+  "Vital_weight_bounds",
+  "Vital_height_bounds",
+  "ConsultAmend_reason_len",
+  "ConsultAmend_text_len",
+  "MergeLog_distinct_ids",
+  "MergeLog_reason_len",
+  "Waitlist_date_format",
+  "Waitlist_offer_expiry",
 ] as const;
 
 const REQUIRED_SEQUENCES = [

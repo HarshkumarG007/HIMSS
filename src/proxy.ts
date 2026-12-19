@@ -15,6 +15,7 @@ const PROTECTED_PREFIXES = [
   "/users",
   "/audit-logs",
   "/scheduling",
+  "/waitlist",
 ];
 
 // `/queue` is the protected Staff Queue Command Center, whereas `/queue/[code]` is the public zero-PII tracker.
