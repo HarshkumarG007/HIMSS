@@ -2,6 +2,7 @@ import type { AllergySeverity, AllergyStatus, Prisma } from "@/generated/prisma/
 import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { CLINICAL_DISCLAIMER, evaluateVitalsSafety, type VitalsInput } from "@/lib/clinical-safety";
 import { badRequest, conflict, forbidden, notFound } from "@/lib/errors";
+import { lockPatientForShare } from "@/lib/db-locks";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 import { requireTenantContext, type TenantContext } from "@/lib/tenant";
 
@@ -110,6 +111,7 @@ export async function recordPatientAllergy(
 
   return withTenantTransaction(tenant, async (tx) => {
     await assertDoctorPatientCareRelationship(tx, verified, tenant, patientId);
+    await lockPatientForShare(tx, tenant, patientId);
     const patient = await tx.patient.findFirst({
       where: { id: patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
       select: { id: true, mergedIntoPatientId: true },
@@ -159,6 +161,7 @@ export async function updatePatientAllergyStatus(
 
   return withTenantTransaction(tenant, async (tx) => {
     await assertDoctorPatientCareRelationship(tx, verified, tenant, patientId);
+    await lockPatientForShare(tx, tenant, patientId);
     const pat = await tx.patient.findFirst({
       where: { id: patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
       select: { id: true, mergedIntoPatientId: true },
@@ -245,6 +248,7 @@ export async function recordPatientVitals(
 
   return withTenantTransaction(tenant, async (tx) => {
     await assertDoctorPatientCareRelationship(tx, verified, tenant, patientId);
+    await lockPatientForShare(tx, tenant, patientId);
     const patient = await tx.patient.findFirst({
       where: { id: patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
       select: { id: true, mergedIntoPatientId: true },

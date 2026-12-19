@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { withTenantRead, withTenantTransaction, type prisma as PrismaInstance } from "@/lib/prisma";
 import { extractP2002TargetString } from "@/lib/prisma-factory";
-import { lockBillForUpdate } from "@/lib/db-locks";
+import { lockBillForUpdate, lockPatientForShare } from "@/lib/db-locks";
 import {
   calculateBillTotals,
   computeLineTotalPaise,
@@ -378,6 +378,7 @@ export async function createBill(
   const verifiedActor = assertPermission(actor, "billing:write");
   const tenant = requireTenantContext(verifiedActor);
   return withTenantTransaction(tenant, async (tx) => {
+    await lockPatientForShare(tx, tenant, input.patientId);
     const patient = await tx.patient.findFirst({
       where: { id: input.patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
       select: { id: true, mergedIntoPatientId: true },

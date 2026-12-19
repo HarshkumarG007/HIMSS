@@ -7,6 +7,7 @@ import {
 import { conflict, forbidden, notFound } from "@/lib/errors";
 import {
   lockAppointmentForUpdate,
+  lockPatientForShare,
   lockQueueSessionForUpdate,
   lockQueueTokenForUpdate,
 } from "@/lib/db-locks";
@@ -129,6 +130,7 @@ export async function saveConsultation(
       );
     }
 
+    await lockPatientForShare(tx, tenant, appointment.patientId);
     const patientRow = await tx.patient.findUnique({
       where: { id: appointment.patientId },
       select: { id: true, mergedIntoPatientId: true },

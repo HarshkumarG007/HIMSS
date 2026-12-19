@@ -2,6 +2,7 @@ import { Prisma, type AppointmentChannel, type QueueEventType, type QueuePriorit
 import { prisma, withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import {
   lockAppointmentForUpdate,
+  lockPatientForShare,
   lockQueueSessionForUpdate,
   lockQueueTokenForUpdate,
   lockSlotInstanceForUpdate,
@@ -205,6 +206,11 @@ export async function issueTokenForSlotInTx(
       }
     }
 
+    await lockPatientForShare(
+      tx,
+      { organizationId: ctx.organizationId, facilityId: ctx.facilityId },
+      input.patientId
+    );
     const patient = await tx.patient.findFirst({
       where: {
         id: input.patientId,
@@ -466,6 +472,100 @@ export async function completeQueueTokenInTx(
   });
 
   return { token: updatedToken, session: updatedSession };
+}
+
+/**
+ * Shared atomic queue-token cancellation / no-show primitive (Phase 17.3-C).
+ * Caller MUST hold locks in canonical order: SlotInstance -> QueueSession -> Appointment -> QueueToken.
+ * Releases slot capacity exact-once (guarded by releasedAt IS NULL), clears QueueSession.currentTokenId,
+ * bumps QueueSession.version, and appends immutable QueueEvent history.
+ */
+export async function cancelQueueTokenInTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    tenant: { organizationId: string; facilityId: string };
+    token: {
+      id: string;
+      slotId: string;
+      queueSessionId: string;
+      status: QueueTokenStatus;
+      effectiveQuotaBucket: string;
+      releasedAt: Date | null;
+    };
+    session: {
+      id: string;
+      currentTokenId: string | null;
+    };
+    targetStatus: "CANCELLED" | "NO_SHOW";
+    actorUserId: string;
+    reason?: string | null;
+    metadata?: Prisma.InputJsonValue;
+    now?: Date;
+  }
+) {
+  const now = params.now ?? new Date();
+  if (
+    params.token.status === "NO_SHOW" ||
+    params.token.status === "CANCELLED" ||
+    params.token.status === "COMPLETED"
+  ) {
+    throw conflict(
+      `Token is already finalized as ${params.token.status}`,
+      "TOKEN_ALREADY_FINALIZED"
+    );
+  }
+  assertTokenTransitionAllowed(params.token.status, params.targetStatus);
+
+  const tokenPatch: Prisma.QueueTokenUpdateInput = {
+    status: params.targetStatus,
+    cancelledAt: now,
+  };
+  let releasedCapacity = false;
+  if (!params.token.releasedAt && isReleasableTerminalStatus(params.targetStatus)) {
+    const slot = await tx.slotInstance.findFirstOrThrow({
+      where: {
+        id: params.token.slotId,
+        organizationId: params.tenant.organizationId,
+        facilityId: params.tenant.facilityId,
+      },
+    });
+    await tx.slotInstance.update({
+      where: { id: slot.id },
+      data: bucketDecrementData(params.token.effectiveQuotaBucket, slot),
+    });
+    tokenPatch.releasedAt = now;
+    releasedCapacity = true;
+  }
+
+  const sessionPatch: Prisma.QueueSessionUpdateInput = { version: { increment: 1 } };
+  if (params.session.currentTokenId === params.token.id) {
+    sessionPatch.currentTokenId = null;
+  }
+
+  const updatedToken = await tx.queueToken.update({
+    where: { id: params.token.id },
+    data: tokenPatch,
+  });
+  const updatedSession = await tx.queueSession.update({
+    where: { id: params.session.id },
+    data: sessionPatch,
+  });
+  await tx.queueEvent.create({
+    data: {
+      organizationId: params.tenant.organizationId,
+      facilityId: params.tenant.facilityId,
+      queueSessionId: params.session.id,
+      tokenId: params.token.id,
+      eventType: params.targetStatus === "NO_SHOW" ? "NO_SHOW" : "CANCELLED",
+      fromStatus: params.token.status,
+      toStatus: params.targetStatus,
+      actorUserId: params.actorUserId,
+      reason: params.reason?.trim() || null,
+      ...(params.metadata !== undefined ? { metadata: params.metadata } : {}),
+    },
+  });
+
+  return { token: updatedToken, session: updatedSession, releasedCapacity };
 }
 
 async function resolveMaxConsecutiveOnsite(
@@ -1098,28 +1198,24 @@ export async function transitionQueueToken(
       case "NO_SHOW":
       case "CANCEL": {
         nextStatus = action === "NO_SHOW" ? "NO_SHOW" : "CANCELLED";
-        if (token.status === "NO_SHOW" || token.status === "CANCELLED" || token.status === "COMPLETED") {
-          throw conflict(`Token is already finalized as ${token.status}`, "TOKEN_ALREADY_FINALIZED");
-        }
-        assertTokenTransitionAllowed(token.status, nextStatus);
-        tokenPatch.status = nextStatus;
-        tokenPatch.cancelledAt = now;
-        if (session.currentTokenId === token.id) sessionPatch.currentTokenId = null;
-
-        // Exact-once capacity release guarded by releasedAt IS NULL inside SlotInstance lock
-        if (!token.releasedAt && isReleasableTerminalStatus(nextStatus)) {
-          const slot = await tx.slotInstance.findUniqueOrThrow({ where: { id: ref.slotId } });
-          await tx.slotInstance.update({
-            where: { id: slot.id },
-            data: bucketDecrementData(token.effectiveQuotaBucket, slot),
-          });
+        const cancelled = await cancelQueueTokenInTx(tx, {
+          tenant,
+          token,
+          session,
+          targetStatus: nextStatus,
+          actorUserId: verified.id,
+          reason,
+          now,
+        });
+        completedResult = { token: cancelled.token, session: cancelled.session };
+        if (cancelled.releasedCapacity) {
           tokenPatch.releasedAt = now;
         }
         await tx.appointment.update({
           where: { id: token.appointmentId },
           data: { status: "CANCELLED" },
         });
-        eventType = action === "NO_SHOW" ? "NO_SHOW" : "CANCELLED";
+        eventType = nextStatus;
         break;
       }
     }

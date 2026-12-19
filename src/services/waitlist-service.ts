@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Prisma, type VisitType, type WaitlistStatus } from "@/generated/prisma/client";
 import { prisma, withTenantRead, withTenantTransaction } from "@/lib/prisma";
-import { lockSlotInstanceForUpdate } from "@/lib/db-locks";
+import { lockPatientForShare, lockSlotInstanceForUpdate } from "@/lib/db-locks";
 import { conflict, notFound } from "@/lib/errors";
 import { getNotificationProvider } from "@/lib/notification-provider";
 import { generateOpaqueTokenAndHash } from "@/lib/queue-policy";
@@ -78,6 +78,7 @@ export async function createWaitlistEntry(
         const doc = await tx.doctor.findFirst({ where: { id: input.doctorId, organizationId: tenant.organizationId, facilityId: tenant.facilityId }, select: { id: true } });
         if (!doc) throw notFound("Doctor not found in active facility");
       }
+      await lockPatientForShare(tx, tenant, input.patientId);
       const pat = await tx.patient.findFirst({
         where: { id: input.patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
         select: { id: true, mergedIntoPatientId: true },
@@ -181,6 +182,15 @@ export async function offerWaitlistVacancy(
     `;
     const winner = lockedWinners[0];
     if (!winner) return null;
+
+    await lockPatientForShare(tx, tenant, winner.patientId);
+    const winnerPat = await tx.patient.findFirst({
+      where: { id: winner.patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+      select: { mergedIntoPatientId: true },
+    });
+    if (!winnerPat || winnerPat.mergedIntoPatientId) {
+      throw conflict("Waitlist candidate patient record was merged concurrently", "PATIENT_MERGED");
+    }
 
     const { rawToken, tokenHash } = generateOpaqueTokenAndHash(24);
     const expiresAt = new Date(now.getTime() + ttlMinutes * 60_000);

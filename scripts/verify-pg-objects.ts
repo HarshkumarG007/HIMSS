@@ -239,6 +239,7 @@ const REQUIRED_FUNCTIONS = [
   "resolve_queue_token_by_code",
   "resolve_active_facility_by_code",
   "list_active_facility_contexts",
+  "user_has_other_org_membership",
 ] as const;
 
 const REQUIRED_APPEND_ONLY_TRIGGERS = [
@@ -323,7 +324,8 @@ async function main() {
           'resolve_kiosk_device',
           'resolve_queue_token_by_code',
           'resolve_active_facility_by_code',
-          'list_active_facility_contexts'
+          'list_active_facility_contexts',
+          'user_has_other_org_membership'
         )
     `,
     prisma.$queryRaw<Array<{ sequencename: string }>>`

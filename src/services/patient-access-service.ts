@@ -2,6 +2,7 @@ import type { Gender, Prisma, QueueTokenStatus, VisitType } from "@/generated/pr
 import { prisma, withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import {
   lockAppointmentForUpdate,
+  lockPatientForShare,
   lockPatientIdentity,
   lockQueueSessionForUpdate,
   lockQueueTokenForUpdate,
@@ -105,15 +106,81 @@ async function matchOrCreatePatient(
     await lockPatientIdentity(tx, canonicalName, canonicalPhone);
 
     const exact = await tx.patient.findFirst({
-      where: { canonicalName, canonicalPhone },
-      select: { id: true },
+      where: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        canonicalName,
+        canonicalPhone,
+        mergedIntoPatientId: null,
+      },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, mergedIntoPatientId: true },
     });
     if (exact) {
-      return { status: "MATCHED" as const, patientId: exact.id };
+      await lockPatientForShare(tx, tenant, exact.id);
+      const lockedExact = await tx.patient.findFirst({
+        where: { id: exact.id, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+        select: { id: true, mergedIntoPatientId: true },
+      });
+      if (lockedExact && !lockedExact.mergedIntoPatientId) {
+        return { status: "MATCHED" as const, patientId: lockedExact.id };
+      }
+      if (lockedExact?.mergedIntoPatientId) {
+        const primaryId = lockedExact.mergedIntoPatientId;
+        await lockPatientForShare(tx, tenant, primaryId);
+        const primary = await tx.patient.findFirst({
+          where: {
+            id: primaryId,
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            mergedIntoPatientId: null,
+          },
+          select: { id: true },
+        });
+        if (primary) {
+          return { status: "MATCHED" as const, patientId: primary.id };
+        }
+        return { status: "NEEDS_REVIEW" as const };
+      }
+    }
+
+    const mergedExact = await tx.patient.findFirst({
+      where: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        canonicalName,
+        canonicalPhone,
+        mergedIntoPatientId: { not: null },
+      },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, mergedIntoPatientId: true },
+    });
+    if (mergedExact?.mergedIntoPatientId) {
+      const pair = [mergedExact.id, mergedExact.mergedIntoPatientId].sort();
+      for (const pid of pair) {
+        await lockPatientForShare(tx, tenant, pid);
+      }
+      const primary = await tx.patient.findFirst({
+        where: {
+          id: mergedExact.mergedIntoPatientId,
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+          mergedIntoPatientId: null,
+        },
+        select: { id: true },
+      });
+      if (primary) {
+        return { status: "MATCHED" as const, patientId: primary.id };
+      }
+      return { status: "NEEDS_REVIEW" as const };
     }
 
     const samePhone = await tx.patient.findFirst({
-      where: { canonicalPhone },
+      where: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        canonicalPhone,
+      },
       select: { id: true },
     });
     if (samePhone) {

@@ -6,6 +6,14 @@ import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 import { requireTenantContext } from "@/lib/tenant";
 import { normalizePagination } from "@/validators/common";
+import {
+  lockAppointmentForUpdate,
+  lockPatientForShare,
+  lockQueueSessionForUpdate,
+  lockQueueTokenForUpdate,
+  lockSlotInstanceForUpdate,
+} from "@/lib/db-locks";
+import { cancelQueueTokenInTx } from "./queue-service";
 
 const ALLOWED_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
   BOOKED: ["CONFIRMED", "CHECKED_IN", "CANCELLED"],
@@ -118,6 +126,7 @@ export async function createAppointment(
   }
 
   return withTenantTransaction(tenant, async (tx) => {
+    await lockPatientForShare(tx, tenant, input.patientId);
     const patient = await tx.patient.findFirst({
       where: { id: input.patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
       select: { id: true, mergedIntoPatientId: true },
@@ -254,9 +263,30 @@ export async function updateAppointmentStatus(
   const verifiedActor = assertPermission(actor, "appointments:status_own");
   const tenant = requireTenantContext(verifiedActor);
   return withTenantTransaction(tenant, async (tx) => {
+    // Peek optional QueueToken so canonical lock order holds on cancellation/status updates:
+    // SlotInstance (when cancelling) -> QueueSession -> Appointment -> QueueToken
+    const qtRef = await tx.queueToken.findFirst({
+      where: {
+        appointmentId: id,
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+      },
+      select: { id: true, slotId: true, queueSessionId: true },
+    });
+    if (qtRef) {
+      if (nextStatus === "CANCELLED") {
+        await lockSlotInstanceForUpdate(tx, qtRef.slotId);
+      }
+      await lockQueueSessionForUpdate(tx, qtRef.queueSessionId);
+      await lockAppointmentForUpdate(tx, id);
+      await lockQueueTokenForUpdate(tx, qtRef.id);
+    } else {
+      await lockAppointmentForUpdate(tx, id);
+    }
+
     const appointment = await tx.appointment.findUnique({
       where: { id },
-      select: { id: true, status: true, doctorId: true },
+      select: { id: true, status: true, doctorId: true, patientId: true },
     });
 
     if (!appointment) {
@@ -285,7 +315,48 @@ export async function updateAppointmentStatus(
       );
     }
 
-    return tx.appointment.update({
+    let syncedQueueTokenId: string | null = null;
+    let releasedCapacity = false;
+    if (nextStatus === "CANCELLED" && qtRef) {
+      const linkedToken = await tx.queueToken.findUnique({
+        where: { id: qtRef.id },
+        select: {
+          id: true,
+          slotId: true,
+          queueSessionId: true,
+          status: true,
+          effectiveQuotaBucket: true,
+          releasedAt: true,
+        },
+      });
+      if (linkedToken) {
+        if (linkedToken.status === "COMPLETED") {
+          throw conflict(
+            "Cannot cancel an appointment whose queue token is already completed",
+            "INVALID_STATUS_TRANSITION"
+          );
+        }
+        if (linkedToken.status !== "CANCELLED" && linkedToken.status !== "NO_SHOW") {
+          const queueSession = await tx.queueSession.findUniqueOrThrow({
+            where: { id: linkedToken.queueSessionId },
+            select: { id: true, currentTokenId: true },
+          });
+          const cancelled = await cancelQueueTokenInTx(tx, {
+            tenant,
+            token: linkedToken,
+            session: queueSession,
+            targetStatus: "CANCELLED",
+            actorUserId: verifiedActor.id,
+            reason: "Appointment cancelled",
+            metadata: { syncedFromAppointment: true, appointmentId: id },
+          });
+          syncedQueueTokenId = linkedToken.id;
+          releasedCapacity = cancelled.releasedCapacity;
+        }
+      }
+    }
+
+    const updated = await tx.appointment.update({
       where: { id },
       data: { status: nextStatus },
       include: {
@@ -293,5 +364,25 @@ export async function updateAppointmentStatus(
         doctor: { select: { id: true, name: true, department: true } },
       },
     });
+
+    if (nextStatus === "CANCELLED") {
+      await tx.auditLog.create({
+        data: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+          actorUserId: verifiedActor.id,
+          action: "APPOINTMENT_CANCELLED",
+          entityType: "Appointment",
+          entityId: id,
+          details: {
+            patientId: appointment.patientId,
+            previousStatus: appointment.status,
+            ...(syncedQueueTokenId ? { queueTokenId: syncedQueueTokenId, releasedCapacity } : {}),
+          },
+        },
+      });
+    }
+
+    return updated;
   });
 }

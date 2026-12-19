@@ -417,11 +417,13 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
       bedNumber: "GW-101",
       status: "AVAILABLE",
     });
-    txMock.$queryRaw.mockRejectedValueOnce(
-      Object.assign(new Error("could not obtain lock on row in relation \"Bed\""), {
-        code: "55P03",
-      })
-    );
+    txMock.$queryRaw
+      .mockResolvedValueOnce([{ id: "pat_1" }])
+      .mockRejectedValueOnce(
+        Object.assign(new Error("could not obtain lock on row in relation \"Bed\""), {
+          code: "55P03",
+        })
+      );
 
     await expect(
       createAdmission(

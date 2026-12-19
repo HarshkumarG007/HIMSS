@@ -354,14 +354,22 @@ describe("Phase 17 Step 2 — Adversarial Multi-Tenant RLS Isolation Suite (hims
       await ownerPrisma.$transaction(
         async (tx) => {
           await tx.$executeRaw`SET LOCAL hims.allow_audit_purge = 'on'`;
-          if (createdAuditIds.length > 0) {
-            await tx.auditLog.deleteMany({ where: { id: { in: createdAuditIds } } });
-          }
-          await tx.auditLog.deleteMany({
-            where: { organizationId: { in: [orgAId, orgBId] } },
-          });
           if (createdExportIds.length > 0) {
             await tx.auditExport.deleteMany({ where: { id: { in: createdExportIds } } });
+          }
+          if (createdAuditIds.length > 0) {
+            await tx.auditLog.deleteMany({
+              where: {
+                OR: [
+                  { id: { in: createdAuditIds } },
+                  { organizationId: { in: [orgAId, orgBId] } },
+                ],
+              },
+            });
+          } else {
+            await tx.auditLog.deleteMany({
+              where: { organizationId: { in: [orgAId, orgBId] } },
+            });
           }
           if (createdPatientIds.length > 0) {
             await tx.patient.deleteMany({ where: { id: { in: createdPatientIds } } });

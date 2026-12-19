@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Prisma, type AdmissionStatus, type BedStatus, type BedType, type WardType } from "@/generated/prisma/client";
 import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
-import { lockBedForUpdate, lockBedNowait } from "@/lib/db-locks";
+import { lockBedForUpdate, lockBedNowait, lockPatientForShare } from "@/lib/db-locks";
 import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
 import { getDefaultTaxRateBps } from "@/lib/rates";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
@@ -328,6 +328,7 @@ export async function createAdmission(
   let bedNumberForError = input.bedId;
   try {
     return await withTenantTransaction(tenant, async (tx) => {
+      await lockPatientForShare(tx, tenant, input.patientId);
       const patient = await tx.patient.findFirst({
         where: { id: input.patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
         select: { id: true, mergedIntoPatientId: true },

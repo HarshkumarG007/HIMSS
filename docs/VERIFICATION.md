@@ -401,7 +401,35 @@ This document records **exact executed commands, CI runs, database migration sta
 
 ---
 
-## 15. Open Deferred Items (Human / Non-Code Sign-Offs)
+## 15. Phase 17.3-C — Identity & Authorization (`himss2-dev`, PG 18.7)
+
+> **Scope & Safety Boundary:** Verified strictly on isolated Git branch `feat/himss-2-clinical-foundation` (baseline `fe65fe4`) and isolated Neon dev branch `himss2-dev` (`br-lucky-queen-avvzdh6e`, synthetic data only). `main` (`06c03ca`), tag `v0.1.0-rc.1` (`083dea5`), Vercel production, Neon `production`, `audit-staging`, and `pre-increment2-20261219` remain untouched. Unpushed local development release — **NOT** clinical certification; all 7 hazards in [CLINICAL_HAZARD_REGISTER.md](clinical/CLINICAL_HAZARD_REGISTER.md) remain **`UNVALIDATED`**.
+
+### Deliverables Implemented
+- **`FOR SHARE` `PATIENT_MERGED` Concurrency Protection:** Added tenant-scoped `lockPatientForShare(tx, tenant, patientId)` in `src/lib/db-locks.ts` (and updated lock hierarchy docs). Enforced before `mergedIntoPatientId` checks across `createAppointment`, `issueTokenForSlotInTx`, `saveConsultation`, `createWaitlistEntry`, `offerWaitlistVacancy`, `recordPatientAllergy`, `updatePatientAllergyStatus`, `recordPatientVitals`, `createAdmission`, `createBill`, and `matchOrCreatePatient` (`patient-access-service.ts`, which now also tenant-scopes `exact`/`samePhone` and resolves single-hop merged exact matches to their active primary record under sorted `FOR SHARE` locks).
+- **Cross-Organization `updateUser` Authorization (Migration #25):** Added `20261228000000_phase17_3c_cross_org_user_check` (and dev-drill `rollback-phase17-3c-cross-org-user-check.sql`) introducing `public.user_has_other_org_membership(p_target_user_id text)` (`SECURITY DEFINER`, `search_path=public, pg_temp`, `EXECUTE` granted strictly to `hims_app`, revoked from `PUBLIC` & `hims_audit_reader`). Requires active tenant `ADMIN` caller AND target user membership in the caller's active `(org, facility)` (`42501` otherwise) and returns boolean-only (zero cross-tenant PII/IDs). Updated `updateUser` (`src/services/user-service.ts`) to reject global password resets (`403`), leave global `User.name`/`role`/`active`/`passwordHash` untouched for multi-org users, and scope role/active changes strictly to the active facility's `FacilityMembership` (with per-facility last-`ADMIN` floor).
+- **Atomic Appointment Cancellation Sync (`cancelQueueTokenInTx`):** Extracted shared `cancelQueueTokenInTx` in `src/services/queue-service.ts`, reused by both `transitionQueueToken("CANCEL" | "NO_SHOW")` and `updateAppointmentStatus(..., "CANCELLED")` (`src/services/appointment-service.ts`). Locks `SlotInstance -> QueueSession -> Appointment -> QueueToken` (when cancelling queued appointments), releases slot quota exact-once (`releasedAt IS NULL`), clears `QueueSession.currentTokenId`, bumps `QueueSession.version`, rejects cancellation while `IN_CONSULTATION` (`422 INVALID_TOKEN_TRANSITION`) or `COMPLETED` (`409 INVALID_STATUS_TRANSITION`), appends `QueueEvent` (`metadata.syncedFromAppointment = true`), and records v2-chained `APPOINTMENT_CANCELLED` `AuditLog`.
+- **Test Hygiene Alignment:** Updated `tests/integration/concurrency-locks.test.ts` (`NOWAIT` mock after `lockPatientForShare`) and `tests/pg/tenant-rls.pg.test.ts` (`afterAll` deletes `AuditExport` before single-statement `AuditLog` tail purge, satisfying Phase 17.3-B's exported-range guard).
+
+### Observed Verification Evidence (`Phase 17.3-C`)
+- **`npm run typecheck && npm run lint && npm run build:webpack`:** Exit `0` (`0` errors, `0` warnings).
+- **`npx vitest run`:** **`36/36` files, `176/176` tests passed** (`2.34s`, incl. `101`-handler `authz-matrix.test.ts`).
+- **Migration #25, Rollback & Catalogs (`himss2-dev` direct):** `prisma migrate deploy` + rollback drill + re-apply exit `0`; `prisma migrate diff --exit-code` **`No difference detected.`**; `PG_OBJECTS OK` (`16` pinned DB functions, `35` forced-RLS tables, `81` CHECKs, `13` triggers, `10` append-only grant checks); `PRIVILEGES OK` (`12` `SECURITY DEFINER` helpers granted strictly to `hims_app`, `0` to `hims_audit_reader`).
+- **Real PostgreSQL (`himss2-dev` direct, `24/24` passed across 6 suites):**
+  - `tests/pg/phase17-3c-identity-auth.pg.test.ts`: **`3/3`** (`113.5s`) — merge-vs-appointment & merge-vs-token `FOR SHARE` barrier races (`409 PATIENT_MERGED` / consistent end state); `RECEPTION`/`DOCTOR`/foreign-ID/`hims_audit_reader` `42501` RPC denials, Org A `ADMIN` multi-org password `403`, facility-only `FacilityMembership` update preserving global `User` & Org B `ADMIN`; queued cancel sync, idempotent double cancel, cancel-vs-`saveConsultation` race, cancel-vs-queue-`CANCEL` exact-once release, and `IN_CONSULTATION` `422` rollback.
+  - `tests/pg/tenant-rls.pg.test.ts`: **`8/8`** (`46.8s`).
+  - `tests/pg/slice-d-patient-access.pg.test.ts`: **`2/2`** (`85.0s`).
+  - `tests/pg/slice-e-clinical-safety.pg.test.ts`: **`6/6`** (`124.1s`).
+  - `tests/pg/phase17-3a-transactions.pg.test.ts`: **`2/2`** (`142.8s`).
+  - `tests/pg/phase17-3b-audit-v2.pg.test.ts`: **`3/3`** (`92.7s`).
+- **Post-Test Invariants (`himss2-dev` direct):** **`INVARIANTS OK: 9 occupied bed(s) == 9 active admission(s); 29 bill(s); 180 AuditLog hash(es) (v1=180, v2=0, hwm=885); 11 COMPLETE AuditExport checkpoint(s); 35 forced-RLS tables; 13 enabled triggers; Phase 17/17.1/17.2 domain & tenant checks clean.`** · **`AUDIT EXPORTS RECONCILED OK: verified 11 COMPLETE export checkpoint(s).`**
+
+### Remaining Phase 17.3 Slices
+- Slices **17.3-D** (Production Auth: DB-backed OTP challenge binding, explicit `APP_ORIGIN` allowlist, default `COOKIE_SECURE=true`, real SMS/WhatsApp provider) and **17.3-E** (Independent Release Verification) remain pending, plus external human pentest and clinician hazard sign-off.
+
+---
+
+## 16. Open Deferred Items (Human / Non-Code Sign-Offs)
 - **Optional Voiceover Narration:** Silent captioned `1m54s` MP4 walkthrough is recorded in `docs/walkthrough/`; record personal voiceover/upload URL into `docs/submission.md` when ready.
 - **Dev-Only Transitive Advisory:** `effect <=3.22.0` (`GHSA-7589-6fvf-x4pw`) under `prisma -> @prisma/config` (allowlisted until `2027-03-31`; never bundled into runtime).
 - **Pre-Production Clinical/Compliance Sign-Off:** See [docs/compliance/ENTERPRISE_READINESS_CHECKLIST.md](compliance/ENTERPRISE_READINESS_CHECKLIST.md) (manual NVDA/VoiceOver/TalkBack review, external `180`-day CERT-In SIEM log archival, scheduled automated DR drills, private Vercel/Neon IAM review, and formal `DPDP Act 2023` governance).

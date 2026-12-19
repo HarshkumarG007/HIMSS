@@ -217,39 +217,80 @@ export async function updateUser(
       }
     }
 
-    // Phase 17.2: Prevent an Org A admin from mutating/taking over a user's global
-    // credentials or status if that user also holds active memberships in another organization.
+    // Phase 17.2 / 17.3-C: Use narrow SECURITY DEFINER RPC (closes FORCE RLS blind spot) so an
+    // Org A admin cannot reset password or globally overwrite/deactivate a user active in another org.
     if (
-      (input.password !== undefined ||
-        input.active !== undefined ||
-        input.role !== undefined) &&
-      typeof (tx as { facilityMembership?: { count?: unknown } }).facilityMembership?.count === "function"
+      input.password !== undefined ||
+      input.active !== undefined ||
+      input.role !== undefined ||
+      input.name !== undefined
     ) {
-      const otherOrgMemberships = await tx.facilityMembership.count({
-        where: {
-          userId: id,
-          active: true,
-          organizationId: { not: tenant.organizationId },
-        },
-      });
-      if (otherOrgMemberships > 0 && input.password !== undefined) {
+      let hasOtherOrgMemberships = false;
+      if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
+        const rows = await tx.$queryRaw<Array<{ has_other_org?: boolean }>>`
+          SELECT public.user_has_other_org_membership(${id}) AS has_other_org
+        `;
+        hasOtherOrgMemberships = Boolean(rows[0]?.has_other_org);
+      } else if (
+        typeof (tx as { facilityMembership?: { count?: unknown } }).facilityMembership?.count === "function"
+      ) {
+        const otherOrgMemberships = await tx.facilityMembership.count({
+          where: {
+            userId: id,
+            active: true,
+            organizationId: { not: tenant.organizationId },
+          },
+        });
+        hasOtherOrgMemberships = otherOrgMemberships > 0;
+      }
+
+      if (hasOtherOrgMemberships && input.password !== undefined) {
         throw forbidden(
           "Cannot reset password globally for a user belonging to multiple organizations; use user-initiated password reset"
         );
       }
-      if (otherOrgMemberships > 0) {
-        // Scope role/active changes strictly to this facility's FacilityMembership
-        await tx.facilityMembership.updateMany({
-          where: {
-            userId: id,
-            organizationId: tenant.organizationId,
-            facilityId: tenant.facilityId,
-          },
-          data: {
-            ...(input.role !== undefined ? { role: input.role } : {}),
-            ...(input.active !== undefined ? { active: input.active } : {}),
-          },
-        });
+      if (hasOtherOrgMemberships) {
+        // Scope role/active changes strictly to this facility's FacilityMembership; never mutate global User row.
+        if (
+          input.active === false ||
+          (input.role !== undefined && input.role !== "ADMIN")
+        ) {
+          const fmAdmins = await tx.facilityMembership.count({
+            where: {
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+              role: "ADMIN",
+              active: true,
+            },
+          });
+          const targetFm = await tx.facilityMembership.findFirst({
+            where: {
+              userId: id,
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+            },
+            select: { role: true, active: true },
+          });
+          if (targetFm?.role === "ADMIN" && targetFm.active && fmAdmins <= 1) {
+            throw unprocessable(
+              "At least one active Admin must remain enabled",
+              "CANNOT_REMOVE_LAST_ADMIN"
+            );
+          }
+        }
+        if (input.role !== undefined || input.active !== undefined) {
+          await tx.facilityMembership.updateMany({
+            where: {
+              userId: id,
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+            },
+            data: {
+              ...(input.role !== undefined ? { role: input.role } : {}),
+              ...(input.active !== undefined ? { active: input.active } : {}),
+            },
+          });
+        }
         await tx.auditLog.create({
           data: {
             organizationId: tenant.organizationId,
@@ -271,7 +312,7 @@ export async function updateUser(
         });
         return {
           id: existing.id,
-          name: input.name ?? existing.name,
+          name: existing.name,
           email: existing.email,
           role: input.role ?? existing.role,
           active: input.active ?? existing.active,

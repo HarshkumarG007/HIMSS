@@ -14,9 +14,10 @@ function getRawClient(tx: Prisma.TransactionClient): RawQueryClient | null {
 
 /**
  * Global Lock Hierarchy across HIS transactional workflows (deadlock prevention):
+ *   - Patient merge guard     : Patient (FOR SHARE) on writers; sorted Patient IDs (FOR UPDATE) on merge/unmerge
  *   - Patient identity domain : pg_advisory_xact_lock(patient_identity) -> Patient
- *   - OPD queue & token domain: SlotInstance -> WaitlistEntry (when applicable) -> QueueSession -> Appointment -> QueueToken
- *   - Clinical consultation   : QueueSession -> Appointment -> QueueToken (if queued; else Appointment) -> Consultation
+ *   - OPD queue & token domain: SlotInstance -> WaitlistEntry (when applicable) -> QueueSession -> Appointment -> QueueToken -> Patient (FOR SHARE)
+ *   - Clinical consultation   : QueueSession -> Appointment -> QueueToken (if queued; else Appointment) -> Patient (FOR SHARE) -> Consultation
  *   - Inpatient & financial   : Bill -> Admission -> Bed (createAdmission acquires Bed NOWAIT before inserting new Admission/Bill rows)
  *   - Admin governance domain : Active ADMIN User rows (ORDER BY id ASC FOR UPDATE)
  */
@@ -72,6 +73,27 @@ export async function lockPatientForUpdate(
   const client = getRawClient(tx);
   if (!client) return;
   await client.$queryRaw!`SELECT "id" FROM "Patient" WHERE "id" = ${patientId} FOR UPDATE`;
+}
+
+/**
+ * Row-level FOR SHARE lock on a tenant-scoped Patient row so concurrent merge/unmerge
+ * (FOR UPDATE) strictly serializes against booking, token issuance, clinical charting,
+ * waitlist enrollment, admissions, and billing writes.
+ */
+export async function lockPatientForShare(
+  tx: Prisma.TransactionClient,
+  tenant: { organizationId: string; facilityId: string },
+  patientId: string
+): Promise<void> {
+  const client = getRawClient(tx);
+  if (!client) return;
+  await client.$queryRaw!`
+    SELECT "id" FROM "Patient"
+    WHERE "id" = ${patientId}
+      AND "organizationId" = ${tenant.organizationId}
+      AND "facilityId" = ${tenant.facilityId}
+    FOR SHARE
+  `;
 }
 
 export async function lockSlotInstanceForUpdate(
