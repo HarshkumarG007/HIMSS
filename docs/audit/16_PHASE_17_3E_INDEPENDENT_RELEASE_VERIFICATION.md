@@ -195,19 +195,30 @@ All 7 hazards in [CLINICAL_HAZARD_REGISTER.md](../clinical/CLINICAL_HAZARD_REGIS
 
 ---
 
-## 9. Batch E2 Reconciliation Log (`eda10eb` → Batch E2)
+## 9. Batch E2 & E2.1 Reconciliation Log (`eda10eb` → `d2c8c41` → `accc152`)
 
 **Overall Release Verdict:** **`FAIL`** (Batch E3 external VAPT, live TRAI-DLT/WhatsApp carrier verification, current-schema DR/PITR automation, India data residency, and clinician sign-off on all `7` `UNVALIDATED` hazards remain mandatory separate gates).
 
-| Finding | Status After Batch E2 Implementation | Key Evidence (`himss2-dev`) |
+**Commits (local, unpushed on `feat/himss-2-clinical-foundation`):**
+- **`d2c8c41` (Batch E2):** `27 files changed, +1712 / -124` (Migration #27 + rollback, `GET/POST /api/notifications/consent`, outbox/adapter/cron/hygiene fixes).
+- **`accc152` (Batch E2.1):** `18 files changed, +574 / -106` (zero migration; closed dual-reviewer gaps on deadlines, partial provider config, `GET ?patientId=`, capacity shrink, `verifiedWaitlistOfferAcceptance`, `common.phoneSchema`, `purge-expired-otps.ts` RLS/batching, and test assertions).
+
+**Independent Read-Only Audit Trail:** Dual fresh reviewers (`7d9d166b` and `e493c4d8`) audited `eda10eb..d2c8c41`, followed by a fresh re-verifier (`c8a6ef92`) auditing `d2c8c41..accc152` (**zero new regressions introduced**).
+
+| Finding | Final Independent Verdict | Key Evidence (`d2c8c41` / `accc152`, `himss2-dev`) |
 |---|---|---|
-| **`E-H05`** | Implemented — Pending Independent Re-Review | `queue-service.ts` (`409 CONSULTATION_REQUIRED`, `ADMIN` >=10-char audited override); `batch-e2-regressions.pg.test.ts` `4/4` |
-| **`E-H06`** | Implemented — Pending Independent Re-Review | `queue-policy.ts` + `queue-service.ts` (`409 SLOT_RESERVED_FOR_WAITLIST` + multi-offer livelock fix); `phase17-3a-transactions` `2/2` & `batch-e2-regressions` `4/4` |
-| **`E-H07`** | Implemented — Pending Independent Re-Review | `waitlist-service.ts` (consented `SMS`/`WHATSAPP`/`IN_APP` outbox, in-memory phone resolution); `batch-e2-regressions` `4/4` |
-| **`E-H08`** | Implemented — Pending Independent Re-Review | `patient-access-service.ts` (in-tx `PENDING` `NotificationDelivery` outbox for SMS/WhatsApp, zero fire-and-forget); `batch-e2-regressions` `4/4` |
-| **`E-H09` / `E-L05`** | Implemented — Pending Independent Re-Review | `GET/POST /api/notifications/consent` (`patients:write`, `103`-handler matrix), HMAC-audited `NOTIFICATION_CONSENT_OPTED_IN`/`OUT` |
-| **`E-H10` / `E-L10`** | Implemented — Pending Independent Re-Review | `notification-provider.ts` (`https://`, E.164 per channel, omit Meta `Idempotency-Key`, channel-routed `reconcileStatus`, prod reject on partial config); `batch-e2-regressions.test.ts` `5/5` |
-| **`E-H11`** | Implemented — Pending Independent Re-Review | `cron/waitlist-expire/route.ts` (`maxDuration = 60`, HTTP `503`/`207`, structured non-PII facility failure logs); `batch-e2-regressions.test.ts` `5/5` |
-| **`E-H12a`** | Implemented — Pending Independent Re-Review | `waitlist-service.ts` (dead-letter exhausted stale `PENDING`, `attempts < maxAttempts`, attempt-scoped retry key, `SKIP LOCKED` reconcile + `20s` deadline + reset `reconciledAt`/`externalMessageId`) |
-| **`E-M03`, `E-M05`, `E-M09`, `E-M16`, `E-M17`, `E-L01`, `E-L07`** | Implemented — Pending Independent Re-Review | Migration #27 + rollback drilled; `normalizeCanonicalPhone` / `phoneSchema`; `scripts/purge-expired-otps.ts`; sanitized `[API_ERROR]`; `.env.example` |
+| **`E-H05`** | **`VERIFIED_FIXED`** | `queue-service.ts:1230-1254` (`409 CONSULTATION_REQUIRED`, tenant/patient/doctor-scoped `findFirst`, `ADMIN` >=10-char audited override); PG test blocks doctor spoofed reason (`batch-e2-regressions.pg.test.ts:233-239`) |
+| **`E-H06`** | **`VERIFIED_FIXED`** | `queue-policy.ts`, `queue-service.ts:99-100,237` (`verifiedWaitlistOfferAcceptance` replaces `excludeWaitlistEntryId`), `scheduling-service.ts:812-826` (`409 CAPACITY_BELOW_COMMITTED`), `patient-access-service.ts:342-372` (single `groupBy` subtracts active holds). *Deferred pre-existing:* `selectQuotaBucket` mismatch for `NEW` waitlist acceptors claiming `REMOTE`/`FOLLOW_UP` vacancies before `releaseAt` |
+| **`E-H07`** | **`VERIFIED_FIXED`** | `waitlist-service.ts:225-279,422-472,505-511` (consented `SMS`→`WHATSAPP`→`IN_APP`, in-memory phone resolution, sanitized `DISPATCH_<Name>[:<code>]` error text, `dispatchIdempotentWaitlistNotification` blocks `SMS`/`WHATSAPP`) |
+| **`E-H08`** | **`VERIFIED_FIXED`** | `patient-access-service.ts:680-722` (in-tx `PENDING` `NotificationDelivery` outbox for SMS/WhatsApp guarded by `!issued.replayed`, zero fire-and-forget); PG test covers SMS+WA & replay (`batch-e2-regressions` `4/4`). *Operational caveat:* no `vercel.json`/inline dispatch, so confirmation latency equals external cron cadence |
+| **`E-H09`** | **`PARTIAL`** | `GET/POST /api/notifications/consent` (`GET` moved to `?patientId=`, `patients:write`, `103`-handler matrix), reused NFKC-first `phoneSchema`. *Low/Medium residual:* `consentSourceSchema` blocks `\d{7,}` and `+` but still permits hyphenated/spaced phones (e.g. `"987-654-3210"`) |
+| **`E-L05`** | **`VERIFIED_FIXED`** | HMAC-audited `NOTIFICATION_CONSENT_OPTED_IN`/`OUT` (`audit_consent_phone`, zero raw phone PII); `103`-handler `authz-matrix.test.ts` |
+| **`E-H10` / `E-L10`** | **`VERIFIED_FIXED`** | `notification-provider.ts` & `verification-provider.ts` (`https://`, embedded-credential rejection, `WHATSAPP_PHONE_NUMBER_ID` numeric regex, omit Meta `Idempotency-Key`, sanitized reconcile error codes, `normalizeCanonicalPhone`-backed E.164 bounds, 11-var partial-config detection). *Explicit caveat:* when all 11 SMS/WA vars are unset in prod, `getNotificationProvider()` still returns `DemoNoOpNotificationProvider` (unlike `getVerificationProvider()` throwing `503`) |
+| **`E-H11`** | **`VERIFIED_FIXED`** | `cron/waitlist-expire/route.ts` (`maxDuration = 60`, HTTP `503`/`207`, structured non-PII `[WAITLIST_CRON_FACILITY_FAILED]`); `40_000ms` `deadlineAt` threaded across sweep, retry & reconcile returning `deadlineExceeded`. *Low edge case:* hitting deadline in final-facility reconcile omits `deadlineExceeded = true` |
+| **`E-H12a`** | **`VERIFIED_FIXED`** | `waitlist-service.ts` (dead-letter exhausted stale `PENDING`, `attempts < maxAttempts`, attempt-scoped retry key, `f."organizationId" = nd."organizationId"`, `attempts: claimed.nextAttempts` finalize guard, `status: "SENT"` reconcile guards, `reconciledAt`/`externalMessageId` clearing verified in PG) |
+| **`E-M03`** | **`VERIFIED_FIXED`** | `patient-identity.ts` (`00910`/`0910`/`9100`/`0091`/`091`/`910`/`91`/leading `0+`), NFKC-before-regex in `patient-access.ts` & `common.ts` (`"-------"` rejected) |
+| **`E-M05`, `E-L01`, `E-L07`** | **`VERIFIED_FIXED`** | Migration #27 + rollback drilled (`AND d."active" = true`, `f."organizationId" = kd."organizationId"`, `prevent_audit_log_mutation` pinned `search_path = public, pg_temp`) |
+| **`E-M09`** | **`VERIFIED_FIXED`** | `scripts/purge-expired-otps.ts` (dry-run default, requires `MIGRATION_DATABASE_URL`, strict `--days`, `rolsuper`/`rolbypassrls` + tenant-scoped fallback, `LIMIT 1000` CTE batches; dry-run output `0` rows eligible on `himss2-dev`) |
+| **`E-M16` / `E-M17`** | **`VERIFIED_FIXED`** | Sanitized `[API_ERROR]` with `errCode` regex `/^[A-Z0-9_.-]{1,40}$/i`; `.env.example` labels unused/reserved vars cleanly |
+| **`CLINICAL_HAZARD_REGISTER.md`** | **`VERIFIED_FIXED`** | Lists `batch-e2-regressions.pg.test.ts` on `CH-03`/`CH-04`; all `7` hazards (`CH-01`–`CH-07`) remain **`UNVALIDATED`** |
 | **Remaining Non-E2 Medium Items** | Deferred / Batch E3 | `E-M02` (global unique facility code / `orgSlug`), `E-M04` (streaming audit export & per-row `hashVersion`), `E-M06` (`updateUser` membership role checks), `E-M08` (generic `createUser` conflict), `E-M10` (expanded drug-class DB), `E-M11` (pediatric vitals / UCUM labels), `E-M13` (`getPatientProfile` `CANCELLED` / 360 blind spot), `E-M14` (hospital SOP RBAC confirmation), `E-M18` (Neon `production` branch protection + automated snapshot schedule) |
