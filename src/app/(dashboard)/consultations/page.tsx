@@ -61,7 +61,7 @@ interface PatientBannerInfo {
 
 interface ActiveAllergySummary {
   id: string;
-  allergen: string;
+  substance: string;
   severity: string;
   reaction: string | null;
 }
@@ -85,6 +85,7 @@ function ConsultationsContent() {
   const [success, setSuccess] = useState<string | null>(null);
 
   const [detailErrorState, setDetailErrorState] = useState<{ id: string; message: string } | null>(null);
+  const [detailRetryTick, setDetailRetryTick] = useState(0);
   const [loadedAppointmentId, setLoadedAppointmentId] = useState<string | null>(null);
   const [patientBanner, setPatientBanner] = useState<PatientBannerInfo | null>(null);
   const [activeAllergies, setActiveAllergies] = useState<ActiveAllergySummary[] | null>(null);
@@ -230,7 +231,7 @@ function ConsultationsContent() {
         apiFetch<{
           allergies: Array<{
             id: string;
-            allergen: string;
+            substance: string;
             severity: string;
             reaction: string | null;
             status: string;
@@ -241,9 +242,9 @@ function ConsultationsContent() {
             setActiveAllergies(
               al.allergies
                 .filter((a) => a.status === "ACTIVE")
-                .map(({ id, allergen, severity, reaction }) => ({
+                .map(({ id, substance, severity, reaction }) => ({
                   id,
-                  allergen,
+                  substance,
                   severity,
                   reaction,
                 }))
@@ -278,7 +279,7 @@ function ConsultationsContent() {
     return () => {
       controller.abort();
     };
-  }, [selectedId, resetAllergyAck]);
+  }, [selectedId, detailRetryTick, resetAllergyAck]);
 
   function addPrescriptionRow() {
     resetAllergyAck();
@@ -458,11 +459,12 @@ function ConsultationsContent() {
                 <button
                   key={a.id}
                   type="button"
+                  disabled={saving}
                   onClick={() => {
                     resetConsultationForm();
                     setSelectedId(a.id);
                   }}
-                  className={`w-full rounded-lg border p-3 text-left text-xs transition ${
+                  className={`w-full rounded-lg border p-3 text-left text-xs transition disabled:cursor-not-allowed disabled:opacity-60 ${
                     selectedId === a.id
                       ? "border-teal-600 bg-teal-50/70"
                       : "border-slate-200 hover:bg-slate-50"
@@ -517,10 +519,22 @@ function ConsultationsContent() {
                 {detailError && (
                   <div
                     role="alert"
-                    className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
                   >
-                    <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                    <span>{detailError} Saving is disabled until the record loads cleanly.</span>
+                    <div className="flex items-center gap-2">
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                      <span>{detailError} Saving is disabled until the record loads cleanly.</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDetailErrorState(null);
+                        setDetailRetryTick((n) => n + 1);
+                      }}
+                      className="rounded border border-red-300 bg-white px-2 py-0.5 text-xs font-medium text-red-700 hover:bg-red-100"
+                    >
+                      Retry
+                    </button>
                   </div>
                 )}
                 {!detailLoading && !detailError && allergyLoadError && (
@@ -543,7 +557,7 @@ function ConsultationsContent() {
                       <span className="font-semibold">
                         Active Allergies:{" "}
                         {activeAllergies
-                          .map((a) => `${a.allergen} (${a.severity})`)
+                          .map((a) => `${a.substance} (${a.severity})`)
                           .join(", ")}
                       </span>
                     ) : (

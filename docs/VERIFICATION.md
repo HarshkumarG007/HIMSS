@@ -481,6 +481,12 @@ This document records **exact executed commands, CI runs, database migration sta
   - Re-run post `HOLD` + timeout alignment: `slice-b-queue` `4/4` (`190.9s`).
 - **Post-Test Invariants (`himss2-dev` direct):** **`INVARIANTS OK: 11 occupied bed(s) == 11 active admission(s); 40 bill(s); 223 AuditLog hash(es) (v1=180, v2=43, hwm=1292); 11 COMPLETE AuditExport checkpoint(s); 37 forced-RLS tables; 13 enabled triggers; Phase 17/17.1/17.2 domain & tenant checks clean.`** · **`AUDIT EXPORTS RECONCILED OK: verified 11 COMPLETE export checkpoint(s).`**
 
+### Independent Re-Verification & E1.1 Follow-Up Patch
+Two independent read-only reviewers re-verified `7e977cd` against `3f4eb11` (`VERIFIED_FIXED`: `E-H01`, `E-H02`, `E-H04`, `E-H12b`, `E-M01`, `E-M07`; zero RLS/tenant/audit regressions) and caught **`E-C01` reading `a.allergen` instead of `a.substance`**, `listPatientAllergies` omitting merged source UHIDs, `RemoteBookingFlow` defaulting `smsConsent: false` / minting fresh `idempotencyKey` per submit, `!result.replayed` SMS guard missing, `SlotInstance -> Patient` 3-way lock inversion in guest booking, `IN_CONSULTATION` error wording, and missing `E-M12` PG coverage. All were fixed in **E1.1** and re-verified:
+- **`npm run typecheck && npm run lint && npm run build:webpack`:** Exit `0` (`0` errors, `0` warnings); **`npx vitest run`:** **`38/38` files, `185/185` tests passed** (`2.71s`).
+- **Real PostgreSQL (`himss2-dev` direct):** `slice-b-queue` `4/4`, `slice-e-clinical-safety` `6/6`, `phase17-1-hardening` `4/4`, `phase17-3c-identity-auth` `3/3`, `slice-d-patient-access` `2/2`, and `batch-e1-regressions` **`4/4`** (`205.7s`, incl. new merged-source allergy + amendment/unmerge barrier test).
+- **Post-E1.1 Catalogs & Invariants:** `PG_OBJECTS OK` (`37` forced-RLS, `88` CHECKs, `16` pinned functions, `13` triggers); `PRIVILEGES OK` (`38` tables, `12` helpers); **`INVARIANTS OK: 11 occupied bed(s) == 11 active admission(s); 40 bill(s); 223 AuditLog hash(es) (v1=180, v2=43, hwm=1419); 11 COMPLETE AuditExport checkpoint(s); 37 forced-RLS tables; 13 enabled triggers; Phase 17/17.1/17.2 domain & tenant checks clean.`** · **`AUDIT EXPORTS RECONCILED OK: verified 11 COMPLETE export checkpoint(s).`**
+
 ---
 
 ## 18. Open Deferred Items (Human / Non-Code Sign-Offs)

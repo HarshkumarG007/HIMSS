@@ -174,3 +174,21 @@ All 7 hazards in [CLINICAL_HAZARD_REGISTER.md](../clinical/CLINICAL_HAZARD_REGIS
 3. External human penetration test (VAPT) + load/soak test on multi-tenant RLS + OTP + queue locks.
 4. Practicing clinician / nurse / pharmacist sign-off on `CH-01`–`CH-07`, expanded drug-allergy/pediatric-vitals strategy (`E-M10`/`E-M11`), and native EN/HI translation review.
 5. Legal/DPDP Act 2023 governance & India data-residency (`ap-south-1`) migration plan before onboarding any real patient PHI.
+
+---
+
+## 8. Batch E1 Independent Re-Verification Log (`7e977cd` → E1.1)
+
+**Overall Release Verdict:** **`FAIL`** (Batch E2, Batch E3 external security/carrier/DR gates, and clinician sign-off on all `7` `UNVALIDATED` hazards remain open).
+
+| Finding | Re-Review Verdict at `7e977cd` | E1.1 Closure Action & Evidence |
+|---|---|---|
+| **`E-C01`** | `NEW_REGRESSION` / `PARTIAL` (`a.allergen` instead of `a.substance`; `listPatientAllergies` omitted merged sources; switching not disabled while saving; no Retry) | Fixed `a.allergen` → `a.substance` (`consultations/page.tsx`), included `mergedIntoPatientId` sources in `listPatientAllergies` (`clinical-safety-service.ts`), disabled switching while saving, added `Retry` button, added unit + PG regression (`batch-e1-regressions` `4/4`). |
+| **`E-H01`** | `VERIFIED_FIXED` (Reviewer A) | Confirmed live via `npm run db:privileges:apply` + `npm run verify:privileges` (`12 SECURITY DEFINER helpers`). |
+| **`E-H02`** | `VERIFIED_FIXED` (Reviewers A & B) | Keyed domain-separated HMACs (`otp_phone`, `guest_ref`, `audit_dup_phone`) verified by unit + PG tests. |
+| **`E-H03`** | `PARTIAL` (`RemoteBookingFlow` silent `smsConsent: false` & fresh `idempotencyKey`; missing `!result.replayed` SMS guard; `Patient -> SlotInstance` lock inversion; partial replay payload check) | Fixed `idemKeyRef` reuse & omit unchecked `smsConsent` (`RemoteBookingFlow.tsx`), added `!result.replayed` guard, locked `SlotInstance` before `matchOrCreatePatientInTx`, added `canonicalName` check on replay (`patient-access-service.ts`). *(Note: full consent opt-out API/UI & durable outbox remain Batch E2.)* |
+| **`E-H04`** | `VERIFIED_FIXED` (Reviewer A) | Production fails closed `503 PROXY_IP_NOT_CONFIGURED`; `ipKey` always included. |
+| **`E-H12b`** | `VERIFIED_FIXED` (Reviewer B; minor wording note on `IN_CONSULTATION`) | Updated `ACTIVE_TOKEN_EXISTS` message to omit `"no-show"` for `IN_CONSULTATION` tokens. *(Note: `E-H05` `COMPLETE` guard remains Batch E2.)* |
+| **`E-M01`** | `VERIFIED_FIXED` (Reviewer A) | Lock order aligned (`patient_identity` → `Patient FOR UPDATE`). |
+| **`E-M07`** | `VERIFIED_FIXED` (Reviewer A) | `logout` scoped to `where: { id, sessionVersion: payload.ver ?? 1 }`. |
+| **`E-M12`** | `PARTIAL` (missing `E-M12` PG test + 3-way guest lock inversion) | Fixed guest `SlotInstance` lock order and added merged-allergy + `createConsultationAmendment` / `unmergePatientRecord` PG barrier test (`batch-e1-regressions.pg.test.ts` `4/4`). *(Note: `processDischarge + unmerge` PG barrier test and retry on `409 PATIENT_MERGED` remain follow-up polish.)* |

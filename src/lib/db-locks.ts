@@ -16,7 +16,7 @@ function getRawClient(tx: Prisma.TransactionClient): RawQueryClient | null {
  * Global Lock Hierarchy across HIS transactional workflows (deadlock prevention):
  *   - Inpatient & financial   : Bill -> Admission -> Bed -> Patient (FOR SHARE on discharge)
  *   - Patient merge guard     : Patient (FOR SHARE) on writers; sorted Patient IDs (FOR UPDATE) on merge/unmerge
- *   - Guest booking domain    : OtpChallenge (FOR UPDATE) -> guest_cap advisory -> patient_identity advisory -> Patient (FOR SHARE) -> SlotInstance -> QueueSession -> Appointment -> QueueToken
+ *   - Guest booking domain    : OtpChallenge (FOR UPDATE) -> guest_cap advisory -> SlotInstance -> patient_identity advisory -> Patient (FOR SHARE) -> QueueSession -> Appointment -> QueueToken
  *   - Patient identity domain : pg_advisory_xact_lock(patient_identity) -> Patient
  *   - OPD queue & token domain: SlotInstance -> WaitlistEntry (when applicable) -> QueueSession -> Appointment -> QueueToken -> Patient (FOR SHARE)
  *   - Clinical consultation   : QueueSession -> Appointment -> QueueToken (if queued; else Appointment) -> Patient (FOR SHARE) -> Consultation

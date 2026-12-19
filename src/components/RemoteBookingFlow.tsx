@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AlertTriangle, CalendarClock, Languages, ShieldAlert } from "lucide-react";
 import { getPatientStrings, type PatientLocale } from "@/lib/i18n/patient-access";
 import { QrCodeSvg } from "./QrCodeSvg";
@@ -104,6 +104,7 @@ export function RemoteBookingFlow() {
   const [confirmation, setConfirmation] = useState<BookingResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const idemKeyRef = useRef<string | null>(null);
 
   async function handleLoadSlots() {
     setBusy(true);
@@ -151,6 +152,7 @@ export function RemoteBookingFlow() {
         verificationCode: "",
       }));
       setDevOtpHint(typeof json?.data?.demoCodeHint === "string" ? json.data.demoCodeHint : null);
+      idemKeyRef.current = null;
       setOtpSent(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed sending OTP");
@@ -164,6 +166,9 @@ export function RemoteBookingFlow() {
     setBusy(true);
     setError(null);
     try {
+      if (!idemKeyRef.current) {
+        idemKeyRef.current = makeIdemKey();
+      }
       const res = await fetch("/api/public/guest/book", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -178,13 +183,14 @@ export function RemoteBookingFlow() {
           reason: form.reason,
           challengeId: form.challengeId,
           verificationCode: form.verificationCode,
-          smsConsent: form.smsConsent,
-          idempotencyKey: makeIdemKey(),
+          ...(form.smsConsent ? { smsConsent: true } : {}),
+          idempotencyKey: idemKeyRef.current,
           honeypot: form.honeypot,
         }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error?.message ?? "Booking failed");
+      idemKeyRef.current = null;
       setConfirmation(json.data as BookingResult);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Booking failed");

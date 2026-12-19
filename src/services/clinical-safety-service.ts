@@ -93,8 +93,22 @@ export async function listPatientAllergies(patientId: string, actor: Authenticat
       select: { id: true },
     });
     if (!patient) throw notFound("Patient not found");
+    // Include active/historical allergies from records merged into this primary patient (CH-02 / E-C01)
+    const mergedSources = await tx.patient.findMany({
+      where: {
+        mergedIntoPatientId: patientId,
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+      },
+      select: { id: true },
+    });
+    const patientIds = [patientId, ...mergedSources.map((s) => s.id)];
     return tx.patientAllergy.findMany({
-      where: { patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+      where: {
+        patientId: { in: patientIds },
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+      },
       orderBy: [{ status: "asc" }, { createdAt: "desc" }],
       include: { recordedBy: { select: { id: true, name: true, role: true } } },
     });

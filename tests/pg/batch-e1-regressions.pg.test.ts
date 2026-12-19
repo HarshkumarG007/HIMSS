@@ -9,6 +9,13 @@ import {
   kioskRegisterAndIssueToken,
   sendGuestVerificationChallenge,
 } from "@/services/patient-access-service";
+import {
+  createConsultationAmendment,
+  listPatientAllergies,
+  mergeDuplicatePatients,
+  recordPatientAllergy,
+  unmergePatientRecord,
+} from "@/services/clinical-safety-service";
 import { updatePatient } from "@/services/patient-service";
 import {
   callNextToken,
@@ -210,6 +217,11 @@ describe("Batch E1 — Real PostgreSQL Regressions (E-H02, E-H03, E-H12b, E-M01)
         await tx.loginAttempt.deleteMany({ where: { key: { contains: ip } } });
         await tx.loginAttempt.deleteMany({ where: { key: { startsWith: "rl:guest_" } } });
         await tx.auditLog.deleteMany({ where: { organizationId: orgId } });
+        await tx.consultationAmendment.deleteMany({ where: { organizationId: orgId } });
+        await tx.prescriptionItem.deleteMany({ where: { organizationId: orgId } });
+        await tx.consultation.deleteMany({ where: { organizationId: orgId } });
+        await tx.patientAllergy.deleteMany({ where: { organizationId: orgId } });
+        await tx.patientMergeLog.deleteMany({ where: { organizationId: orgId } });
         await tx.notificationDelivery.deleteMany({ where: { organizationId: orgId } });
         await tx.notificationConsent.deleteMany({ where: { organizationId: orgId } });
         await tx.otpChallenge.deleteMany({ where: { organizationId: orgId } });
@@ -558,5 +570,107 @@ describe("Batch E1 — Real PostgreSQL Regressions (E-H02, E-H03, E-H12b, E-M01)
         }
       }
     }
+  });
+
+  it("E-C01 & E-M12: listPatientAllergies includes merged source allergies and amendment/unmerge serialize cleanly", async () => {
+    const src = await ownerPrisma.patient.create({
+      data: {
+        organizationId: orgId,
+        facilityId: facId,
+        uhid: `HIMS-E1-M1-${tag}`,
+        fullName: "Merge Source Pat",
+        canonicalName: "merge source pat",
+        ageYears: 38,
+        gender: "FEMALE",
+        phone: "9877700001",
+        canonicalPhone: "9877700001",
+        address: "Synthetic",
+        emergencyContactName: "EC",
+        emergencyContactPhone: "9877700001",
+      },
+    });
+    const tgt = await ownerPrisma.patient.create({
+      data: {
+        organizationId: orgId,
+        facilityId: facId,
+        uhid: `HIMS-E1-M2-${tag}`,
+        fullName: "Merge Target Pat",
+        canonicalName: "merge target pat",
+        ageYears: 38,
+        gender: "FEMALE",
+        phone: "9877700002",
+        canonicalPhone: "9877700002",
+        address: "Synthetic",
+        emergencyContactName: "EC",
+        emergencyContactPhone: "9877700002",
+      },
+    });
+
+    await recordPatientAllergy(
+      src.id,
+      { substance: "Penicillin", reaction: "Anaphylaxis", severity: "LIFE_THREATENING" },
+      adminUser
+    );
+    await mergeDuplicatePatients(
+      { sourcePatientId: src.id, targetPatientId: tgt.id, reason: "Synthetic duplicate merge for E1.1 verification" },
+      adminUser
+    );
+
+    const mergedAllergies = await listPatientAllergies(tgt.id, adminUser);
+    expect(mergedAllergies.some((a) => a.substance === "Penicillin" && a.status === "ACTIVE")).toBe(true);
+
+    // Seed a signed consultation on `src` and race amendment vs unmerge (zero deadlocks, consistent review gate)
+    const appt = await ownerPrisma.appointment.create({
+      data: {
+        organizationId: orgId,
+        facilityId: facId,
+        departmentId: depId,
+        patientId: src.id,
+        doctorId,
+        department: "General Medicine",
+        scheduledAt: new Date("2026-12-20T05:00:00.000Z"),
+        reason: "Historical visit",
+        status: "COMPLETED",
+        createdById: adminUser.id,
+      },
+    });
+    const consult = await ownerPrisma.consultation.create({
+      data: {
+        organizationId: orgId,
+        facilityId: facId,
+        appointmentId: appt.id,
+        patientId: src.id,
+        doctorId,
+        symptoms: "Fever",
+        diagnosis: "Viral",
+        notes: "Initial",
+        advice: "Rest",
+      },
+    });
+
+    const race = await runWithBarrier<unknown>([
+      () =>
+        createConsultationAmendment(
+          consult.id,
+          { amendmentText: "Addendum note recorded safely", reason: "Clarifying dosage guidance" },
+          doctorUser
+        ),
+      () =>
+        unmergePatientRecord(
+          {
+            sourcePatientId: src.id,
+            reason: "Reversing synthetic merge test",
+            reviewConfirmed: true,
+            reviewNotes: "Reviewed synthetic post-merge amendment during E1.1 test",
+          },
+          adminUser
+        ),
+    ]);
+    for (const r of race) {
+      if (r.status === "rejected") {
+        expect(String(r.reason)).not.toMatch(/40P01|deadlock detected/i);
+      }
+    }
+    expect(race.some((r) => r.status === "fulfilled")).toBe(true);
   });
 });

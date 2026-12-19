@@ -61,7 +61,7 @@ describe("Batch E1 — Security, Clinical Safety & Integrity Regressions", () =>
     vi.unstubAllEnvs();
   });
 
-  it("E-C01: /consultations resets state on patient switch, uses AbortController + request sequence guard, and surfaces load errors", () => {
+  it("E-C01: /consultations uses PatientAllergy.substance (not allergen), resets state, guards races, disables switching while saving, and offers Retry", () => {
     const src = fs.readFileSync(
       path.join(process.cwd(), "src/app/(dashboard)/consultations/page.tsx"),
       "utf8"
@@ -71,8 +71,33 @@ describe("Batch E1 — Security, Clinical Safety & Integrity Regressions", () =>
     expect(src).toContain("detailRequestSeqRef");
     expect(src).toContain("isFormBlocked");
     expect(src).toContain("disabled={saving || isFormBlocked}");
+    expect(src).toContain("disabled={saving}");
+    expect(src).toContain("detailRetryTick");
     expect(src).toContain("Active Allergies:");
+    expect(src).toContain("a.substance");
+    expect(src).not.toContain("a.allergen");
     expect(src).not.toMatch(/\.catch\(\(\)\s*=>\s*\{\s*\}\)/);
+
+    const safetySvc = fs.readFileSync(
+      path.join(process.cwd(), "src/services/clinical-safety-service.ts"),
+      "utf8"
+    );
+    expect(safetySvc).toContain("mergedIntoPatientId: patientId");
+
+    const bookingUi = fs.readFileSync(
+      path.join(process.cwd(), "src/components/RemoteBookingFlow.tsx"),
+      "utf8"
+    );
+    expect(bookingUi).toContain("idemKeyRef");
+    expect(bookingUi).not.toContain("smsConsent: form.smsConsent");
+    expect(bookingUi).toContain("...(form.smsConsent ? { smsConsent: true } : {})");
+
+    const accessSvc = fs.readFileSync(
+      path.join(process.cwd(), "src/services/patient-access-service.ts"),
+      "utf8"
+    );
+    expect(accessSvc).toContain("!result.replayed && input.smsConsent === true");
+    expect(accessSvc).toContain("await lockSlotInstanceForUpdate(tx, input.slotId);");
   });
 
   it("E-H01: privilege-separation.sql preserves user_has_other_org_membership(text) for hims_app only", () => {

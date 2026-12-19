@@ -990,8 +990,12 @@ export async function callNextToken(queueSessionId: string, actor: Authenticated
       select: { id: true, tokenDisplay: true, status: true },
     });
     if (activeToken) {
+      const allowedSteps =
+        activeToken.status === "IN_CONSULTATION"
+          ? "Complete or hold it"
+          : "Complete, hold, or mark it no-show";
       throw conflict(
-        `Token ${activeToken.tokenDisplay} is currently ${activeToken.status}. Complete, hold, or mark it no-show before calling the next token.`,
+        `Token ${activeToken.tokenDisplay} is currently ${activeToken.status}. ${allowedSteps} before calling the next token.`,
         "ACTIVE_TOKEN_EXISTS"
       );
     }
@@ -1183,8 +1187,12 @@ export async function transitionQueueToken(
             select: { id: true, tokenDisplay: true, status: true },
           });
           if (current && (current.status === "CALLED" || current.status === "IN_CONSULTATION")) {
+            const allowedSteps =
+              current.status === "IN_CONSULTATION"
+                ? "Complete or hold it"
+                : "Complete, hold, or mark it no-show";
             throw conflict(
-              `Token ${current.tokenDisplay} is currently ${current.status}. Complete, hold, or mark it no-show first.`,
+              `Token ${current.tokenDisplay} is currently ${current.status}. ${allowedSteps} first.`,
               "ACTIVE_TOKEN_EXISTS"
             );
           }

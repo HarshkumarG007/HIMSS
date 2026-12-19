@@ -494,14 +494,18 @@ export async function bookRemoteGuestAppointment(
               idempotencyKey: cleanIdemKey,
             },
           },
-          include: { queueToken: true },
+          include: {
+            queueToken: true,
+            patient: { select: { canonicalName: true, ageYears: true, gender: true } },
+          },
         });
         if (prior) {
           if (
             prior.guestRefHash !== guestRefHash ||
             prior.slotId !== input.slotId ||
             prior.visitType !== input.visitType ||
-            prior.reason !== input.reason.trim()
+            prior.reason !== input.reason.trim() ||
+            prior.patient.canonicalName !== normalizeCanonicalName(input.fullName)
           ) {
             throw conflict(
               "Idempotency key was already used for a different guest booking",
@@ -537,6 +541,10 @@ export async function bookRemoteGuestAppointment(
       if (otpCheck.alreadyConsumed) {
         return { kind: "OTP_INVALID" as const };
       }
+
+      // Canonical lock order (E-H03 / E-M12): lock SlotInstance BEFORE Patient FOR SHARE
+      // inside matchOrCreatePatientInTx, matching staff/kiosk/waitlist issueTokenForSlot.
+      await lockSlotInstanceForUpdate(tx, input.slotId);
 
       const slot = await tx.slotInstance.findFirst({
         where: {
@@ -685,8 +693,8 @@ export async function bookRemoteGuestAppointment(
   const result = txOutcome;
   const meta = txOutcome.meta;
 
-  // Fire-and-forget notification abstraction (consent-gated; failure never affects committed booking)
-  if (input.smsConsent === true) {
+  // Fire-and-forget notification abstraction (consent-gated; never resend on idempotent replay)
+  if (!result.replayed && input.smsConsent === true) {
     void enqueueWithConsent(tenant, getNotificationProvider(), {
       channel: "SMS",
       recipientMasked: maskPhoneNumber(canonicalPhone),
