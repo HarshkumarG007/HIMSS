@@ -181,7 +181,7 @@ describe("Traps 6 & 7 — Protocol-gated __Host- cookies, dual-name reads, condi
     const logoutRes = await logoutPost();
     expect(logoutRes.status).toBe(200);
     expect(prismaMock.user.updateMany).toHaveBeenCalledWith({
-      where: { id: "u_dual_1" },
+      where: { id: "u_dual_1", sessionVersion: 1 },
       data: { sessionVersion: { increment: 1 } },
     });
     await clearSessionCookie();

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { OtpPurpose } from "@/generated/prisma/client";
+import type { OtpPurpose, Prisma } from "@/generated/prisma/client";
 import { withTenantTransaction } from "@/lib/prisma";
 import { unauthorized, unprocessable } from "@/lib/errors";
 import {
@@ -143,6 +143,166 @@ export async function issueOtpChallenge(
   };
 }
 
+export type OtpVerificationResult =
+  | {
+      ok: true;
+      challengeId: string;
+      provider: string;
+      isDemoStub: boolean;
+      alreadyConsumed: boolean;
+      attempts: number;
+      maxAttempts: number;
+    }
+  | {
+      ok: false;
+      reason: "NOT_FOUND" | "ALREADY_CONSUMED" | "INVALIDATED" | "EXPIRED" | "EXHAUSTED" | "INVALID_CODE";
+    };
+
+/**
+ * Locks and verifies an `OtpChallenge` strictly inside the caller's tenant transaction
+ * (`SELECT ... FOR UPDATE`), without consuming it yet so callers (e.g., guest booking)
+ * can atomically execute cap checks, patient matching, and slot allocation before consumption.
+ *
+ * When `allowConsumedMatch` is true, an already-consumed challenge whose exact
+ * `(challengeId, phoneHash, purpose, subjectUserId, codeHash)` matches returns
+ * `{ ok: true, alreadyConsumed: true }` strictly so callers can safely serve idempotent replays.
+ *
+ * CRITICAL: On `{ ok: false }`, callers MUST allow the transaction to COMMIT (never throw
+ * inside `tx`) so failed `attempts += 1` / `invalidatedAt` updates cannot be rolled back.
+ */
+export async function verifyOtpChallengeInTx(
+  tx: Prisma.TransactionClient,
+  tenant: TenantContext,
+  input: {
+    challengeId: string;
+    phone: string;
+    code: string;
+    purpose: OtpPurpose;
+    subjectUserId?: string | null;
+    allowConsumedMatch?: boolean;
+  }
+): Promise<OtpVerificationResult> {
+  const validTenant = assertValidTenantContext(tenant);
+  const canonicalPhone = normalizeCanonicalPhone(input.phone);
+  const challengeId = input.challengeId.trim();
+  const code = input.code.trim();
+  const subjectUserId = input.subjectUserId ?? null;
+
+  if (!challengeId || !canonicalPhone || !code) {
+    return { ok: false, reason: "NOT_FOUND" };
+  }
+
+  const phoneHash = hashPhoneHmac(canonicalPhone);
+  const expectedHash = computeOtpCodeHash({
+    challengeId,
+    phoneHash,
+    purpose: input.purpose,
+    subjectUserId,
+    code,
+  });
+
+  await tx.$queryRaw`
+    SELECT "id" FROM "OtpChallenge"
+    WHERE "id" = ${challengeId}
+      AND "organizationId" = ${validTenant.organizationId}
+      AND "facilityId" = ${validTenant.facilityId}
+    FOR UPDATE
+  `;
+
+  const row = await tx.otpChallenge.findFirst({
+    where: {
+      id: challengeId,
+      organizationId: validTenant.organizationId,
+      facilityId: validTenant.facilityId,
+    },
+  });
+  if (!row) return { ok: false, reason: "NOT_FOUND" };
+
+  const bindingMatches =
+    row.phoneHash === phoneHash &&
+    row.purpose === input.purpose &&
+    (row.subjectUserId ?? null) === subjectUserId;
+  const codeMatches = bindingMatches && timingSafeHexEqual(row.codeHash, expectedHash);
+
+  if (row.consumedAt) {
+    if (input.allowConsumedMatch && codeMatches) {
+      return {
+        ok: true,
+        challengeId: row.id,
+        provider: row.provider,
+        isDemoStub: row.provider === "DEV_ONLY_OTP_TRANSPORT",
+        alreadyConsumed: true,
+        attempts: row.attempts,
+        maxAttempts: row.maxAttempts,
+      };
+    }
+    return { ok: false, reason: "ALREADY_CONSUMED" };
+  }
+  if (row.invalidatedAt) return { ok: false, reason: "INVALIDATED" };
+
+  const now = new Date();
+  if (row.expiresAt.getTime() <= now.getTime()) {
+    await tx.otpChallenge.update({
+      where: { id: row.id },
+      data: { invalidatedAt: now },
+    });
+    return { ok: false, reason: "EXPIRED" };
+  }
+
+  // Wrong binding (phone, purpose, or user) still counts against attempt budget to deter guessing
+  if (!codeMatches) {
+    const nextAttempts = row.attempts + 1;
+    const exhausted = nextAttempts >= row.maxAttempts;
+    await tx.otpChallenge.update({
+      where: { id: row.id },
+      data: {
+        attempts: nextAttempts,
+        ...(exhausted ? { invalidatedAt: now } : {}),
+      },
+    });
+    return {
+      ok: false,
+      reason: exhausted ? "EXHAUSTED" : "INVALID_CODE",
+    };
+  }
+
+  return {
+    ok: true,
+    challengeId: row.id,
+    provider: row.provider,
+    isDemoStub: row.provider === "DEV_ONLY_OTP_TRANSPORT",
+    alreadyConsumed: false,
+    attempts: row.attempts,
+    maxAttempts: row.maxAttempts,
+  };
+}
+
+/**
+ * Atomically marks a verified, locked `OtpChallenge` as consumed inside the same transaction.
+ */
+export async function consumeOtpChallengeInTx(
+  tx: Prisma.TransactionClient,
+  tenant: TenantContext,
+  challenge: { challengeId: string; attempts: number; maxAttempts: number }
+): Promise<boolean> {
+  const validTenant = assertValidTenantContext(tenant);
+  const now = new Date();
+  const cas = await tx.otpChallenge.updateMany({
+    where: {
+      id: challenge.challengeId,
+      organizationId: validTenant.organizationId,
+      facilityId: validTenant.facilityId,
+      consumedAt: null,
+      invalidatedAt: null,
+    },
+    data: {
+      consumedAt: now,
+      attempts: Math.min(challenge.attempts + 1, challenge.maxAttempts),
+    },
+  });
+  return cas.count === 1;
+}
+
 /**
  * Verifies and atomically consumes a single-use `OtpChallenge` bound strictly to
  * `(organizationId, facilityId, challengeId, phoneHash, purpose, subjectUserId)`.
@@ -162,98 +322,17 @@ export async function verifyAndConsumeOtpChallenge(
   }
 ): Promise<{ challengeId: string; provider: string; isDemoStub: boolean }> {
   const validTenant = assertValidTenantContext(tenant);
-  const canonicalPhone = normalizeCanonicalPhone(input.phone);
-  const challengeId = input.challengeId.trim();
-  const code = input.code.trim();
-  const subjectUserId = input.subjectUserId ?? null;
-
-  if (!challengeId || !canonicalPhone || !code) {
-    throw unauthorized("Invalid or expired verification code");
-  }
-
-  const phoneHash = hashPhoneHmac(canonicalPhone);
-  const expectedHash = computeOtpCodeHash({
-    challengeId,
-    phoneHash,
-    purpose: input.purpose,
-    subjectUserId,
-    code,
-  });
 
   const outcome = await withTenantTransaction(validTenant, async (tx) => {
-    await tx.$queryRaw`
-      SELECT "id" FROM "OtpChallenge"
-      WHERE "id" = ${challengeId}
-        AND "organizationId" = ${validTenant.organizationId}
-        AND "facilityId" = ${validTenant.facilityId}
-      FOR UPDATE
-    `;
-
-    const row = await tx.otpChallenge.findFirst({
-      where: {
-        id: challengeId,
-        organizationId: validTenant.organizationId,
-        facilityId: validTenant.facilityId,
-      },
-    });
-    if (!row) return { ok: false as const, reason: "NOT_FOUND" as const };
-    if (row.consumedAt) return { ok: false as const, reason: "ALREADY_CONSUMED" as const };
-    if (row.invalidatedAt) return { ok: false as const, reason: "INVALIDATED" as const };
-
-    const now = new Date();
-    if (row.expiresAt.getTime() <= now.getTime()) {
-      await tx.otpChallenge.update({
-        where: { id: row.id },
-        data: { invalidatedAt: now },
-      });
-      return { ok: false as const, reason: "EXPIRED" as const };
-    }
-
-    // Wrong binding (phone, purpose, or user) still counts against attempt budget to deter guessing
-    const bindingMatches =
-      row.phoneHash === phoneHash &&
-      row.purpose === input.purpose &&
-      (row.subjectUserId ?? null) === subjectUserId;
-    const codeMatches = bindingMatches && timingSafeHexEqual(row.codeHash, expectedHash);
-
-    if (!codeMatches) {
-      const nextAttempts = row.attempts + 1;
-      const exhausted = nextAttempts >= row.maxAttempts;
-      await tx.otpChallenge.update({
-        where: { id: row.id },
-        data: {
-          attempts: nextAttempts,
-          ...(exhausted ? { invalidatedAt: now } : {}),
-        },
-      });
-      return {
-        ok: false as const,
-        reason: exhausted ? ("EXHAUSTED" as const) : ("INVALID_CODE" as const),
-      };
-    }
-
-    const cas = await tx.otpChallenge.updateMany({
-      where: {
-        id: row.id,
-        organizationId: validTenant.organizationId,
-        facilityId: validTenant.facilityId,
-        consumedAt: null,
-        invalidatedAt: null,
-      },
-      data: {
-        consumedAt: now,
-        attempts: Math.min(row.attempts + 1, row.maxAttempts),
-      },
-    });
-    if (cas.count !== 1) {
-      return { ok: false as const, reason: "ALREADY_CONSUMED" as const };
-    }
-
+    const check = await verifyOtpChallengeInTx(tx, validTenant, input);
+    if (!check.ok) return check;
+    const consumed = await consumeOtpChallengeInTx(tx, validTenant, check);
+    if (!consumed) return { ok: false as const, reason: "ALREADY_CONSUMED" as const };
     return {
       ok: true as const,
-      challengeId: row.id,
-      provider: row.provider,
-      isDemoStub: row.provider === "DEV_ONLY_OTP_TRANSPORT",
+      challengeId: check.challengeId,
+      provider: check.provider,
+      isDemoStub: check.isDemoStub,
     };
   });
 

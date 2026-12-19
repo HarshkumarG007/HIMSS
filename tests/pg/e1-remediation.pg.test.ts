@@ -114,7 +114,19 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
           "x-vercel-forwarded-for": "203.0.113.55",
         },
       });
-      expect(extractClientIp(vercelReq)).toBe("203.0.113.55");
+      const prevVercel = process.env.VERCEL;
+      delete process.env.VERCEL;
+      try {
+        expect(extractClientIp(vercelReq)).toBe("unknown");
+        process.env.VERCEL = "1";
+        expect(extractClientIp(vercelReq)).toBe("203.0.113.55");
+      } finally {
+        if (prevVercel !== undefined) {
+          process.env.VERCEL = prevVercel;
+        } else {
+          delete process.env.VERCEL;
+        }
+      }
     });
 
     it("records every failure atomically under 10x parallel burst (no lost increments)", async () => {

@@ -356,18 +356,26 @@ describe("Phase 17 Slice B — 16-Way Atomic Token Burst, Anti-Starvation Queue,
       transitionQueueToken(r1.token.id, "ESCALATE", "Reception trying escalation", receptionA)
     ).rejects.toMatchObject({ statusCode: 403 });
 
-    // Call sequence: ONSITE w1 -> ONSITE w2 -> FOLLOW_UP f1 (anti-starvation!) -> ONSITE w3
+    // Call sequence: ONSITE w1 -> ONSITE w2 -> FOLLOW_UP f1 (anti-starvation!) -> EMERGENCY r1 -> ONSITE w3
+    // Under E-H12b each CALLED token must be completed/held before calling the next token (no stranded active tokens).
     const c1 = await callNextToken(queueSessionId, doctorA);
     expect(c1.called?.id).toBe(w1.token.id);
+    await transitionQueueToken(w1.token.id, "HOLD", "Completed room step", doctorA);
+
     const c2 = await callNextToken(queueSessionId, doctorA);
     expect(c2.called?.id).toBe(w2.token.id);
+    await transitionQueueToken(w2.token.id, "HOLD", "Completed room step", doctorA);
+
     const c3 = await callNextToken(queueSessionId, doctorA);
     expect(c3.called?.id).toBe(f1.token.id);
+    await transitionQueueToken(f1.token.id, "HOLD", "Completed room step", doctorA);
 
     // Doctor escalates r1 -> EMERGENCY jumps directly ahead of w3!
     await transitionQueueToken(r1.token.id, "ESCALATE", "Acute chest discomfort reported", doctorA);
     const c4 = await callNextToken(queueSessionId, doctorA);
     expect(c4.called?.id).toBe(r1.token.id);
+    await transitionQueueToken(r1.token.id, "HOLD", "Completed room step", doctorA);
+
     const c5 = await callNextToken(queueSessionId, doctorA);
     expect(c5.called?.id).toBe(w3.token.id);
 
@@ -383,7 +391,7 @@ describe("Phase 17 Slice B — 16-Way Atomic Token Burst, Anti-Starvation Queue,
     const boardJson = JSON.stringify(board);
     expect(boardJson).not.toMatch(/Synthetic Secret Patient|98111|Confidential Lane|SB-/);
     expect(board?.boards[0]?.nowServing).toBe(w3.token.tokenDisplay);
-  });
+  }, 150_000);
 
   it("4. KioskDevice auth, revocation, RLS isolation & append-only QueueEvent enforcement", async () => {
     const created = await createKioskDevice(

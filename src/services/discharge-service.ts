@@ -3,6 +3,7 @@ import {
   lockAdmissionForUpdate,
   lockBedForUpdate,
   lockBillByAdmissionForUpdate,
+  lockPatientForShare,
 } from "@/lib/db-locks";
 import {
   badRequest,
@@ -189,6 +190,8 @@ export async function processDischarge(
     }
 
     await lockBedForUpdate(tx, admission.bedId);
+    // Serialize against concurrent unmerge/merge checks on Patient (E-M12).
+    await lockPatientForShare(tx, tenant, admission.patientId);
 
     const discharge = await tx.discharge.create({
       data: {

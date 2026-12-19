@@ -104,7 +104,7 @@ describe("Server-side session revocation", () => {
     const res = await logoutPost();
     expect(res.status).toBe(200);
     expect(prismaMock.user.updateMany).toHaveBeenCalledWith({
-      where: { id: "u_1" },
+      where: { id: "u_1", sessionVersion: 2 },
       data: { sessionVersion: { increment: 1 } },
     });
     expect(cookieStore.has(SESSION_COOKIE_NAME)).toBe(false);

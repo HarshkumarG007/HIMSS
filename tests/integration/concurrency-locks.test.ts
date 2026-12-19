@@ -206,10 +206,12 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
     );
 
     expect(res.admission.status).toBe("DISCHARGED");
-    expect(lockCalls).toHaveLength(3);
+    expect(lockCalls).toHaveLength(4);
     expect(lockCalls[0]).toContain('FROM "Bill" WHERE "admissionId"');
     expect(lockCalls[1]).toContain('FROM "Admission" WHERE "id"');
     expect(lockCalls[2]).toContain('FROM "Bed" WHERE "id"');
+    expect(lockCalls[3]).toContain('FROM "Patient"');
+    expect(lockCalls[3]).toContain("FOR SHARE");
   });
 
   it("locks Bill row before mutating bill items or recording concurrent payments (no double payment)", async () => {

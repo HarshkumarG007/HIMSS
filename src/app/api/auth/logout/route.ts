@@ -27,7 +27,7 @@ export async function POST() {
           },
           async (tx) => {
             await tx.user.updateMany({
-              where: { id: payload.sub },
+              where: { id: payload.sub, sessionVersion: payload.ver ?? 1 },
               data: { sessionVersion: { increment: 1 } },
             });
           }

@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Stethoscope, Plus, Trash2, AlertCircle, CheckCircle2, ShieldAlert } from "lucide-react";
-import { ClientApiError, apiFetch } from "@/lib/client-api";
+import { ClientApiError, apiFetch, isAbortError } from "@/lib/client-api";
 import { formatDateTime } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SkeletonTable } from "@/components/LoadingSkeleton";
@@ -51,6 +51,29 @@ interface AllergyConflictState {
   staleMessage?: string;
 }
 
+interface PatientBannerInfo {
+  id: string;
+  uhid: string;
+  fullName: string;
+  ageYears: number;
+  gender: string;
+}
+
+interface ActiveAllergySummary {
+  id: string;
+  allergen: string;
+  severity: string;
+  reaction: string | null;
+}
+
+const EMPTY_PRESCRIPTION_ROW: PrescriptionRow = {
+  medicineName: "",
+  dosage: "",
+  frequency: "",
+  duration: "",
+  instructions: "",
+};
+
 function ConsultationsContent() {
   const searchParams = useSearchParams();
   const initialApptId = searchParams.get("appointmentId") || "";
@@ -61,13 +84,20 @@ function ConsultationsContent() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  const [detailErrorState, setDetailErrorState] = useState<{ id: string; message: string } | null>(null);
+  const [loadedAppointmentId, setLoadedAppointmentId] = useState<string | null>(null);
+  const [patientBanner, setPatientBanner] = useState<PatientBannerInfo | null>(null);
+  const [activeAllergies, setActiveAllergies] = useState<ActiveAllergySummary[] | null>(null);
+  const [allergyLoadError, setAllergyLoadError] = useState<string | null>(null);
+  const detailRequestSeqRef = useRef(0);
+
   const [symptoms, setSymptoms] = useState("");
   const [diagnosis, setDiagnosis] = useState("");
   const [icd10Code, setIcd10Code] = useState("");
   const [notes, setNotes] = useState("");
   const [advice, setAdvice] = useState("");
   const [prescriptions, setPrescriptions] = useState<PrescriptionRow[]>([
-    { medicineName: "", dosage: "", frequency: "", duration: "", instructions: "" },
+    { ...EMPTY_PRESCRIPTION_ROW },
   ]);
   const [saving, setSaving] = useState(false);
 
@@ -81,6 +111,23 @@ function ConsultationsContent() {
     setAllergyAckChecked(false);
     setAllergyAckReason("");
   }, []);
+
+  const resetConsultationForm = useCallback(() => {
+    resetAllergyAck();
+    setSymptoms("");
+    setDiagnosis("");
+    setIcd10Code("");
+    setNotes("");
+    setAdvice("");
+    setPrescriptions([{ ...EMPTY_PRESCRIPTION_ROW }]);
+    setPatientBanner(null);
+    setActiveAllergies(null);
+    setAllergyLoadError(null);
+    setLoadedAppointmentId(null);
+    setDetailErrorState(null);
+    setError(null);
+    setSuccess(null);
+  }, [resetAllergyAck]);
 
   const [refreshTick, setRefreshTick] = useState(0);
 
@@ -118,9 +165,15 @@ function ConsultationsContent() {
   );
 
   useEffect(() => {
+    const seq = ++detailRequestSeqRef.current;
     if (!selectedId) return;
+
+    const controller = new AbortController();
+
     apiFetch<{
       appointment: {
+        id: string;
+        patient: PatientBannerInfo;
         consultation: {
           symptoms: string;
           diagnosis: string;
@@ -136,10 +189,15 @@ function ConsultationsContent() {
           }>;
         } | null;
       };
-    }>(`/api/appointments/${selectedId}`)
+    }>(`/api/appointments/${selectedId}`, { signal: controller.signal })
       .then((d) => {
+        if (controller.signal.aborted || seq !== detailRequestSeqRef.current) return;
+        const appt = d.appointment;
         resetAllergyAck();
-        const c = d.appointment.consultation;
+        setPatientBanner(appt.patient);
+        setActiveAllergies(null);
+        setAllergyLoadError(null);
+        const c = appt.consultation;
         if (c) {
           setSymptoms(c.symptoms);
           setDiagnosis(c.diagnosis);
@@ -155,15 +213,7 @@ function ConsultationsContent() {
                   duration: p.duration,
                   instructions: p.instructions ?? "",
                 }))
-              : [
-                  {
-                    medicineName: "",
-                    dosage: "",
-                    frequency: "",
-                    duration: "",
-                    instructions: "",
-                  },
-                ]
+              : [{ ...EMPTY_PRESCRIPTION_ROW }]
           );
         } else {
           setSymptoms("");
@@ -171,18 +221,63 @@ function ConsultationsContent() {
           setIcd10Code("");
           setNotes("");
           setAdvice("");
-          setPrescriptions([
-            {
-              medicineName: "",
-              dosage: "",
-              frequency: "",
-              duration: "",
-              instructions: "",
-            },
-          ]);
+          setPrescriptions([{ ...EMPTY_PRESCRIPTION_ROW }]);
         }
+        setLoadedAppointmentId(selectedId);
+        setDetailErrorState(null);
+
+        // Load active allergies proactively for persistent PatientIdentityBanner (CH-01 / E-C01)
+        apiFetch<{
+          allergies: Array<{
+            id: string;
+            allergen: string;
+            severity: string;
+            reaction: string | null;
+            status: string;
+          }>;
+        }>(`/api/patients/${appt.patient.id}/allergies`, { signal: controller.signal })
+          .then((al) => {
+            if (controller.signal.aborted || seq !== detailRequestSeqRef.current) return;
+            setActiveAllergies(
+              al.allergies
+                .filter((a) => a.status === "ACTIVE")
+                .map(({ id, allergen, severity, reaction }) => ({
+                  id,
+                  allergen,
+                  severity,
+                  reaction,
+                }))
+            );
+            setAllergyLoadError(null);
+          })
+          .catch((alErr) => {
+            if (isAbortError(alErr) || controller.signal.aborted || seq !== detailRequestSeqRef.current) {
+              return;
+            }
+            setActiveAllergies(null);
+            setAllergyLoadError(
+              alErr instanceof Error ? alErr.message : "Could not load active allergies"
+            );
+          });
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (isAbortError(err) || controller.signal.aborted || seq !== detailRequestSeqRef.current) {
+          return;
+        }
+        setLoadedAppointmentId(null);
+        setPatientBanner(null);
+        setDetailErrorState({
+          id: selectedId,
+          message:
+            err instanceof Error
+              ? `Could not load patient consultation details: ${err.message}`
+              : "Could not load patient consultation details.",
+        });
+      });
+
+    return () => {
+      controller.abort();
+    };
   }, [selectedId, resetAllergyAck]);
 
   function addPrescriptionRow() {
@@ -211,7 +306,10 @@ function ConsultationsContent() {
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedId) return;
+    if (!selectedId || detailLoading || detailError || loadedAppointmentId !== selectedId) {
+      setError("Patient consultation details are still loading or failed to load. Please retry before saving.");
+      return;
+    }
 
     if (allergyConflict && (!allergyAckChecked || allergyAckReason.trim().length < 5)) {
       setError(
@@ -292,7 +390,13 @@ function ConsultationsContent() {
   }
 
   const selectedAppt = appointments.find((a) => a.id === selectedId);
+  const detailError =
+    selectedId && detailErrorState?.id === selectedId ? detailErrorState.message : null;
+  const detailLoading =
+    Boolean(selectedId) && loadedAppointmentId !== selectedId && !detailError;
   const isConsultationLocked = selectedAppt?.status === "COMPLETED";
+  const isFormBlocked =
+    detailLoading || Boolean(detailError) || loadedAppointmentId !== selectedId;
 
   return (
     <div className="space-y-6">
@@ -355,7 +459,7 @@ function ConsultationsContent() {
                   key={a.id}
                   type="button"
                   onClick={() => {
-                    resetAllergyAck();
+                    resetConsultationForm();
                     setSelectedId(a.id);
                   }}
                   className={`w-full rounded-lg border p-3 text-left text-xs transition ${
@@ -385,17 +489,68 @@ function ConsultationsContent() {
             className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2"
           >
             {selectedAppt && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-                <div>
-                  <h2 className="text-base font-semibold text-slate-900">
-                    {selectedAppt.patient.fullName} ({selectedAppt.patient.uhid})
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    {selectedAppt.doctor.name} • {selectedAppt.department} •{" "}
-                    {formatDateTime(selectedAppt.scheduledAt)}
-                  </p>
+              <div className="space-y-2 border-b border-slate-200 pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-semibold text-slate-900">
+                      {selectedAppt.patient.fullName} ({selectedAppt.patient.uhid})
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      {patientBanner && patientBanner.id === selectedAppt.patient.id
+                        ? `${patientBanner.ageYears} yrs • ${patientBanner.gender} • `
+                        : ""}
+                      {selectedAppt.doctor.name} • {selectedAppt.department} •{" "}
+                      {formatDateTime(selectedAppt.scheduledAt)}
+                    </p>
+                  </div>
+                  <StatusBadge status={selectedAppt.status} />
                 </div>
-                <StatusBadge status={selectedAppt.status} />
+                {detailLoading && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="text-xs text-slate-500"
+                  >
+                    Loading patient record &amp; active allergies...
+                  </div>
+                )}
+                {detailError && (
+                  <div
+                    role="alert"
+                    className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+                  >
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span>{detailError} Saving is disabled until the record loads cleanly.</span>
+                  </div>
+                )}
+                {!detailLoading && !detailError && allergyLoadError && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800"
+                  >
+                    Allergy banner unavailable: {allergyLoadError}. Verify allergies in Patient 360 before prescribing.
+                  </div>
+                )}
+                {!detailLoading && !detailError && activeAllergies && (
+                  <div
+                    className={`rounded-lg border px-3 py-1.5 text-xs ${
+                      activeAllergies.length > 0
+                        ? "border-red-200 bg-red-50 text-red-800"
+                        : "border-slate-200 bg-slate-50 text-slate-600"
+                    }`}
+                  >
+                    {activeAllergies.length > 0 ? (
+                      <span className="font-semibold">
+                        Active Allergies:{" "}
+                        {activeAllergies
+                          .map((a) => `${a.allergen} (${a.severity})`)
+                          .join(", ")}
+                      </span>
+                    ) : (
+                      <span>No active allergies documented (verify verbally with patient).</span>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -663,7 +818,7 @@ function ConsultationsContent() {
               ) : (
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || isFormBlocked}
                   className={`rounded-lg px-5 py-2.5 text-sm font-medium text-white disabled:opacity-60 ${
                     allergyConflict
                       ? "bg-red-700 hover:bg-red-800"

@@ -981,6 +981,21 @@ export async function callNextToken(queueSessionId: string, actor: Authenticated
       throw conflict(`Queue session is ${session.status.toLowerCase()}`, "QUEUE_SESSION_NOT_OPEN");
     }
 
+    // Prevent stranding an already CALLED or IN_CONSULTATION token (E-H12b).
+    const activeToken = await tx.queueToken.findFirst({
+      where: {
+        queueSessionId: session.id,
+        status: { in: ["CALLED", "IN_CONSULTATION"] },
+      },
+      select: { id: true, tokenDisplay: true, status: true },
+    });
+    if (activeToken) {
+      throw conflict(
+        `Token ${activeToken.tokenDisplay} is currently ${activeToken.status}. Complete, hold, or mark it no-show before calling the next token.`,
+        "ACTIVE_TOKEN_EXISTS"
+      );
+    }
+
     const waiting = await tx.queueToken.findMany({
       where: { queueSessionId: session.id, status: "WAITING" },
     });
@@ -1145,14 +1160,41 @@ export async function transitionQueueToken(
         tokenPatch.checkedInAt = token.checkedInAt ?? now;
         eventType = "RESUMED";
         break;
-      case "START_CONSULT":
+      case "START_CONSULT": {
         nextStatus = "IN_CONSULTATION";
         assertTokenTransitionAllowed(token.status, nextStatus);
+        const otherActive = await tx.queueToken.findFirst({
+          where: {
+            queueSessionId: session.id,
+            id: { not: token.id },
+            status: "IN_CONSULTATION",
+          },
+          select: { id: true, tokenDisplay: true },
+        });
+        if (otherActive) {
+          throw conflict(
+            `Token ${otherActive.tokenDisplay} is already IN_CONSULTATION. Complete or hold it before starting another consultation.`,
+            "ACTIVE_CONSULT_EXISTS"
+          );
+        }
+        if (session.currentTokenId && session.currentTokenId !== token.id) {
+          const current = await tx.queueToken.findUnique({
+            where: { id: session.currentTokenId },
+            select: { id: true, tokenDisplay: true, status: true },
+          });
+          if (current && (current.status === "CALLED" || current.status === "IN_CONSULTATION")) {
+            throw conflict(
+              `Token ${current.tokenDisplay} is currently ${current.status}. Complete, hold, or mark it no-show first.`,
+              "ACTIVE_TOKEN_EXISTS"
+            );
+          }
+        }
         tokenPatch.status = nextStatus;
         tokenPatch.consultStartedAt = now;
         sessionPatch.currentTokenId = token.id;
         eventType = "CONSULT_STARTED";
         break;
+      }
       case "COMPLETE": {
         nextStatus = "COMPLETED";
         assertTokenTransitionAllowed(token.status, nextStatus);

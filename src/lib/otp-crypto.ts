@@ -36,13 +36,26 @@ function resolveHmacKey(purpose: "phone" | "otp"): Buffer {
     .digest();
 }
 
+export type PhoneHashDomain = "otp_phone" | "guest_ref" | "audit_dup_phone";
+
+const PHONE_DOMAIN_PREFIX: Record<PhoneHashDomain, string> = {
+  // Keeps `otp_phone` prefix identical to pre-E1 `OtpChallenge` / `NotificationConsent` hashes
+  otp_phone: "phone",
+  guest_ref: "guest-ref",
+  audit_dup_phone: "audit-dup-phone",
+};
+
 /**
- * Keyed HMAC-SHA256 hash of canonical E.164/normalized phone number.
- * Eliminates rainbow-table reversal against 10-digit Indian mobile numbers.
+ * Keyed, domain-separated HMAC-SHA256 hash of a canonical normalized phone number.
+ * Eliminates rainbow-table reversal against 10-digit Indian mobile numbers and
+ * prevents cross-table hash correlation across OTP, booking-cap, and audit logs.
  */
-export function hashPhoneHmac(canonicalPhone: string): string {
+export function hashPhoneHmac(
+  canonicalPhone: string,
+  domain: PhoneHashDomain = "otp_phone"
+): string {
   return createHmac("sha256", resolveHmacKey("phone"))
-    .update(`phone:${canonicalPhone.trim()}`, "utf8")
+    .update(`${PHONE_DOMAIN_PREFIX[domain]}:${canonicalPhone.trim()}`, "utf8")
     .digest("hex");
 }
 

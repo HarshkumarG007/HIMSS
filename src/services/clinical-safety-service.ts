@@ -331,6 +331,9 @@ export async function createConsultationAmendment(
       throw forbidden("Doctors may only append amendments to their own signed consultations");
     }
 
+    // Serialize against concurrent unmerge/merge checks on Patient (E-M12).
+    await lockPatientForShare(tx, tenant, consult.patientId);
+
     const amendment = await tx.consultationAmendment.create({
       data: {
         organizationId: tenant.organizationId,

@@ -13,6 +13,7 @@ import {
   conflict,
   forbidden,
   notFound,
+  unauthorized,
   unprocessable,
 } from "@/lib/errors";
 import { getIstYear } from "@/lib/ist";
@@ -20,19 +21,23 @@ import type { AuthenticatedKioskDevice } from "@/lib/kiosk-auth";
 import { getNotificationProvider } from "@/lib/notification-provider";
 import { hashPhoneHmac, maskPhoneNumber } from "@/lib/otp-crypto";
 import { normalizeCanonicalName, normalizeCanonicalPhone } from "@/lib/patient-identity";
-import { issueOtpChallenge, verifyAndConsumeOtpChallenge } from "@/services/otp-service";
-import { enqueueWithConsent, recordNotificationConsent } from "@/services/notification-consent-service";
+import {
+  consumeOtpChallengeInTx,
+  issueOtpChallenge,
+  verifyOtpChallengeInTx,
+} from "@/services/otp-service";
+import { enqueueWithConsent, recordNotificationConsentInTx } from "@/services/notification-consent-service";
 import {
   assertTokenTransitionAllowed,
   hashOpaqueToken,
   isReleasableTerminalStatus,
 } from "@/lib/queue-policy";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
-import { enforceActorRateLimit } from "@/lib/rate-limit";
+import { enforceActorRateLimit, enforceClientIpRateLimit } from "@/lib/rate-limit";
 import { requireTenantContext } from "@/lib/tenant";
 import { assertIanaTimezone, getLocalDateKey } from "@/lib/timezone";
 import { formatUhid, nextUhidSequence } from "@/lib/uhid";
-import { issueTokenForSlot } from "./queue-service";
+import { issueTokenForSlot, issueTokenForSlotInTx, withRetryableQueueTx } from "./queue-service";
 
 interface ActiveFacilityRow {
   organization_id: string;
@@ -86,7 +91,8 @@ function slotBucketDecrement(
  *    AuditLog commits cleanly outside the thrown 409 STAFF_VERIFICATION_REQUIRED error.
  *  - No match -> create a new Patient record inside the facility tenant transaction.
  */
-async function matchOrCreatePatient(
+async function matchOrCreatePatientInTx(
+  tx: Prisma.TransactionClient,
   tenant: { organizationId: string; facilityId: string },
   input: {
     fullName: string;
@@ -96,74 +102,48 @@ async function matchOrCreatePatient(
   },
   source: "KIOSK" | "REMOTE_GUEST",
   kioskDeviceId?: string | null
-): Promise<{ patientId: string; matchOutcome: "MATCHED" | "CREATED" }> {
+): Promise<{ status: "MATCHED" | "CREATED"; patientId: string } | { status: "NEEDS_REVIEW" }> {
   const canonicalName = normalizeCanonicalName(input.fullName);
   const canonicalPhone = normalizeCanonicalPhone(input.phone);
   if (!canonicalName || !canonicalPhone) {
     throw unprocessable("Valid patient name and mobile number are required");
   }
 
-  const outcome = await withTenantTransaction(tenant, async (tx) => {
-    await lockPatientIdentity(tx, canonicalName, canonicalPhone);
+  await lockPatientIdentity(tx, canonicalName, canonicalPhone);
 
-    const exact = await tx.patient.findFirst({
-      where: {
-        organizationId: tenant.organizationId,
-        facilityId: tenant.facilityId,
-        canonicalName,
-        canonicalPhone,
-        mergedIntoPatientId: null,
-      },
-      orderBy: { createdAt: "asc" },
+  const exact = await tx.patient.findFirst({
+    where: {
+      organizationId: tenant.organizationId,
+      facilityId: tenant.facilityId,
+      canonicalName,
+      canonicalPhone,
+      mergedIntoPatientId: null,
+    },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, mergedIntoPatientId: true },
+  });
+  if (exact) {
+    await lockPatientForShare(tx, tenant, exact.id);
+    const lockedExact = await tx.patient.findFirst({
+      where: { id: exact.id, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
       select: { id: true, mergedIntoPatientId: true },
     });
-    if (exact) {
-      await lockPatientForShare(tx, tenant, exact.id);
-      const lockedExact = await tx.patient.findFirst({
-        where: { id: exact.id, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
-        select: { id: true, mergedIntoPatientId: true },
-      });
-      if (lockedExact && !lockedExact.mergedIntoPatientId) {
-        return { status: "MATCHED" as const, patientId: lockedExact.id };
-      }
-      if (lockedExact?.mergedIntoPatientId) {
-        const primaryId = lockedExact.mergedIntoPatientId;
-        await lockPatientForShare(tx, tenant, primaryId);
-        const primary = await tx.patient.findFirst({
-          where: {
-            id: primaryId,
-            organizationId: tenant.organizationId,
-            facilityId: tenant.facilityId,
-            mergedIntoPatientId: null,
-          },
-          select: { id: true },
-        });
-        if (primary) {
-          return { status: "MATCHED" as const, patientId: primary.id };
-        }
-        return { status: "NEEDS_REVIEW" as const };
-      }
+    if (lockedExact && !lockedExact.mergedIntoPatientId) {
+      return { status: "MATCHED" as const, patientId: lockedExact.id };
     }
-
-    const mergedExact = await tx.patient.findFirst({
-      where: {
-        organizationId: tenant.organizationId,
-        facilityId: tenant.facilityId,
-        canonicalName,
-        canonicalPhone,
-        mergedIntoPatientId: { not: null },
-      },
-      orderBy: { createdAt: "asc" },
-      select: { id: true, mergedIntoPatientId: true },
-    });
-    if (mergedExact?.mergedIntoPatientId) {
-      const pair = [mergedExact.id, mergedExact.mergedIntoPatientId].sort();
-      for (const pid of pair) {
-        await lockPatientForShare(tx, tenant, pid);
+    if (lockedExact?.mergedIntoPatientId) {
+      const primaryId = lockedExact.mergedIntoPatientId;
+      // Enforce ascending lock order (E-M12): never request a smaller Patient ID while holding exact.id.
+      if (primaryId < exact.id) {
+        throw conflict(
+          "Patient record was merged concurrently; please retry",
+          "PATIENT_MERGED"
+        );
       }
+      await lockPatientForShare(tx, tenant, primaryId);
       const primary = await tx.patient.findFirst({
         where: {
-          id: mergedExact.mergedIntoPatientId,
+          id: primaryId,
           organizationId: tenant.organizationId,
           facilityId: tenant.facilityId,
           mergedIntoPatientId: null,
@@ -175,72 +155,119 @@ async function matchOrCreatePatient(
       }
       return { status: "NEEDS_REVIEW" as const };
     }
+  }
 
-    const samePhone = await tx.patient.findFirst({
-      where: {
-        organizationId: tenant.organizationId,
-        facilityId: tenant.facilityId,
-        canonicalPhone,
-      },
-      select: { id: true },
-    });
-    if (samePhone) {
-      await tx.auditLog.create({
-        data: {
-          organizationId: tenant.organizationId,
-          facilityId: tenant.facilityId,
-          actorUserId: null,
-          action: "SELF_SERVICE_DUPLICATE_FLAGGED",
-          entityType: "Patient",
-          entityId: samePhone.id,
-          details: {
-            source,
-            kioskDeviceId: kioskDeviceId ?? null,
-            phoneHash: hashOpaqueToken(canonicalPhone),
-          },
-        },
-      });
-      return { status: "NEEDS_REVIEW" as const };
+  const mergedExact = await tx.patient.findFirst({
+    where: {
+      organizationId: tenant.organizationId,
+      facilityId: tenant.facilityId,
+      canonicalName,
+      canonicalPhone,
+      mergedIntoPatientId: { not: null },
+    },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, mergedIntoPatientId: true },
+  });
+  if (mergedExact?.mergedIntoPatientId) {
+    const pair = [mergedExact.id, mergedExact.mergedIntoPatientId].sort();
+    for (const pid of pair) {
+      await lockPatientForShare(tx, tenant, pid);
     }
-
-    const year = getIstYear();
-    const seq = await nextUhidSequence(tx, year);
-    const uhid = formatUhid(year, seq);
-    const created = await tx.patient.create({
-      data: {
+    const primary = await tx.patient.findFirst({
+      where: {
+        id: mergedExact.mergedIntoPatientId,
         organizationId: tenant.organizationId,
         facilityId: tenant.facilityId,
-        uhid,
-        fullName: input.fullName.trim(),
-        canonicalName,
-        ageYears: input.ageYears,
-        gender: input.gender,
-        phone: input.phone.trim(),
-        canonicalPhone,
-        address: "To be verified at Reception",
-        emergencyContactName: "To be provided at Reception",
-        emergencyContactPhone: input.phone.trim(),
+        mergedIntoPatientId: null,
       },
       select: { id: true },
     });
+    if (primary) {
+      return { status: "MATCHED" as const, patientId: primary.id };
+    }
+    return { status: "NEEDS_REVIEW" as const };
+  }
 
+  const samePhone = await tx.patient.findFirst({
+    where: {
+      organizationId: tenant.organizationId,
+      facilityId: tenant.facilityId,
+      canonicalPhone,
+    },
+    select: { id: true },
+  });
+  if (samePhone) {
     await tx.auditLog.create({
       data: {
         organizationId: tenant.organizationId,
         facilityId: tenant.facilityId,
         actorUserId: null,
-        action: "SELF_SERVICE_PATIENT_CREATED",
+        action: "SELF_SERVICE_DUPLICATE_FLAGGED",
         entityType: "Patient",
-        entityId: created.id,
+        entityId: samePhone.id,
         details: {
           source,
           kioskDeviceId: kioskDeviceId ?? null,
-          uhid,
+          phoneHash: hashPhoneHmac(canonicalPhone, "audit_dup_phone"),
         },
       },
     });
-    return { status: "CREATED" as const, patientId: created.id };
+    return { status: "NEEDS_REVIEW" as const };
+  }
+
+  const year = getIstYear();
+  const seq = await nextUhidSequence(tx, year);
+  const uhid = formatUhid(year, seq);
+  const created = await tx.patient.create({
+    data: {
+      organizationId: tenant.organizationId,
+      facilityId: tenant.facilityId,
+      uhid,
+      fullName: input.fullName.trim(),
+      canonicalName,
+      ageYears: input.ageYears,
+      gender: input.gender,
+      phone: input.phone.trim(),
+      canonicalPhone,
+      address: "To be verified at Reception",
+      emergencyContactName: "To be provided at Reception",
+      emergencyContactPhone: input.phone.trim(),
+    },
+    select: { id: true },
   });
+
+  await tx.auditLog.create({
+    data: {
+      organizationId: tenant.organizationId,
+      facilityId: tenant.facilityId,
+      actorUserId: null,
+      action: "SELF_SERVICE_PATIENT_CREATED",
+      entityType: "Patient",
+      entityId: created.id,
+      details: {
+        source,
+        kioskDeviceId: kioskDeviceId ?? null,
+        uhid,
+      },
+    },
+  });
+  return { status: "CREATED" as const, patientId: created.id };
+}
+
+async function matchOrCreatePatient(
+  tenant: { organizationId: string; facilityId: string },
+  input: {
+    fullName: string;
+    phone: string;
+    ageYears: number;
+    gender: Gender;
+  },
+  source: "KIOSK" | "REMOTE_GUEST",
+  kioskDeviceId?: string | null
+): Promise<{ patientId: string; matchOutcome: "MATCHED" | "CREATED" }> {
+  const outcome = await withTenantTransaction(tenant, (tx) =>
+    matchOrCreatePatientInTx(tx, tenant, input, source, kioskDeviceId)
+  );
 
   if (outcome.status === "NEEDS_REVIEW") {
     throw conflict(
@@ -389,7 +416,7 @@ export async function sendGuestVerificationChallenge(
   rejectIfHoneypotFilled(input.honeypot);
   const canonicalPhone = normalizeCanonicalPhone(input.phone);
   const phoneHash = hashPhoneHmac(canonicalPhone).slice(0, 24);
-  await enforceActorRateLimit(ip, "guest_otp_ip", 20, 10 * 60_000);
+  await enforceClientIpRateLimit(ip, "guest_otp_ip", 20, 10 * 60_000);
   await enforceActorRateLimit(phoneHash, "guest_otp_phone", 6, 10 * 60_000);
 
   const fac = await resolveFacilityOrThrow(input.facilityCode);
@@ -424,158 +451,239 @@ export async function bookRemoteGuestAppointment(
 ) {
   rejectIfHoneypotFilled(input.honeypot);
   const canonicalPhone = normalizeCanonicalPhone(input.phone);
-  const guestRefHash = hashOpaqueToken(canonicalPhone);
+  const guestRefHash = hashPhoneHmac(canonicalPhone, "guest_ref");
   const ratePhoneKey = hashPhoneHmac(canonicalPhone).slice(0, 24);
 
-  await enforceActorRateLimit(ip, "guest_book_ip", 25, 10 * 60_000);
+  await enforceClientIpRateLimit(ip, "guest_book_ip", 25, 10 * 60_000);
   await enforceActorRateLimit(ratePhoneKey, "guest_book_phone", 8, 10 * 60_000);
 
   const fac = await resolveFacilityOrThrow(input.facilityCode);
   const tenant = { organizationId: fac.organization_id, facilityId: fac.facility_id };
 
-  const check = await verifyAndConsumeOtpChallenge(tenant, {
-    challengeId: input.challengeId,
-    phone: canonicalPhone,
-    code: input.verificationCode,
-    purpose: "GUEST_BOOKING",
-  });
-
-  if (input.smsConsent !== undefined) {
-    await recordNotificationConsent(tenant, {
-      phone: canonicalPhone,
-      channel: "SMS",
-      optedIn: input.smsConsent,
-      consentSource: "GUEST_BOOKING_FORM",
-    });
-  }
-  if (input.whatsappConsent !== undefined) {
-    await recordNotificationConsent(tenant, {
-      phone: canonicalPhone,
-      channel: "WHATSAPP",
-      optedIn: input.whatsappConsent,
-      consentSource: "GUEST_BOOKING_FORM",
-    });
-  }
-
-  // Enforce per-phone active booking cap atomically (serialized per facility + guestRefHash).
-  // NEVER skip the cap merely because a fresh `idempotencyKey` was supplied — only allow
-  // exact replay of an already-committed booking!
-  await withTenantTransaction(tenant, async (tx) => {
-    const capLockKey = `guest_cap:${tenant.facilityId}:${guestRefHash}`;
-    await tx.$queryRaw`
-      SELECT 1 AS locked
-      FROM (SELECT pg_advisory_xact_lock(hashtextextended(${capLockKey}, 0))) AS _cap_lock
-    `;
-
-    if (input.idempotencyKey) {
-      const prior = await tx.appointment.findUnique({
-        where: {
-          facilityId_idempotencyKey: {
-            facilityId: tenant.facilityId,
-            idempotencyKey: input.idempotencyKey,
-          },
-        },
-        select: { id: true },
+  // Single atomic transaction (E-H03):
+  //   OtpChallenge FOR UPDATE -> guest_cap advisory lock -> idempotency replay check
+  //   -> active booking cap check -> matchOrCreatePatientInTx -> issueTokenForSlotInTx
+  //   -> consumeOtpChallengeInTx -> recordNotificationConsentInTx.
+  // Failed OTP attempts & duplicate-flag audits return (never throw inside tx) so they COMMIT,
+  // while SLOT_FULL / cap errors roll back leaving OTP unconsumed and consent untouched.
+  const txOutcome = await withRetryableQueueTx(() =>
+    withTenantTransaction(tenant, async (tx) => {
+      const otpCheck = await verifyOtpChallengeInTx(tx, tenant, {
+        challengeId: input.challengeId,
+        phone: canonicalPhone,
+        code: input.verificationCode,
+        purpose: "GUEST_BOOKING",
+        allowConsumedMatch: Boolean(input.idempotencyKey?.trim()),
       });
-      if (prior) return;
-    }
+      if (!otpCheck.ok) {
+        return { kind: "OTP_INVALID" as const };
+      }
 
-    const slot = await tx.slotInstance.findFirst({
-      where: {
-        id: input.slotId,
-        organizationId: tenant.organizationId,
-        facilityId: tenant.facilityId,
-      },
-      select: { departmentId: true },
-    });
-    const deptPol = slot
-      ? await tx.priorityPolicy.findFirst({
-          where: {
-            organizationId: tenant.organizationId,
-            facilityId: tenant.facilityId,
-            departmentId: slot.departmentId,
-            active: true,
-          },
-          select: { maxActiveGuestBookingsPerPhone: true },
-        })
-      : null;
-    const facPol = !deptPol
-      ? await tx.priorityPolicy.findFirst({
-          where: {
-            organizationId: tenant.organizationId,
-            facilityId: tenant.facilityId,
-            departmentId: null,
-            active: true,
-          },
-          select: { maxActiveGuestBookingsPerPhone: true },
-        })
-      : null;
-    const maxActive =
-      deptPol?.maxActiveGuestBookingsPerPhone ??
-      facPol?.maxActiveGuestBookingsPerPhone ??
-      2;
+      const capLockKey = `guest_cap:${tenant.facilityId}:${guestRefHash}`;
+      await tx.$queryRaw`
+        SELECT 1 AS locked
+        FROM (SELECT pg_advisory_xact_lock(hashtextextended(${capLockKey}, 0))) AS _cap_lock
+      `;
 
-    const activeCount = await tx.appointment.count({
-      where: {
-        organizationId: tenant.organizationId,
-        facilityId: tenant.facilityId,
-        channel: "REMOTE_GUEST",
-        guestRefHash,
-        status: { in: ["BOOKED", "CONFIRMED", "CHECKED_IN"] },
-      },
-    });
-    if (activeCount >= maxActive) {
-      throw conflict(
-        `Maximum active guest bookings (${maxActive}) reached for this mobile number`,
-        "GUEST_BOOKING_CAP_REACHED"
+      const cleanIdemKey = input.idempotencyKey?.trim() || null;
+      if (cleanIdemKey) {
+        const prior = await tx.appointment.findUnique({
+          where: {
+            facilityId_idempotencyKey: {
+              facilityId: tenant.facilityId,
+              idempotencyKey: cleanIdemKey,
+            },
+          },
+          include: { queueToken: true },
+        });
+        if (prior) {
+          if (
+            prior.guestRefHash !== guestRefHash ||
+            prior.slotId !== input.slotId ||
+            prior.visitType !== input.visitType ||
+            prior.reason !== input.reason.trim()
+          ) {
+            throw conflict(
+              "Idempotency key was already used for a different guest booking",
+              "IDEMPOTENCY_KEY_MISMATCH"
+            );
+          }
+          if (!prior.queueToken) {
+            throw conflict("Prior appointment exists without queue token", "INCOMPLETE_PRIOR_TOKEN");
+          }
+          const meta = await tx.slotInstance.findUnique({
+            where: { id: prior.queueToken.slotId },
+            select: {
+              serviceDateLocal: true,
+              startAt: true,
+              endAt: true,
+              department: { select: { name: true } },
+              doctor: { select: { name: true } },
+              room: { select: { code: true } },
+            },
+          });
+          return {
+            kind: "OK" as const,
+            replayed: true,
+            token: prior.queueToken,
+            accessCodeOnce: null as string | null,
+            meta,
+            provider: otpCheck.provider,
+            isDemoStub: otpCheck.isDemoStub,
+          };
+        }
+      }
+
+      if (otpCheck.alreadyConsumed) {
+        return { kind: "OTP_INVALID" as const };
+      }
+
+      const slot = await tx.slotInstance.findFirst({
+        where: {
+          id: input.slotId,
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+        },
+        select: { departmentId: true },
+      });
+      const deptPol = slot
+        ? await tx.priorityPolicy.findFirst({
+            where: {
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+              departmentId: slot.departmentId,
+              active: true,
+            },
+            select: { maxActiveGuestBookingsPerPhone: true },
+          })
+        : null;
+      const facPol = !deptPol
+        ? await tx.priorityPolicy.findFirst({
+            where: {
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+              departmentId: null,
+              active: true,
+            },
+            select: { maxActiveGuestBookingsPerPhone: true },
+          })
+        : null;
+      const maxActive =
+        deptPol?.maxActiveGuestBookingsPerPhone ??
+        facPol?.maxActiveGuestBookingsPerPhone ??
+        2;
+
+      const activeCount = await tx.appointment.count({
+        where: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+          channel: "REMOTE_GUEST",
+          guestRefHash,
+          status: { in: ["BOOKED", "CONFIRMED", "CHECKED_IN"] },
+        },
+      });
+      if (activeCount >= maxActive) {
+        throw conflict(
+          `Maximum active guest bookings (${maxActive}) reached for this mobile number`,
+          "GUEST_BOOKING_CAP_REACHED"
+        );
+      }
+
+      const matched = await matchOrCreatePatientInTx(
+        tx,
+        tenant,
+        {
+          fullName: input.fullName,
+          phone: input.phone,
+          ageYears: input.ageYears,
+          gender: input.gender,
+        },
+        "REMOTE_GUEST"
       );
-    }
-  });
+      if (matched.status === "NEEDS_REVIEW") {
+        return { kind: "NEEDS_REVIEW" as const };
+      }
 
-  const { patientId } = await matchOrCreatePatient(
-    tenant,
-    {
-      fullName: input.fullName,
-      phone: input.phone,
-      ageYears: input.ageYears,
-      gender: input.gender,
-    },
-    "REMOTE_GUEST"
+      // Remote reservation MUST NOT auto-check-in into physical WAITING queue!
+      const issued = await issueTokenForSlotInTx(
+        tx,
+        {
+          slotId: input.slotId,
+          patientId: matched.patientId,
+          visitType: input.visitType,
+          channel: "REMOTE_GUEST",
+          reason: input.reason,
+          idempotencyKey: cleanIdemKey ?? undefined,
+        },
+        {
+          organizationId: fac.organization_id,
+          facilityId: fac.facility_id,
+          effectiveChannel: "REMOTE_GUEST",
+          staffUserId: null,
+          kioskDeviceId: null,
+          guestRefHash,
+          autoCheckIn: false,
+        }
+      );
+
+      const consumed = await consumeOtpChallengeInTx(tx, tenant, otpCheck);
+      if (!consumed) {
+        throw conflict("Verification code was already used concurrently", "OTP_ALREADY_CONSUMED");
+      }
+
+      if (input.smsConsent !== undefined) {
+        await recordNotificationConsentInTx(tx, tenant, {
+          phone: canonicalPhone,
+          channel: "SMS",
+          optedIn: input.smsConsent,
+          consentSource: "GUEST_BOOKING_FORM",
+        });
+      }
+      if (input.whatsappConsent !== undefined) {
+        await recordNotificationConsentInTx(tx, tenant, {
+          phone: canonicalPhone,
+          channel: "WHATSAPP",
+          optedIn: input.whatsappConsent,
+          consentSource: "GUEST_BOOKING_FORM",
+        });
+      }
+
+      const meta = await tx.slotInstance.findUnique({
+        where: { id: issued.token.slotId },
+        select: {
+          serviceDateLocal: true,
+          startAt: true,
+          endAt: true,
+          department: { select: { name: true } },
+          doctor: { select: { name: true } },
+          room: { select: { code: true } },
+        },
+      });
+
+      return {
+        kind: "OK" as const,
+        replayed: issued.replayed,
+        token: issued.token,
+        accessCodeOnce: issued.accessCodeOnce,
+        meta,
+        provider: otpCheck.provider,
+        isDemoStub: otpCheck.isDemoStub,
+      };
+    })
   );
 
-  // Remote reservation MUST NOT auto-check-in into physical WAITING queue!
-  const result = await issueTokenForSlot(
-    {
-      slotId: input.slotId,
-      patientId,
-      visitType: input.visitType,
-      channel: "REMOTE_GUEST",
-      reason: input.reason,
-      autoCheckIn: false,
-      idempotencyKey: input.idempotencyKey,
-    },
-    {
-      kind: "GUEST",
-      organizationId: fac.organization_id,
-      facilityId: fac.facility_id,
-      guestRefHash,
-    }
-  );
+  if (txOutcome.kind === "OTP_INVALID") {
+    throw unauthorized("Invalid or expired verification code");
+  }
+  if (txOutcome.kind === "NEEDS_REVIEW") {
+    throw conflict(
+      "A record with this mobile number already exists under a different name. Please visit the Reception Desk for safe verification.",
+      "STAFF_VERIFICATION_REQUIRED"
+    );
+  }
 
-  const meta = await withTenantRead(tenant, async (tx) => {
-    const slot = await tx.slotInstance.findUnique({
-      where: { id: result.token.slotId },
-      select: {
-        serviceDateLocal: true,
-        startAt: true,
-        endAt: true,
-        department: { select: { name: true } },
-        doctor: { select: { name: true } },
-        room: { select: { code: true } },
-      },
-    });
-    return slot;
-  });
+  const result = txOutcome;
+  const meta = txOutcome.meta;
 
   // Fire-and-forget notification abstraction (consent-gated; failure never affects committed booking)
   if (input.smsConsent === true) {
@@ -603,8 +711,8 @@ export async function bookRemoteGuestAppointment(
     serviceDateLocal: meta?.serviceDateLocal ?? "",
     slotStartAt: meta?.startAt.toISOString() ?? "",
     slotEndAt: meta?.endAt.toISOString() ?? "",
-    verificationMode: check.provider,
-    isDemoVerificationStub: check.isDemoStub,
+    verificationMode: result.provider,
+    isDemoVerificationStub: result.isDemoStub,
   };
 }
 
@@ -786,7 +894,7 @@ export async function kioskCheckInByCode(
 }
 
 export async function cancelPublicTokenByCode(rawCode: string, ip: string) {
-  await enforceActorRateLimit(ip, "guest_cancel_ip", 20, 10 * 60_000);
+  await enforceClientIpRateLimit(ip, "guest_cancel_ip", 20, 10 * 60_000);
   const codeHash = hashOpaqueToken(rawCode);
   const rows = await prisma.$queryRaw<
     Array<{

@@ -455,6 +455,33 @@ export async function updatePatient(
   }
 
   return withTenantTransaction(tenant, async (tx) => {
+    const needsIdentityLock = input.fullName !== undefined || input.phone !== undefined;
+    let lockedCanonicalName: string | null = null;
+    let lockedCanonicalPhone: string | null = null;
+
+    // Enforce global lock order (E-M01): pg_advisory_xact_lock(patient_identity) -> Patient FOR UPDATE
+    // matching `matchOrCreatePatientInTx` to eliminate 40P01 deadlocks.
+    if (needsIdentityLock) {
+      const preview = await tx.patient.findFirst({
+        where: { id, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+        select: { id: true, fullName: true, phone: true, mergedIntoPatientId: true },
+      });
+      if (!preview) {
+        throw notFound("Patient not found");
+      }
+      if (preview.mergedIntoPatientId) {
+        throw conflict("Cannot modify demographics of a merged patient record", "PATIENT_MERGED");
+      }
+      const candidateName = (input.fullName ?? preview.fullName)
+        .normalize("NFKC")
+        .trim()
+        .replace(/\s+/g, " ");
+      const candidatePhone = (input.phone ?? preview.phone).trim();
+      lockedCanonicalName = normalizeCanonicalName(candidateName);
+      lockedCanonicalPhone = normalizeCanonicalPhone(candidatePhone);
+      await lockPatientIdentity(tx, lockedCanonicalName, lockedCanonicalPhone);
+    }
+
     await lockPatientForUpdate(tx, id);
 
     const existing = await tx.patient.findFirst({
@@ -477,8 +504,13 @@ export async function updatePatient(
     const canonicalPhone = normalizeCanonicalPhone(nextPhone);
 
     let duplicateMatchedUhid: string | null = null;
-    if (input.fullName !== undefined || input.phone !== undefined) {
-      await lockPatientIdentity(tx, canonicalName, canonicalPhone);
+    if (needsIdentityLock) {
+      if (canonicalName !== lockedCanonicalName || canonicalPhone !== lockedCanonicalPhone) {
+        throw conflict(
+          "Patient record was updated concurrently; please retry",
+          "CONCURRENT_PATIENT_UPDATE"
+        );
+      }
 
       const candidates = await tx.patient.findMany({
         where: {
