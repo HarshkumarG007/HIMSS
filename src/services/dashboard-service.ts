@@ -310,6 +310,9 @@ export async function exportAuditLogsSnapshot(
       select: {
         id: true,
         seq: true,
+        organizationId: true,
+        facilityId: true,
+        hashVersion: true,
         actorUserId: true,
         action: true,
         entityType: true,
@@ -365,6 +368,8 @@ export async function exportAuditLogsSnapshot(
       records.map((r, idx) => ({
         id: r.id,
         dbSeq: r.seq !== undefined ? BigInt(r.seq) : idx,
+        organizationId: r.organizationId ?? tenant.organizationId,
+        facilityId: r.facilityId ?? tenant.facilityId,
         actorUserId: r.actorUserId,
         action: r.action,
         entityType: r.entityType,
@@ -384,6 +389,7 @@ export async function exportAuditLogsSnapshot(
         totalRecordsExact,
         startSeq,
         ordering: "seq ASC",
+        hashVersion: 2,
         signing,
       }
     );
@@ -402,6 +408,7 @@ export async function exportAuditLogsSnapshot(
           truncated: hasMore,
           startSeq,
           lastRecordHash: bundle.manifest.integrity.lastRecordHash,
+          hashVersion: 2,
           status: "COMPLETE",
         },
       });

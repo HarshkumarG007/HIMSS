@@ -371,7 +371,37 @@ This document records **exact executed commands, CI runs, database migration sta
 
 ---
 
-## 14. Open Deferred Items (Human / Non-Code Sign-Offs)
+## 14. Phase 17.3-B — Audit Integrity v2 (`himss2-dev`, PG 18.7)
+
+> **Scope & Safety Boundary:** Verified strictly on isolated Git branch `feat/himss-2-clinical-foundation` (baseline `bcc9cca`) and isolated Neon dev branch `himss2-dev` (`br-lucky-queen-avvzdh6e`, synthetic data only). `main` (`06c03ca`), tag `v0.1.0-rc.1` (`083dea5`), Vercel production, Neon `production`, `audit-staging`, and `pre-increment2-20261219` remain untouched. Unpushed local development release — **NOT** clinical certification; all 7 hazards in [CLINICAL_HAZARD_REGISTER.md](clinical/CLINICAL_HAZARD_REGISTER.md) remain **`UNVALIDATED`**.
+
+### Versioning & Compatibility Strategy (Zero Historical Invalidation)
+- **Additive Migration #24 (`20261227000000_phase17_3b_audit_integrity_v2`):** Adds `AuditLog.hashVersion` (`DEFAULT 1`), `AuditExport.hashVersion` (`DEFAULT 1`), and `AuditChainState.highWaterSeq` (initialized monotonically to `GREATEST(lastSeq, MAX(seq), AuditLog_seq_seq)` = `725` on `himss2-dev`, preserving non-reused seq headroom from earlier test cleanups). All `180` historical `v1` rows and all `11` historical `COMPLETE` `AuditExport` checkpoints remain untouched and verify cleanly under `HIMSS-AUDIT-RECORD-v1` / schema `1.0.0`.
+- **Tenant-Bound `HIMSS-AUDIT-RECORD-v2`:** `public.audit_log_seal_chain()` forces `NEW."hashVersion" := 2`, binds `organizationId` and `facilityId` into the canonical JSON payload (`COLLATE "C"` matching JS `Object.keys().sort()`), links `prevHash` seamlessly from the prior `v1` tip, and enforces non-rewinding `AuditChainState.highWaterSeq` + forward-only `AuditLog_seq_seq`. `src/lib/audit-export.ts`, `dashboard-service.ts`, `scripts/export-audit-logs.ts`, and `scripts/verify-audit-exports.ts` emit `schemaVersion: "2.0.0"` / `hashVersion: 2` for new exports while reconciling historical `v1` checkpoints, rejecting `v2 -> v1` downgrades, rejecting `seq` reuse/regression, and rejecting mixed `v1` records inside `v2` manifests.
+- **Sequence Rewind & Purge Hardening:** Added `trg_audit_chain_state_guard` on `AuditChainState` (blocks `DELETE` and `highWaterSeq` rewind even for `neondb_owner`). Hardened `public.audit_log_purge_sync()` with `FOR UPDATE` on `AuditChainState`, monotonic `highWaterSeq` preservation, `REFERENCING OLD TABLE AS deleted_rows` blocking deletion of **any** row `<= COMPLETE AuditExport.lastSeq` (including `seq = 1`), genesis-head `prevHash = '000...'` check, and `LAG("recordHash")` middle-row deletion check. *(Catch during testing: initial `LAG()` + tail-only check missed deleting genesis head `seq = 1` on `himss2-dev`; upgraded to transition table + head check and restored exact hash-matched `seq = 1` on `himss2-dev` only.)*
+- **Append-Only Clinical/Payment/Merge Ledgers:** Attached `BEFORE UPDATE OR DELETE` `public.prevent_append_only_mutation()` triggers to all `9` remaining append-only tables (`AuditExport`, `Consultation`, `PrescriptionItem`, `ConsultationAmendment`, `PatientVital`, `PatientMergeLog`, `Payment`, `Discharge`, `QueueEvent`) — unconditionally rejecting `UPDATE` even for `neondb_owner` with `hims.allow_audit_purge = 'on'`, and rejecting `DELETE` unless owner/superuser sets `hims.allow_audit_purge = 'on'`. *(Honest boundary: table-owner DDL such as `ALTER TABLE ... DISABLE TRIGGER` remains an out-of-band cloud-IAM control.)*
+- **Strict Invariants (`scripts/check-invariants.ts` & `scripts/verify-pg-objects.ts`):** Extended with v1/v2 audit parity, zero downgrade, `AuditChainState` & `AuditLog_seq_seq >= highWaterSeq`, full `AuditExport` checkpoint reconciliation (tenant-keyed `byLastSeq`), `SlotInstance`/`QueueToken`/`QueueSession`/`WaitlistEntry`/`NotificationDelivery`/`Patient`-merge & cross-tenant FK consistency, `35` `ENABLE+FORCE RLS` tables, `13` enabled triggers, and zero `hims_app` mutation grants across all `10` append-only tables.
+- **Rollback Reference:** `prisma/sql/rollback-phase17-3b-audit-integrity-v2.sql` (refuses rollback if any `hashVersion = 2` row exists; drilled cleanly twice on `himss2-dev` before re-applying #24).
+
+### Observed Verification Evidence (`Phase 17.3-B`)
+- **`npm run typecheck && npm run lint && npm run build:webpack`:** Exit `0` (`0` errors, `0` warnings).
+- **`npx vitest run`:** **`36/36` files, `176/176` tests passed** (`2.95s`), including new `tests/unit/phase17-3b-audit-v2.test.ts` (`2/2` covering v1 preservation, v2 tenant binding, `v2 -> v1` downgrade rejection, `seq` reuse rejection, `1.0.0`/`2.0.0` bundles, and mixed-version rejection).
+- **Migration #24, Rollback & Catalogs (`himss2-dev` direct):** `prisma migrate deploy` + rollback drill + re-apply exit `0`; `prisma migrate diff --exit-code` **`No difference detected.`**; `PG_OBJECTS OK` (`81` CHECKs, `15` pinned DB functions, `13` immutability/chain triggers, `10` append-only grant checks, Audit v2 columns); `PRIVILEGES OK` (`hims_app` `36` tables / `10` append-only / `21` `USAGE`-only sequences / `11` helpers; `hims_audit_reader` `SELECT`-only on `AuditLog` + `AuditExport`, `0` functions).
+- **Real PostgreSQL (`himss2-dev` direct, `21/21` passed across 6 suites):**
+  - `tests/pg/phase17-3b-audit-v2.pg.test.ts`: **`3/3`** (`91.9s`) — `428C9` explicit `seq` block + `hashVersion = 2` & hash spoofing overwrite + offline `v2` export tamper rejection; `AuditChainState` delete/rewind block + exported/head/middle delete blocks + tail purge preserving `highWaterSeq` + 8-way concurrent `hims_app` v2 chain; owner `UPDATE` & plain `DELETE` rejected on all `9` ledgers + `hims_app` `DELETE` & `hims_audit_reader` RPC denials.
+  - `tests/pg/slice-e-clinical-safety.pg.test.ts`: **`6/6`** (`106.8s`).
+  - `tests/pg/privilege-separation.pg.test.ts`: **`6/6`** (`105.3s`).
+  - `tests/pg/phase17-3a-transactions.pg.test.ts`: **`2/2`** (`130.0s`).
+  - `tests/pg/increment2.pg.test.ts`: **`3/3`** (`53.7s`, incl. aborted-tx zero-gap continuity).
+  - `tests/pg/audit-export.pg.test.ts`: **`1/1`** (`23.3s`, live `hims_audit_reader` CLI v2 export + offline verification + incremental chain).
+- **Post-Test Invariants (`himss2-dev` direct):** **`INVARIANTS OK: 9 occupied bed(s) == 9 active admission(s); 29 bill(s); 180 AuditLog hash(es) (v1=180, v2=0, hwm=794); 11 COMPLETE AuditExport checkpoint(s); 35 forced-RLS tables; 13 enabled triggers; Phase 17/17.1/17.2 domain & tenant checks clean.`** · **`AUDIT EXPORTS RECONCILED OK: verified 11 COMPLETE export checkpoint(s).`**
+
+### Remaining Phase 17.3 Slices
+- Slices **17.3-C** (Identity & Authorization: `PATIENT_MERGED` `FOR SHARE` locking + cross-org `updateUser` + `updateAppointmentStatus` cancel sync), **17.3-D** (Production Auth: DB-backed OTP + `APP_ORIGIN` + `COOKIE_SECURE` + real SMS/WhatsApp), and **17.3-E** (Independent Release Verification) remain pending, plus external human pentest and clinician hazard sign-off.
+
+---
+
+## 15. Open Deferred Items (Human / Non-Code Sign-Offs)
 - **Optional Voiceover Narration:** Silent captioned `1m54s` MP4 walkthrough is recorded in `docs/walkthrough/`; record personal voiceover/upload URL into `docs/submission.md` when ready.
 - **Dev-Only Transitive Advisory:** `effect <=3.22.0` (`GHSA-7589-6fvf-x4pw`) under `prisma -> @prisma/config` (allowlisted until `2027-03-31`; never bundled into runtime).
 - **Pre-Production Clinical/Compliance Sign-Off:** See [docs/compliance/ENTERPRISE_READINESS_CHECKLIST.md](compliance/ENTERPRISE_READINESS_CHECKLIST.md) (manual NVDA/VoiceOver/TalkBack review, external `180`-day CERT-In SIEM log archival, scheduled automated DR drills, private Vercel/Neon IAM review, and formal `DPDP Act 2023` governance).

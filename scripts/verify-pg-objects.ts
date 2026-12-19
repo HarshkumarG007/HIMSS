@@ -151,8 +151,11 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "Discharge_override_reason_required",
   "AuditChainState_singleton",
   "AuditChainState_hash_hex",
+  "AuditChainState_hwm_ge_last",
   "AuditLog_prev_hash_hex",
   "AuditLog_record_hash_hex",
+  "AuditLog_hash_version_valid",
+  "AuditExport_hash_version_valid",
   "AuditLog_tenant_or_anon_login",
   "Room_capacity_positive",
   "Resource_max_concurrent_positive",
@@ -225,6 +228,8 @@ const REQUIRED_FUNCTIONS = [
   "next_bill_seq",
   "audit_log_seal_chain",
   "audit_log_purge_sync",
+  "guard_audit_chain_state",
+  "prevent_append_only_mutation",
   "lookup_user_for_login",
   "load_session_user_context",
   "list_user_facilities",
@@ -236,8 +241,37 @@ const REQUIRED_FUNCTIONS = [
   "list_active_facility_contexts",
 ] as const;
 
+const REQUIRED_APPEND_ONLY_TRIGGERS = [
+  "AuditLog:trg_audit_log_immutable",
+  "AuditLog:trg_audit_log_seal_chain",
+  "AuditLog:trg_audit_log_purge_sync",
+  "AuditChainState:trg_audit_chain_state_guard",
+  "AuditExport:trg_audit_export_immutable",
+  "Consultation:trg_consultation_immutable",
+  "PrescriptionItem:trg_prescription_item_immutable",
+  "ConsultationAmendment:trg_consultation_amendment_immutable",
+  "PatientVital:trg_patient_vital_immutable",
+  "PatientMergeLog:trg_patient_merge_log_immutable",
+  "Payment:trg_payment_immutable",
+  "Discharge:trg_discharge_immutable",
+  "QueueEvent:trg_queue_event_immutable",
+] as const;
+
+const APPEND_ONLY_TABLES = [
+  "AuditLog",
+  "AuditExport",
+  "Consultation",
+  "PrescriptionItem",
+  "ConsultationAmendment",
+  "PatientVital",
+  "PatientMergeLog",
+  "Payment",
+  "Discharge",
+  "QueueEvent",
+] as const;
+
 async function main() {
-  const [indexes, checks, triggers, fks, triggerFns, seqHelpers, sequences, rlsTables, rlsPolicies] = await Promise.all([
+  const [indexes, checks, triggers, fks, triggerFns, seqHelpers, sequences, rlsTables, rlsPolicies, v2Cols] = await Promise.all([
     prisma.$queryRaw<Array<{ indexname: string }>>`
       SELECT "indexname"
       FROM pg_indexes
@@ -279,6 +313,8 @@ async function main() {
           'next_bill_seq',
           'audit_log_seal_chain',
           'audit_log_purge_sync',
+          'guard_audit_chain_state',
+          'prevent_append_only_mutation',
           'lookup_user_for_login',
           'load_session_user_context',
           'list_user_facilities',
@@ -307,6 +343,16 @@ async function main() {
       FROM pg_policies
       WHERE schemaname = 'public'
     `,
+    prisma.$queryRaw<Array<{ table_name: string; column_name: string }>>`
+      SELECT table_name::text AS table_name, column_name::text AS column_name
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND (
+          (table_name = 'AuditLog' AND column_name = 'hashVersion')
+          OR (table_name = 'AuditExport' AND column_name = 'hashVersion')
+          OR (table_name = 'AuditChainState' AND column_name = 'highWaterSeq')
+        )
+    `,
   ]);
 
   const indexSet = new Set(indexes.map((r) => r.indexname));
@@ -326,17 +372,25 @@ async function main() {
   }
 
   const helperMap = new Map(seqHelpers.map((r) => [r.proname, r]));
+  const triggerOnlyInvokerFns = new Set(["guard_audit_chain_state", "prevent_append_only_mutation"]);
   for (const fnName of REQUIRED_FUNCTIONS) {
     const fn = helperMap.get(fnName);
     if (!fn) {
       throw new Error(`MISSING POSTGRES FUNCTION: ${fnName}`);
     }
-    if (!fn.prosecdef) {
+    if (!triggerOnlyInvokerFns.has(fnName) && !fn.prosecdef) {
       throw new Error(`Sequence helper ${fnName} must be SECURITY DEFINER`);
     }
     const hasPinnedPath = (fn.proconfig ?? []).some((c) => c.startsWith("search_path=public"));
     if (!hasPinnedPath) {
       throw new Error(`Sequence helper ${fnName} missing pinned search_path`);
+    }
+  }
+
+  const v2ColSet = new Set(v2Cols.map((c) => `${c.table_name}.${c.column_name}`));
+  for (const requiredCol of ["AuditLog.hashVersion", "AuditExport.hashVersion", "AuditChainState.highWaterSeq"]) {
+    if (!v2ColSet.has(requiredCol)) {
+      throw new Error(`MISSING AUDIT V2 COLUMN: ${requiredCol}`);
     }
   }
 
@@ -376,14 +430,25 @@ async function main() {
     }
   }
 
-  if (!triggerSet.has("AuditLog:trg_audit_log_immutable")) {
-    throw new Error("MISSING POSTGRES TRIGGER: AuditLog:trg_audit_log_immutable");
+  for (const trig of REQUIRED_APPEND_ONLY_TRIGGERS) {
+    if (!triggerSet.has(trig)) {
+      throw new Error(`MISSING POSTGRES TRIGGER: ${trig}`);
+    }
   }
-  if (!triggerSet.has("AuditLog:trg_audit_log_seal_chain")) {
-    throw new Error("MISSING POSTGRES TRIGGER: AuditLog:trg_audit_log_seal_chain");
+
+  const auditTriggerBodies = await prisma.$queryRaw<Array<{ proname: string; prosrc: string }>>`
+    SELECT p.proname::text AS proname, p.prosrc
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.proname IN ('audit_log_seal_chain', 'audit_log_purge_sync')
+  `;
+  const sealBody = auditTriggerBodies.find((r) => r.proname === "audit_log_seal_chain")?.prosrc ?? "";
+  const purgeBody = auditTriggerBodies.find((r) => r.proname === "audit_log_purge_sync")?.prosrc ?? "";
+  if (!sealBody.includes("HIMSS-AUDIT-RECORD-v2") || !sealBody.includes("organizationId") || !sealBody.includes("facilityId")) {
+    throw new Error("audit_log_seal_chain missing v2 tenant-bound preimage");
   }
-  if (!triggerSet.has("AuditLog:trg_audit_log_purge_sync")) {
-    throw new Error("MISSING POSTGRES TRIGGER: AuditLog:trg_audit_log_purge_sync");
+  if (!purgeBody.includes("highWaterSeq") || !purgeBody.includes("AuditExport")) {
+    throw new Error("audit_log_purge_sync missing highWaterSeq / exported-range protection");
   }
 
   if (fkMap.get("AuditLog_actorUserId_fkey") !== "n") {
@@ -420,7 +485,7 @@ async function main() {
     );
   }
 
-  // R4: Assert runtime hims_app holds zero UPDATE/DELETE/TRUNCATE on append-only AuditLog & AuditExport
+  // R4 / Phase 17.3-B: Assert runtime hims_app holds zero UPDATE/DELETE/TRUNCATE on ALL 10 append-only ledgers
   const appMutGrants = await prisma.$queryRaw<
     Array<{ table_name: string; privilege_type: string }>
   >`
@@ -428,17 +493,17 @@ async function main() {
     FROM information_schema.role_table_grants
     WHERE table_schema = 'public'
       AND grantee = 'hims_app'
-      AND table_name IN ('AuditLog', 'AuditExport')
+      AND table_name = ANY(${[...APPEND_ONLY_TABLES]}::text[])
       AND privilege_type IN ('UPDATE', 'DELETE', 'TRUNCATE')
   `;
   if (appMutGrants.length > 0) {
     throw new Error(
-      `AUDIT APPEND-ONLY VIOLATION: hims_app holds prohibited grants: ${JSON.stringify(appMutGrants)}`
+      `APPEND-ONLY VIOLATION: hims_app holds prohibited grants: ${JSON.stringify(appMutGrants)}`
     );
   }
 
   console.log(
-    `PG_OBJECTS OK: ${REQUIRED_PARTIAL_INDEXES.length} partial unique indexes, ${REQUIRED_E1_INDEXES.length} security/identity indexes, ${REQUIRED_GATE3_INDEXES.length} Gate 3 performance indexes, ${REQUIRED_TENANT_INDEXES.length} tenant unique/composite indexes, ${REQUIRED_RLS_TABLES.length} ENABLE+FORCE RLS tables with policies, ${REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES.length} payment idempotency indexes, ${REQUIRED_CHECK_CONSTRAINTS.length} CHECK constraints, ${REQUIRED_SEQUENCES.length} sequences (headroom through ${Math.min(maxUhidYear, maxBillYear)}), ${REQUIRED_FUNCTIONS.length} SECURITY DEFINER helpers, AuditLog immutability trigger, AuditExport append-only grant check, and nullable ON DELETE SET NULL FKs verified.`
+    `PG_OBJECTS OK: ${REQUIRED_PARTIAL_INDEXES.length} partial unique indexes, ${REQUIRED_E1_INDEXES.length} security/identity indexes, ${REQUIRED_GATE3_INDEXES.length} Gate 3 performance indexes, ${REQUIRED_TENANT_INDEXES.length} tenant unique/composite indexes, ${REQUIRED_RLS_TABLES.length} ENABLE+FORCE RLS tables with policies, ${REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES.length} payment idempotency indexes, ${REQUIRED_CHECK_CONSTRAINTS.length} CHECK constraints, ${REQUIRED_SEQUENCES.length} sequences (headroom through ${Math.min(maxUhidYear, maxBillYear)}), ${REQUIRED_FUNCTIONS.length} pinned DB functions, ${REQUIRED_APPEND_ONLY_TRIGGERS.length} immutability/chain triggers, ${APPEND_ONLY_TABLES.length} append-only grant checks, Audit v2 columns, and nullable ON DELETE SET NULL FKs verified.`
   );
 }
 

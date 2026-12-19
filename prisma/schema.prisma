@@ -748,6 +748,7 @@ model AuditLog {
   details        Json
   prevHash       String   @default("")
   recordHash     String   @default("")
+  hashVersion    Int      @default(1)
   createdAt      DateTime @default(now())
 
   organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -761,10 +762,11 @@ model AuditLog {
 }
 
 model AuditChainState {
-  id        Int      @id @default(1)
-  lastSeq   BigInt   @default(0)
-  lastHash  String   @default("0000000000000000000000000000000000000000000000000000000000000000")
-  updatedAt DateTime @default(now())
+  id           Int      @id @default(1)
+  lastSeq      BigInt   @default(0)
+  highWaterSeq BigInt   @default(0)
+  lastHash     String   @default("0000000000000000000000000000000000000000000000000000000000000000")
+  updatedAt    DateTime @default(now())
 }
 
 model AuditExport {
@@ -780,6 +782,7 @@ model AuditExport {
   truncated      Boolean
   startSeq       Int      @default(0)
   lastRecordHash String?
+  hashVersion    Int      @default(1)
   status         String   @default("COMPLETE")
   createdAt      DateTime @default(now())
 

@@ -369,6 +369,9 @@ describe("Increment 2 — PaymentKind Refunds, Atomic Rate-Limit Reservation & A
         {
           id: edgeRow.id,
           dbSeq: edgeRow.seq,
+          organizationId: edgeRow.organizationId,
+          facilityId: edgeRow.facilityId,
+          hashVersion: edgeRow.hashVersion === 2 ? 2 : 1,
           actorUserId: edgeRow.actorUserId,
           action: edgeRow.action,
           entityType: edgeRow.entityType,
@@ -420,6 +423,9 @@ describe("Increment 2 — PaymentKind Refunds, Atomic Rate-Limit Reservation & A
       concRows.map((r) => ({
         id: r.id,
         dbSeq: r.seq,
+        organizationId: r.organizationId,
+        facilityId: r.facilityId,
+        hashVersion: r.hashVersion === 2 ? 2 : 1,
         actorUserId: r.actorUserId,
         action: r.action,
         entityType: r.entityType,

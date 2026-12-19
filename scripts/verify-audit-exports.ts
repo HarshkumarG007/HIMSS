@@ -62,7 +62,9 @@ async function main() {
         }
 
         const prevAnchor =
-          exp.fromSeq !== null ? byLastSeq.get(exp.fromSeq.toString()) : undefined;
+          exp.fromSeq !== null
+            ? byLastSeq.get(`${exp.organizationId}:${exp.facilityId}:${exp.fromSeq.toString()}`)
+            : undefined;
 
         const slice = await tx.auditLog.findMany({
           where: {
@@ -77,6 +79,9 @@ async function main() {
           select: {
             id: true,
             seq: true,
+            organizationId: true,
+            facilityId: true,
+            hashVersion: true,
             actorUserId: true,
             action: true,
             entityType: true,
@@ -102,10 +107,14 @@ async function main() {
           continue;
         }
 
+        const expHashVersion = exp.hashVersion === 2 ? 2 : 1;
         const rebuilt = buildAuditExportBundle(
           slice.map((r) => ({
             id: r.id,
             dbSeq: BigInt(r.seq),
+            organizationId: r.organizationId,
+            facilityId: r.facilityId,
+            hashVersion: expHashVersion,
             actorUserId: r.actorUserId,
             action: r.action,
             entityType: r.entityType,
@@ -118,6 +127,7 @@ async function main() {
             ordering: "seq ASC",
             startSeq: exp.startSeq,
             chainStartAnchor: prevAnchor,
+            hashVersion: expHashVersion,
             signing: { mode: "unsigned" },
           }
         );
@@ -130,7 +140,7 @@ async function main() {
           continue;
         }
 
-        byLastSeq.set(exp.lastSeq.toString(), exp.lastRecordHash);
+        byLastSeq.set(`${exp.organizationId}:${exp.facilityId}:${exp.lastSeq.toString()}`, exp.lastRecordHash);
       }
 
       return { exportsList, mismatched };

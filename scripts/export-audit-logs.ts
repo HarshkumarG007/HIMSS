@@ -93,6 +93,9 @@ async function main() {
         Array<{
           id: string;
           seq: bigint | number;
+          organizationId: string | null;
+          facilityId: string | null;
+          hashVersion: number;
           actorUserId: string | null;
           action: string;
           entityType: string;
@@ -101,7 +104,7 @@ async function main() {
           createdAt: Date;
         }>
       >`
-        SELECT "id", "seq", "actorUserId", "action", "entityType", "entityId", "details", "createdAt"
+        SELECT "id", "seq", "organizationId", "facilityId", "hashVersion", "actorUserId", "action", "entityType", "entityId", "details", "createdAt"
         FROM "AuditLog"
         ORDER BY "seq" ASC
       `;
@@ -153,10 +156,12 @@ async function main() {
     }
 
     const exportId = `audit-${randomUUID()}`;
+    const exportVersion = getArg("--hash-version") === "1" ? 1 : 2;
     const bundle = buildAuditExportBundle(
       filteredRows.map((r) => ({
         ...r,
         dbSeq: Number(r.seq),
+        hashVersion: exportVersion,
       })),
       {
         exportId,
@@ -164,6 +169,7 @@ async function main() {
         chainStartAnchor,
         startSeq,
         ordering: "seq ASC",
+        hashVersion: exportVersion,
         signing,
       }
     );
