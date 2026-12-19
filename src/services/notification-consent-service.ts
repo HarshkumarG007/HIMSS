@@ -4,6 +4,7 @@ import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { hashPhoneHmac, maskPhoneNumber } from "@/lib/otp-crypto";
 import { normalizeCanonicalPhone } from "@/lib/patient-identity";
 import { assertValidTenantContext, type TenantContext } from "@/lib/tenant";
+import { consentSourceSchema } from "@/validators/patient-access";
 import type { NotificationChannel, NotificationMessage, NotificationProvider, NotificationResult } from "@/lib/notification-provider";
 
 export async function recordNotificationConsentInTx(
@@ -22,7 +23,7 @@ export async function recordNotificationConsentInTx(
   const canonicalPhone = normalizeCanonicalPhone(input.phone);
   const phoneHash = hashPhoneHmac(canonicalPhone);
   const now = new Date();
-  const cleanSource = input.consentSource.trim().slice(0, 80);
+  const cleanSource = consentSourceSchema.parse(input.consentSource);
 
   const existing = await tx.notificationConsent.findUnique({
     where: {

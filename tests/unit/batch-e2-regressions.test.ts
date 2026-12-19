@@ -13,7 +13,12 @@ import {
 import { normalizeCanonicalPhone } from "@/lib/patient-identity";
 import { selectQuotaBucket, type SlotQuotaState } from "@/lib/queue-policy";
 import { phoneSchema as commonPhoneSchema } from "@/validators/common";
-import { consentSourceSchema, guestOtpRequestSchema } from "@/validators/patient-access";
+import {
+  NOTIFICATION_CONSENT_SOURCES,
+  canonicalIndianMobileSchema,
+  consentSourceSchema,
+  guestOtpRequestSchema,
+} from "@/validators/patient-access";
 
 const baseSlot: SlotQuotaState = {
   effectiveCapacity: 5,
@@ -205,6 +210,55 @@ describe("Batch E2 — Queue Reservation, Notification Adapters, Cron & Hygiene 
     expect(
       guestOtpRequestSchema.safeParse({ facilityCode: "MAIN", phone: "9876543210" }).success
     ).toBe(true);
+  });
+
+  it("E-H09 (E2.2): consentSourceSchema enforces strict allowlist enum and canonicalIndianMobileSchema accepts only bare 10-digit [6-9] numbers", () => {
+    for (const allowed of NOTIFICATION_CONSENT_SOURCES) {
+      expect(consentSourceSchema.safeParse(allowed).success).toBe(true);
+    }
+    const invalidSources = [
+      "",
+      "RECEPTION_OPT_IN ",
+      " RECEPTION_OPT_IN",
+      "reception_opt_in",
+      "CUSTOM_SOURCE",
+      "9876543210",
+      "987-654-3210",
+      "987 654 3210",
+      "+91 98765 43210",
+      "Desk call 987-654-3210",
+      "PAPER_FORM_V1",
+    ];
+    for (const bad of invalidSources) {
+      expect(consentSourceSchema.safeParse(bad).success).toBe(false);
+    }
+
+    const validMobiles = ["6000000000", "7000000000", "8123456789", "9999999999"];
+    for (const okPhone of validMobiles) {
+      expect(canonicalIndianMobileSchema.safeParse(okPhone).success).toBe(true);
+    }
+    const invalidMobiles = [
+      "",
+      "5999999999", // starts below 6
+      "0987654321", // starts with 0
+      "987654321", // 9 digits
+      "98765432101", // 11 digits
+      "09876543210", // leading trunk 0
+      "919876543210", // country code without +
+      "+919876543210", // E.164 +91
+      "+91 98765 43210", // formatted
+      "987-654-3210", // hyphens
+      "987 654 3210", // spaces
+      " 9876543210", // leading space
+      "9876543210 ", // trailing space
+      "(987)6543210", // parens
+      "987.654.3210", // dots
+      "９８７６５４３２１０", // full-width digits
+      "98765abcde", // letters
+    ];
+    for (const badPhone of invalidMobiles) {
+      expect(canonicalIndianMobileSchema.safeParse(badPhone).success).toBe(false);
+    }
   });
 
   it("E-M16 & E-M09: handleApiError strips raw exception messages from logs and OTP purge script enforces MIGRATION_DATABASE_URL, RLS check & batching", () => {

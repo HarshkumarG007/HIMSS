@@ -308,6 +308,14 @@ describe("Batch E2 — Real PostgreSQL Regressions (E-H05..E-H12a, E-M05, E-L01)
       },
     });
 
+    // Service-boundary E-H09 guard rejects formatted phone PII or unallowlisted consentSource
+    await expect(
+      recordNotificationConsent(
+        { organizationId: orgId, facilityId: facId },
+        { phone: wlPhone, channel: "SMS", optedIn: true, consentSource: "987-654-3210", actorUserId: adminUser.id }
+      )
+    ).rejects.toThrow();
+
     await recordNotificationConsent(
       { organizationId: orgId, facilityId: facId },
       { phone: wlPhone, channel: "SMS", optedIn: true, consentSource: "RECEPTION_OPT_IN", actorUserId: adminUser.id }

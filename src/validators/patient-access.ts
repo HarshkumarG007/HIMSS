@@ -15,16 +15,26 @@ export const phoneSchema = z
       }, "Enter a valid 10–15 digit mobile number")
   );
 
-export const consentSourceSchema = z
+export const canonicalIndianMobileSchema = z
   .string()
-  .trim()
-  .min(3, "Consent source must be at least 3 characters")
-  .max(80, "Consent source must be at most 80 characters")
-  .regex(/^[A-Za-z0-9 _./:-]+$/, "Consent source contains invalid characters")
-  .refine(
-    (v) => !/\d{7,}/.test(v),
-    "Consent source must not contain phone numbers or long numeric sequences"
+  .regex(
+    /^[6-9]\d{9}$/,
+    "Enter a canonical 10-digit Indian mobile number without spaces, hyphens, or country code"
   );
+
+export const NOTIFICATION_CONSENT_SOURCES = [
+  "RECEPTION_OPT_IN",
+  "RECEPTION_OPT_OUT",
+  "GUEST_BOOKING_FORM",
+  "KIOSK_FORM",
+  "PATIENT_PORTAL",
+  "PAPER_FORM_VERIFIED",
+  "IVR_OPT_IN",
+  "IVR_OPT_OUT",
+  "OPT_OUT_WEBHOOK",
+] as const;
+
+export const consentSourceSchema = z.enum(NOTIFICATION_CONSENT_SOURCES);
 
 export const publicSlotsQuerySchema = z.object({
   facilityCode: z

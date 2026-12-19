@@ -7,13 +7,13 @@ import {
   getNotificationConsentStatusForPatient,
   recordNotificationConsent,
 } from "@/services/notification-consent-service";
-import { consentSourceSchema, phoneSchema } from "@/validators/patient-access";
+import { canonicalIndianMobileSchema, consentSourceSchema } from "@/validators/patient-access";
 
 const patientIdSchema = z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
 
 const updateConsentSchema = z
   .object({
-    phone: phoneSchema,
+    phone: canonicalIndianMobileSchema,
     channel: z.enum(["SMS", "WHATSAPP"]),
     optedIn: z.boolean(),
     consentSource: consentSourceSchema.optional(),
