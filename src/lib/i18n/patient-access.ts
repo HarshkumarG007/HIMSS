@@ -15,6 +15,7 @@ export interface PatientAccessStrings {
   emergencyBanner: string;
   emergencySub: string;
   demoOtpNotice: string;
+  smsConsentLabel: string;
   back: string;
   next: string;
   submit: string;
@@ -88,7 +89,8 @@ const EN: PatientAccessStrings = {
   languageLabel: "Language",
   emergencyBanner: "Medical Emergency? Go directly to the Emergency Room or alert Reception.",
   emergencySub: "Do not wait in the OPD kiosk queue for chest pain, severe breathlessness, bleeding, or unconsciousness.",
-  demoOtpNotice: "DEMO VERIFICATION STUB — Not a real SMS gateway. Enter code 000000 for evaluation.",
+  demoOtpNotice: "OTP verification uses single-use, expiring server-bound challenges. Real SMS delivery requires a configured TRAI-DLT gateway.",
+  smsConsentLabel: "I consent to receive booking & queue updates by SMS (optional; opt out anytime at reception).",
   back: "Back",
   next: "Continue",
   submit: "Submit",
@@ -114,9 +116,9 @@ const EN: PatientAccessStrings = {
   female: "Female",
   other: "Other",
   reason: "Brief Reason for Visit",
-  sendOtp: "Send Demo Verification Code",
+  sendOtp: "Send Verification Code",
   otpCode: "Verification Code",
-  otpHint: "Evaluation code: 000000",
+  otpHint: "6-digit single-use code",
   confirmBooking: "Confirm Reservation",
   tokenHeading: "Your OPD Token",
   scanToTrack: "Scan QR to track live queue status (no personal data inside QR)",
@@ -162,7 +164,8 @@ const HI: PatientAccessStrings = {
   languageLabel: "भाषा",
   emergencyBanner: "आपातकालीन स्थिति? कृपया सीधे इमरजेंसी कक्ष में जाएं या रिसेप्शन को सूचित करें।",
   emergencySub: "सीने में दर्द, सांस लेने में तकलीफ, रक्तस्राव या बेहोशी के लिए ओपीडी कतार में प्रतीक्षा न करें।",
-  demoOtpNotice: "डेमो सत्यापन मोड — वास्तविक एसएमएस सेवा नहीं है। मूल्यांकन के लिए कोड 000000 दर्ज करें।",
+  demoOtpNotice: "OTP सत्यापन एक बार उपयोग होने वाले, समय-सीमित सर्वर चैलेंज का उपयोग करता है। वास्तविक SMS के लिए TRAI-DLT गेटवे आवश्यक है।",
+  smsConsentLabel: "मैं SMS द्वारा बुकिंग और कतार अपडेट प्राप्त करने की सहमति देता/देती हूँ (वैकल्पिक)।",
   back: "पीछे",
   next: "आगे बढ़ें",
   submit: "जमा करें",
@@ -188,9 +191,9 @@ const HI: PatientAccessStrings = {
   female: "महिला",
   other: "अन्य",
   reason: "आने का संक्षिप्त कारण",
-  sendOtp: "डेमो सत्यापन कोड भेजें",
+  sendOtp: "सत्यापन कोड भेजें",
   otpCode: "सत्यापन कोड",
-  otpHint: "मूल्यांकन कोड: 000000",
+  otpHint: "6 अंकों का एक बार उपयोग कोड",
   confirmBooking: "बुकिंग की पुष्टि करें",
   tokenHeading: "आपका ओपीडी टोकन",
   scanToTrack: "लाइव कतार देखने के लिए QR स्कैन करें (QR में कोई निजी जानकारी नहीं होती)",

@@ -1,79 +1,154 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import type { OtpPurpose } from "@/generated/prisma/client";
+import { serviceUnavailable } from "./errors";
+import { maskPhoneNumber } from "./otp-crypto";
 
-export interface VerificationChallengeResult {
+export interface OtpDispatchRequest {
   challengeId: string;
-  provider: string;
-  isDemoStub: boolean;
+  phone: string;
+  code: string;
+  purpose: OtpPurpose;
   expiresAt: Date;
-  demoCodeHint?: string;
+  facilityCode: string;
+  idempotencyKey: string;
+  dltTemplateId?: string | null;
 }
 
-export interface VerificationCheckResult {
-  verified: boolean;
+export interface OtpDispatchResult {
+  dispatched: boolean;
   provider: string;
   isDemoStub: boolean;
-}
-
-export interface VerificationProvider {
-  readonly name: string;
-  readonly isDemoStub: boolean;
-  sendChallenge(phone: string): Promise<VerificationChallengeResult>;
-  verifyChallenge(phone: string, code: string): Promise<VerificationCheckResult>;
-}
-
-const DEMO_STUB_CODE = "000000";
-
-function safeCompare(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, "utf8");
-  const bufB = Buffer.from(b, "utf8");
-  if (bufA.length !== bufB.length) return false;
-  return timingSafeEqual(bufA, bufB);
+  externalMessageId: string | null;
+  dltTemplateId: string | null;
+  /** Strictly undefined in production (never returns codes when NODE_ENV === "production"). */
+  devCodeHint?: string;
 }
 
 /**
- * Clearly labeled non-production verification stub (ADR-030).
- * No paid SMS/TRAI-DLT gateway is wired yet; unverified phone numbers NEVER authorize
- * access to existing clinical records. Production remote guest booking must swap in a
- * licensed OTP provider before real patient rollout.
+ * Transport-only OTP verification boundary (Phase 17.3-D).
+ * Challenge generation, CSPRNG codes, HMAC hashing, expiry, single-use consumption,
+ * attempt caps, and replay prevention live exclusively inside `otp-service.ts` (PostgreSQL).
  */
-export class DemoStubVerificationProvider implements VerificationProvider {
-  public readonly name = "NON_PRODUCTION_DEMO_STUB";
+export interface VerificationProvider {
+  readonly name: string;
+  readonly isDemoStub: boolean;
+  deliverOtp(request: OtpDispatchRequest): Promise<OtpDispatchResult>;
+}
+
+/**
+ * Local development / automated-test OTP transport.
+ * HARD-DISABLED in `NODE_ENV === "production"` — zero `"000000"` static fallback anywhere.
+ */
+export class DevOnlyStubVerificationProvider implements VerificationProvider {
+  public readonly name = "DEV_ONLY_OTP_TRANSPORT";
   public readonly isDemoStub = true;
 
-  public async sendChallenge(phone: string): Promise<VerificationChallengeResult> {
-    const enabled =
-      process.env.NODE_ENV !== "production" ||
-      process.env.ENABLE_DEMO_VERIFICATION === "true";
-    if (!enabled) {
-      throw new Error(
-        "Demo OTP verification stub is disabled in production without ENABLE_DEMO_VERIFICATION=true"
+  public async deliverOtp(request: OtpDispatchRequest): Promise<OtpDispatchResult> {
+    if (process.env.NODE_ENV === "production") {
+      throw serviceUnavailable(
+        "OTP SMS provider is not configured for production",
+        "OTP_PROVIDER_NOT_CONFIGURED"
       );
     }
-    const digest = createHash("sha256").update(phone.trim(), "utf8").digest("hex").slice(0, 12);
+    const exposeHint = process.env.ALLOW_DEV_OTP_HINT !== "false";
     return {
-      challengeId: `demo-stub-${digest}`,
+      dispatched: false,
       provider: this.name,
       isDemoStub: true,
-      expiresAt: new Date(Date.now() + 5 * 60_000),
-      demoCodeHint: DEMO_STUB_CODE,
+      externalMessageId: null,
+      dltTemplateId: request.dltTemplateId ?? null,
+      ...(exposeHint ? { devCodeHint: request.code } : {}),
     };
   }
+}
 
-  public async verifyChallenge(_phone: string, code: string): Promise<VerificationCheckResult> {
-    const enabled =
-      process.env.NODE_ENV !== "production" ||
-      process.env.ENABLE_DEMO_VERIFICATION === "true";
-    if (!enabled) {
-      return { verified: false, provider: this.name, isDemoStub: true };
+/**
+ * Production TRAI-DLT SMS OTP transport contract.
+ * Works with any DLT-compliant Indian gateway proxy accepting JSON + `Idempotency-Key`.
+ */
+export class TraiDltOtpVerificationProvider implements VerificationProvider {
+  public readonly name = "TRAI_DLT_SMS_OTP";
+  public readonly isDemoStub = false;
+
+  public async deliverOtp(request: OtpDispatchRequest): Promise<OtpDispatchResult> {
+    const apiUrl = process.env.SMS_DLT_API_URL?.trim();
+    const apiKey = process.env.SMS_DLT_API_KEY?.trim();
+    const entityId = process.env.SMS_DLT_ENTITY_ID?.trim();
+    const senderId = process.env.SMS_DLT_SENDER_ID?.trim();
+    const templateId =
+      request.dltTemplateId?.trim() || process.env.SMS_DLT_OTP_TEMPLATE_ID?.trim();
+
+    if (!apiUrl || !apiKey || !entityId || !senderId || !templateId) {
+      throw serviceUnavailable(
+        "TRAI-DLT SMS OTP provider credentials or template ID are incomplete",
+        "OTP_PROVIDER_NOT_CONFIGURED"
+      );
     }
+
+    const res = await fetch(apiUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+        "Idempotency-Key": request.idempotencyKey,
+      },
+      body: JSON.stringify({
+        entityId,
+        senderId,
+        templateId,
+        recipient: request.phone,
+        recipientMasked: maskPhoneNumber(request.phone),
+        purpose: request.purpose,
+        facilityCode: request.facilityCode,
+        variables: {
+          code: request.code,
+          expiresAt: request.expiresAt.toISOString(),
+        },
+        idempotencyKey: request.idempotencyKey,
+      }),
+      signal: AbortSignal.timeout(5_000),
+    });
+
+    if (!res.ok) {
+      throw serviceUnavailable(
+        `OTP SMS gateway rejected delivery (HTTP ${res.status})`,
+        "OTP_DELIVERY_FAILED"
+      );
+    }
+
+    const data = (await res.json().catch(() => null)) as {
+      messageId?: unknown;
+      id?: unknown;
+    } | null;
+    const extId =
+      typeof data?.messageId === "string"
+        ? data.messageId
+        : typeof data?.id === "string"
+          ? data.id
+          : null;
+
     return {
-      verified: safeCompare(code.trim(), DEMO_STUB_CODE),
+      dispatched: true,
       provider: this.name,
-      isDemoStub: true,
+      isDemoStub: false,
+      externalMessageId: extId,
+      dltTemplateId: templateId,
     };
   }
 }
 
 export function getVerificationProvider(): VerificationProvider {
-  return new DemoStubVerificationProvider();
+  const mode = (process.env.OTP_PROVIDER ?? "").trim().toUpperCase();
+  if (
+    mode === "TRAI_DLT" ||
+    (process.env.NODE_ENV === "production" && process.env.SMS_DLT_API_URL?.trim())
+  ) {
+    return new TraiDltOtpVerificationProvider();
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw serviceUnavailable(
+      "OTP SMS provider is not configured for production (demo OTP bypass is permanently disabled)",
+      "OTP_PROVIDER_NOT_CONFIGURED"
+    );
+  }
+  return new DevOnlyStubVerificationProvider();
 }

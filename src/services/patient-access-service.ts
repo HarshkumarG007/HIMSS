@@ -13,13 +13,15 @@ import {
   conflict,
   forbidden,
   notFound,
-  unauthorized,
   unprocessable,
 } from "@/lib/errors";
 import { getIstYear } from "@/lib/ist";
 import type { AuthenticatedKioskDevice } from "@/lib/kiosk-auth";
 import { getNotificationProvider } from "@/lib/notification-provider";
+import { hashPhoneHmac, maskPhoneNumber } from "@/lib/otp-crypto";
 import { normalizeCanonicalName, normalizeCanonicalPhone } from "@/lib/patient-identity";
+import { issueOtpChallenge, verifyAndConsumeOtpChallenge } from "@/services/otp-service";
+import { enqueueWithConsent, recordNotificationConsent } from "@/services/notification-consent-service";
 import {
   assertTokenTransitionAllowed,
   hashOpaqueToken,
@@ -30,7 +32,6 @@ import { enforceActorRateLimit } from "@/lib/rate-limit";
 import { requireTenantContext } from "@/lib/tenant";
 import { assertIanaTimezone, getLocalDateKey } from "@/lib/timezone";
 import { formatUhid, nextUhidSequence } from "@/lib/uhid";
-import { getVerificationProvider } from "@/lib/verification-provider";
 import { issueTokenForSlot } from "./queue-service";
 
 interface ActiveFacilityRow {
@@ -383,16 +384,23 @@ export async function listKioskSlots(
 
 export async function sendGuestVerificationChallenge(
   ip: string,
-  input: { phone: string; honeypot?: string }
+  input: { facilityCode: string; phone: string; honeypot?: string }
 ) {
   rejectIfHoneypotFilled(input.honeypot);
   const canonicalPhone = normalizeCanonicalPhone(input.phone);
-  const phoneHash = hashOpaqueToken(canonicalPhone).slice(0, 24);
+  const phoneHash = hashPhoneHmac(canonicalPhone).slice(0, 24);
   await enforceActorRateLimit(ip, "guest_otp_ip", 20, 10 * 60_000);
   await enforceActorRateLimit(phoneHash, "guest_otp_phone", 6, 10 * 60_000);
 
-  const provider = getVerificationProvider();
-  return provider.sendChallenge(canonicalPhone);
+  const fac = await resolveFacilityOrThrow(input.facilityCode);
+  return issueOtpChallenge(
+    { organizationId: fac.organization_id, facilityId: fac.facility_id },
+    {
+      phone: canonicalPhone,
+      purpose: "GUEST_BOOKING",
+      facilityCode: fac.facility_code,
+    }
+  );
 }
 
 export async function bookRemoteGuestAppointment(
@@ -406,7 +414,10 @@ export async function bookRemoteGuestAppointment(
     gender: Gender;
     visitType: VisitType;
     reason: string;
+    challengeId: string;
     verificationCode: string;
+    smsConsent?: boolean;
+    whatsappConsent?: boolean;
     idempotencyKey?: string;
     honeypot?: string;
   }
@@ -414,18 +425,37 @@ export async function bookRemoteGuestAppointment(
   rejectIfHoneypotFilled(input.honeypot);
   const canonicalPhone = normalizeCanonicalPhone(input.phone);
   const guestRefHash = hashOpaqueToken(canonicalPhone);
+  const ratePhoneKey = hashPhoneHmac(canonicalPhone).slice(0, 24);
 
   await enforceActorRateLimit(ip, "guest_book_ip", 25, 10 * 60_000);
-  await enforceActorRateLimit(guestRefHash.slice(0, 24), "guest_book_phone", 8, 10 * 60_000);
-
-  const provider = getVerificationProvider();
-  const check = await provider.verifyChallenge(canonicalPhone, input.verificationCode);
-  if (!check.verified) {
-    throw unauthorized("Invalid or expired verification code");
-  }
+  await enforceActorRateLimit(ratePhoneKey, "guest_book_phone", 8, 10 * 60_000);
 
   const fac = await resolveFacilityOrThrow(input.facilityCode);
   const tenant = { organizationId: fac.organization_id, facilityId: fac.facility_id };
+
+  const check = await verifyAndConsumeOtpChallenge(tenant, {
+    challengeId: input.challengeId,
+    phone: canonicalPhone,
+    code: input.verificationCode,
+    purpose: "GUEST_BOOKING",
+  });
+
+  if (input.smsConsent !== undefined) {
+    await recordNotificationConsent(tenant, {
+      phone: canonicalPhone,
+      channel: "SMS",
+      optedIn: input.smsConsent,
+      consentSource: "GUEST_BOOKING_FORM",
+    });
+  }
+  if (input.whatsappConsent !== undefined) {
+    await recordNotificationConsent(tenant, {
+      phone: canonicalPhone,
+      channel: "WHATSAPP",
+      optedIn: input.whatsappConsent,
+      consentSource: "GUEST_BOOKING_FORM",
+    });
+  }
 
   // Enforce per-phone active booking cap atomically (serialized per facility + guestRefHash).
   // NEVER skip the cap merely because a fresh `idempotencyKey` was supplied — only allow
@@ -547,14 +577,18 @@ export async function bookRemoteGuestAppointment(
     return slot;
   });
 
-  // Fire-and-forget notification abstraction (failure never affects committed booking)
-  void getNotificationProvider().enqueue({
-    channel: "SMS",
-    recipientMasked: `***${canonicalPhone.slice(-4)}`,
-    template: "BOOKING_CONFIRMED",
-    tokenDisplay: result.token.tokenDisplay,
-    facilityCode: fac.facility_code,
-  });
+  // Fire-and-forget notification abstraction (consent-gated; failure never affects committed booking)
+  if (input.smsConsent === true) {
+    void enqueueWithConsent(tenant, getNotificationProvider(), {
+      channel: "SMS",
+      recipientMasked: maskPhoneNumber(canonicalPhone),
+      recipientPhone: canonicalPhone,
+      template: "BOOKING_CONFIRMED",
+      tokenDisplay: result.token.tokenDisplay,
+      facilityCode: fac.facility_code,
+      idempotencyKey: `booking-confirm-${result.token.id}`,
+    });
+  }
 
   return {
     replayed: result.replayed,
@@ -569,8 +603,8 @@ export async function bookRemoteGuestAppointment(
     serviceDateLocal: meta?.serviceDateLocal ?? "",
     slotStartAt: meta?.startAt.toISOString() ?? "",
     slotEndAt: meta?.endAt.toISOString() ?? "",
-    verificationMode: provider.name,
-    isDemoVerificationStub: provider.isDemoStub,
+    verificationMode: check.provider,
+    isDemoVerificationStub: check.isDemoStub,
   };
 }
 

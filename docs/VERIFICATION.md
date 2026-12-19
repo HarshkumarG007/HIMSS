@@ -429,7 +429,35 @@ This document records **exact executed commands, CI runs, database migration sta
 
 ---
 
-## 16. Open Deferred Items (Human / Non-Code Sign-Offs)
+## 16. Phase 17.3-D — Production Authentication (`himss2-dev`, PG 18.7)
+
+> **Scope & Safety Boundary:** Verified strictly on isolated Git branch `feat/himss-2-clinical-foundation` (baseline `e85eee5`) and isolated Neon dev branch `himss2-dev` (`br-lucky-queen-avvzdh6e`, synthetic data only). `main` (`06c03ca`), tag `v0.1.0-rc.1` (`083dea5`), Vercel production, Neon `production`, `audit-staging`, and `pre-increment2-20261219` remain untouched. Unpushed local development release — **passing stub/mock provider tests does NOT prove production authentication readiness.** Real TRAI-DLT SMS/WhatsApp credentials, live carrier delivery verification, external human pentest, and practicing clinician sign-off on all 7 hazards in [CLINICAL_HAZARD_REGISTER.md](clinical/CLINICAL_HAZARD_REGISTER.md) (all still **`UNVALIDATED`**) remain mandatory separate release gates.
+
+### Deliverables Implemented
+- **DB-Backed OTP Challenge Binding (Migration #26):** Added `20261229000000_phase17_3d_otp_consent_hardening` (plus dev-drill `prisma/sql/rollback-phase17-3d-otp-consent-hardening.sql`) introducing `OtpPurpose` (`GUEST_BOOKING`, `STAFF_MFA`, `PASSWORD_RESET`), forced-RLS `OtpChallenge` (`OtpChal_attempts_bounds`, `OtpChal_expiry_after_created`, `OtpChal_hash_hex`, `OtpChal_single_terminal`), forced-RLS `NotificationConsent` (`NotifConsent_channel_valid`, `NotifConsent_hash_hex`, `NotifConsent_state_timestamps`), and 3 nullable `NotificationDelivery` tracking columns (`externalMessageId`, `dltTemplateId`, `reconciledAt` + `NotifDeliv_org_fac_ext_idx`). `src/lib/otp-crypto.ts` generates CSPRNG 6-digit codes via `crypto.randomInt` and HMAC-binds hashes to `(challengeId, phoneHash, purpose, subjectUserId, code)`. `src/services/otp-service.ts` supersedes prior active challenges, invalidates on dispatch error, serializes verification via `SELECT ... FOR UPDATE`, **commits failed `attempts += 1` / exhaustion before throwing `401`**, and enforces atomic single-use `consumedAt`. Removed the hardcoded `"000000"` demo verification bypass permanently (`DevOnlyStubVerificationProvider` throws `503 OTP_PROVIDER_NOT_CONFIGURED` in `NODE_ENV=production` regardless of `ENABLE_DEMO_VERIFICATION`).
+- **Origin & Cookie Hardening:** Updated `src/proxy.ts` with explicit comma-separated `APP_ORIGIN` allowlist (`scheme + host + port`), `Origin: null` rejection, untrusted `x-forwarded-host`/`x-forwarded-proto` ignored unless `VERCEL=1` / `TRUST_PROXY_PLATFORM=vercel` / `TRUST_X_FORWARDED_HOST=true`, and optional `REQUIRE_ORIGIN_HEADER=true`. Updated `src/lib/session-token.ts` so `isSecureSessionRequest` defaults `true` in `NODE_ENV=production` (unless `COOKIE_SECURE=false`) and `readSessionCookieToken` refuses unprefixed `hims_session` shadow cookies in secure production mode.
+- **TRAI-DLT SMS / WhatsApp Adapter Contracts & Consent:** Added `TraiDltOtpVerificationProvider` (`src/lib/verification-provider.ts`), `TraiDltSmsAdapter`, `WhatsAppBusinessAdapter`, `CompositeNotificationProvider` with `Idempotency-Key` propagation and `reconcileStatus?` (`src/lib/notification-provider.ts`), consent gate `src/services/notification-consent-service.ts` (`recordNotificationConsent`, `hasActiveNotificationConsent`, `enqueueWithConsent`), and `reconcileExternalNotificationDeliveries` in `src/services/waitlist-service.ts`. Wired `patient-access-service.ts`, `validators/patient-access.ts`, `RemoteBookingFlow.tsx`, and EN/HI `i18n/patient-access.ts` (`"000000"` copy removed; accessible `smsConsent` checkbox added).
+- **Test Cleanup Alignment:** Updated `tests/unit/queue-policy.test.ts` (renamed `DevOnlyStubVerificationProvider` transport-only assertion), `tests/pg/slice-d-patient-access.pg.test.ts` (added `notificationDelivery.deleteMany` before `Organization`/`Facility` teardown for `smsConsent: true` bookings), plus new `tests/unit/phase17-3d-auth-providers.test.ts` and `tests/pg/phase17-3d-otp-consent.pg.test.ts`.
+
+### Observed Verification Evidence (`Phase 17.3-D`)
+- **`npm run typecheck && npm run lint && npm run build:webpack`:** Exit `0` (`0` errors, `0` warnings).
+- **`npx vitest run`:** **`37/37` files, `180/180` tests passed** (`3.16s`).
+- **Migration #26, Rollback & Catalogs (`himss2-dev` direct):** `prisma migrate deploy` + rollback drill + re-apply exit `0`; `prisma migrate diff --exit-code` **`No difference detected.`**; `PG_OBJECTS OK` (**`37 ENABLE+FORCE RLS tables`**, `88` CHECKs, `16` pinned DB functions, `13` triggers, `10` append-only grant checks); `PRIVILEGES OK` (`hims_app` **`38` operational/tenant tables**, `10` append-only, `21` `USAGE`-only sequences, `12` helpers, `0` `_prisma_migrations`; `hims_audit_reader` `AuditLog` + `AuditExport` `SELECT`-only, `0` functions).
+- **Real PostgreSQL (`himss2-dev` direct, `25/25` passed across 6 suites, `515.93s`):**
+  - `tests/pg/phase17-3d-otp-consent.pg.test.ts`: **`3/3`** (`57.6s`) — non-plaintext HMAC `codeHash`, cross-tenant RLS `401`, wrong-purpose/wrong-phone committed attempt increments, 5-way concurrent barrier race (`1` win / `4` `401`), replay block, superseding, exhaustion, expiry, failed-dispatch invalidation, `OtpChal_single_terminal` CHECK, `hims_app` `DELETE` & `hims_audit_reader` `SELECT` `42501` denials, and `NotificationConsent` opt-in/opt-out gating.
+  - `tests/pg/slice-d-patient-access.pg.test.ts`: **`2/2`** (`97.8s`).
+  - `tests/pg/tenant-rls.pg.test.ts`: **`8/8`** (`46.3s`).
+  - `tests/pg/privilege-separation.pg.test.ts`: **`6/6`** (`105.0s`).
+  - `tests/pg/phase17-3b-audit-v2.pg.test.ts`: **`3/3`** (`92.3s`).
+  - `tests/pg/phase17-3c-identity-auth.pg.test.ts`: **`3/3`** (`114.7s`).
+- **Post-Test Invariants (`himss2-dev` direct):** **`INVARIANTS OK: 9 occupied bed(s) == 9 active admission(s); 29 bill(s); 180 AuditLog hash(es) (v1=180, v2=0, hwm=923); 11 COMPLETE AuditExport checkpoint(s); 37 forced-RLS tables; 13 enabled triggers; Phase 17/17.1/17.2 domain & tenant checks clean.`** · **`AUDIT EXPORTS RECONCILED OK: verified 11 COMPLETE export checkpoint(s).`**
+
+### Remaining Phase 17.3 Slice & External Gates
+- **Slice 17.3-E** (Independent Release Verification) remains pending, along with live TRAI-DLT SMS/WhatsApp provider integration & delivery reconciliation testing, external human penetration testing, and practicing clinician hazard sign-off.
+
+---
+
+## 17. Open Deferred Items (Human / Non-Code Sign-Offs)
 - **Optional Voiceover Narration:** Silent captioned `1m54s` MP4 walkthrough is recorded in `docs/walkthrough/`; record personal voiceover/upload URL into `docs/submission.md` when ready.
 - **Dev-Only Transitive Advisory:** `effect <=3.22.0` (`GHSA-7589-6fvf-x4pw`) under `prisma -> @prisma/config` (allowlisted until `2027-03-31`; never bundled into runtime).
 - **Pre-Production Clinical/Compliance Sign-Off:** See [docs/compliance/ENTERPRISE_READINESS_CHECKLIST.md](compliance/ENTERPRISE_READINESS_CHECKLIST.md) (manual NVDA/VoiceOver/TalkBack review, external `180`-day CERT-In SIEM log archival, scheduled automated DR drills, private Vercel/Neon IAM review, and formal `DPDP Act 2023` governance).

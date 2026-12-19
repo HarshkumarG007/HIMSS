@@ -75,3 +75,10 @@ export function tooManyRequests(
     { "Retry-After": String(Math.max(1, Math.ceil(retryAfterSeconds))) }
   );
 }
+
+export function serviceUnavailable(
+  message = "Service temporarily unavailable",
+  code = "SERVICE_UNAVAILABLE"
+): AppError {
+  return new AppError(503, code, message);
+}

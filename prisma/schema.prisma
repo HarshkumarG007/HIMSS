@@ -202,6 +202,12 @@ enum NotificationDeliveryStatus {
   DEMO_NOOP
 }
 
+enum OtpPurpose {
+  GUEST_BOOKING
+  STAFF_MFA
+  PASSWORD_RESET
+}
+
 model Organization {
   id        String   @id @default(cuid())
   slug      String   @unique
@@ -241,8 +247,10 @@ model Organization {
   patientVitals      PatientVital[]
   consultAmendments  ConsultationAmendment[]
   patientMergeLogs   PatientMergeLog[]
-  waitlistEntries    WaitlistEntry[]
-  notificationLogs   NotificationDelivery[]
+  waitlistEntries      WaitlistEntry[]
+  notificationLogs     NotificationDelivery[]
+  otpChallenges        OtpChallenge[]
+  notificationConsents NotificationConsent[]
 }
 
 model Facility {
@@ -287,8 +295,10 @@ model Facility {
   patientVitals      PatientVital[]
   consultAmendments  ConsultationAmendment[]
   patientMergeLogs   PatientMergeLog[]
-  waitlistEntries    WaitlistEntry[]
-  notificationLogs   NotificationDelivery[]
+  waitlistEntries      WaitlistEntry[]
+  notificationLogs     NotificationDelivery[]
+  otpChallenges        OtpChallenge[]
+  notificationConsents NotificationConsent[]
 
   @@unique([organizationId, code])
   @@index([organizationId, active])
@@ -373,6 +383,7 @@ model User {
   mergedPatients             Patient[]               @relation("PatientMergedBy")
   performedMerges            PatientMergeLog[]       @relation("MergeLogActor")
   createdWaitlistEntries     WaitlistEntry[]         @relation("WaitlistCreatedBy")
+  otpChallenges              OtpChallenge[]          @relation("OtpChallengeSubject")
   auditLogs                  AuditLog[]
   auditExports               AuditExport[]
 
@@ -1262,11 +1273,14 @@ model NotificationDelivery {
   maxAttempts     Int                        @default(5)
   nextRetryAt     DateTime?
   lastError       String?
-  sentAt          DateTime?
-  deadLetteredAt  DateTime?
-  idempotencyKey  String?
-  createdAt       DateTime                   @default(now())
-  updatedAt       DateTime                   @updatedAt
+  sentAt            DateTime?
+  deadLetteredAt    DateTime?
+  idempotencyKey    String?
+  externalMessageId String?
+  dltTemplateId     String?
+  reconciledAt      DateTime?
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
 
   organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   facility      Facility       @relation(fields: [facilityId], references: [id], onDelete: Restrict)
@@ -1274,4 +1288,50 @@ model NotificationDelivery {
 
   @@unique([facilityId, idempotencyKey], map: "NotifDeliv_fac_idem_key")
   @@index([organizationId, facilityId, status, nextRetryAt], map: "NotifDeliv_org_fac_stat_idx")
+  @@index([organizationId, facilityId, externalMessageId], map: "NotifDeliv_org_fac_ext_idx")
+}
+
+model OtpChallenge {
+  id             String     @id @default(cuid())
+  organizationId String
+  facilityId     String
+  phoneHash      String     @db.VarChar(64)
+  purpose        OtpPurpose
+  subjectUserId  String?
+  codeHash       String     @db.VarChar(64)
+  provider       String
+  attempts       Int        @default(0)
+  maxAttempts    Int        @default(5)
+  expiresAt      DateTime
+  consumedAt     DateTime?
+  invalidatedAt  DateTime?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  subjectUser  User?        @relation("OtpChallengeSubject", fields: [subjectUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, facilityId, phoneHash, purpose, expiresAt], map: "OtpChal_org_fac_phone_idx")
+}
+
+model NotificationConsent {
+  id             String    @id @default(cuid())
+  organizationId String
+  facilityId     String
+  phoneHash      String    @db.VarChar(64)
+  channel        String
+  optedIn        Boolean   @default(false)
+  consentSource  String
+  dltTemplateId  String?
+  optedInAt      DateTime?
+  optedOutAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+
+  @@unique([facilityId, phoneHash, channel], map: "NotifConsent_fac_phone_ch_key")
+  @@index([organizationId, facilityId, channel, optedIn], map: "NotifConsent_org_fac_ch_idx")
 }

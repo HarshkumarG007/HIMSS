@@ -10,6 +10,7 @@ import {
   cancelPublicTokenByCode,
   kioskCheckInByCode,
   kioskRegisterAndIssueToken,
+  sendGuestVerificationChallenge,
   updateFacilityAnnouncement,
 } from "@/services/patient-access-service";
 import {
@@ -159,6 +160,9 @@ describe("Phase 17 Slice D — Patient Access, Guest OTP Cap, Safe Matching, Kio
         await tx.$executeRaw`SET LOCAL hims.allow_audit_purge = 'on'`;
         await tx.loginAttempt.deleteMany({ where: { key: { contains: "127.9.9." } } });
         await tx.auditLog.deleteMany({ where: { organizationId: { in: [orgAId, orgBId] } } });
+        await tx.notificationDelivery.deleteMany({ where: { organizationId: { in: [orgAId, orgBId] } } });
+        await tx.notificationConsent.deleteMany({ where: { organizationId: { in: [orgAId, orgBId] } } });
+        await tx.otpChallenge.deleteMany({ where: { organizationId: { in: [orgAId, orgBId] } } });
         await tx.queueEvent.deleteMany({ where: { organizationId: { in: [orgAId, orgBId] } } });
         await tx.queueToken.deleteMany({ where: { organizationId: { in: [orgAId, orgBId] } } });
         await tx.appointment.deleteMany({ where: { organizationId: { in: [orgAId, orgBId] } } });
@@ -195,12 +199,19 @@ describe("Phase 17 Slice D — Patient Access, Guest OTP Cap, Safe Matching, Kio
         gender: "OTHER",
         visitType: "NEW",
         reason: "Spam",
-        verificationCode: "000000",
+        challengeId: "otp_honeypot_check_01",
+        verificationCode: "123456",
         honeypot: "https://evil.example",
       })
     ).rejects.toMatchObject({ statusCode: 400 });
 
-    // Wrong OTP rejected
+    // Issue real DB-backed CSPRNG challenge for Facility A
+    const c1 = await sendGuestVerificationChallenge(ip, { facilityCode: facACode, phone });
+    expect(c1.challengeId).toMatch(/^otp_/);
+    expect(c1.demoCodeHint).toMatch(/^\d{6}$/);
+
+    // Wrong OTP rejected (and attempt counter commits!)
+    const wrongCode = c1.demoCodeHint === "999999" ? "888888" : "999999";
     await expect(
       bookRemoteGuestAppointment(ip, {
         facilityCode: facACode,
@@ -211,11 +222,12 @@ describe("Phase 17 Slice D — Patient Access, Guest OTP Cap, Safe Matching, Kio
         gender: "FEMALE",
         visitType: "NEW",
         reason: "General checkup",
-        verificationCode: "999999",
+        challengeId: c1.challengeId,
+        verificationCode: wrongCode,
       })
     ).rejects.toMatchObject({ statusCode: 401 });
 
-    // Valid booking stays ISSUED (NOT WAITING in physical queue!)
+    // Valid booking consumes challenge and stays ISSUED (NOT WAITING in physical queue!)
     const booked = await bookRemoteGuestAppointment(ip, {
       facilityCode: facACode,
       slotId,
@@ -225,12 +237,33 @@ describe("Phase 17 Slice D — Patient Access, Guest OTP Cap, Safe Matching, Kio
       gender: "FEMALE",
       visitType: "NEW",
       reason: "General checkup",
-      verificationCode: "000000",
+      challengeId: c1.challengeId,
+      verificationCode: c1.demoCodeHint!,
+      smsConsent: true,
     });
     expect(booked.status).toBe("ISSUED");
     expect(booked.isDemoVerificationStub).toBe(true);
     expect(JSON.stringify(booked)).not.toContain("Asha Singh");
     expect(JSON.stringify(booked)).not.toContain("9822211101");
+
+    // Replaying the consumed challenge MUST fail 401
+    await expect(
+      bookRemoteGuestAppointment(ip, {
+        facilityCode: facACode,
+        slotId,
+        fullName: "Asha Singh",
+        phone,
+        ageYears: 34,
+        gender: "FEMALE",
+        visitType: "NEW",
+        reason: "Replay attempt",
+        challengeId: c1.challengeId,
+        verificationCode: c1.demoCodeHint!,
+      })
+    ).rejects.toMatchObject({ statusCode: 401 });
+
+    // Issue fresh challenge for different-name duplicate phone check
+    const c2 = await sendGuestVerificationChallenge(ip, { facilityCode: facACode, phone });
 
     // Different name sharing same phone MUST NOT auto-merge -> 409 STAFF_VERIFICATION_REQUIRED + AuditLog persisted!
     await expect(
@@ -243,7 +276,8 @@ describe("Phase 17 Slice D — Patient Access, Guest OTP Cap, Safe Matching, Kio
         gender: "MALE",
         visitType: "NEW",
         reason: "Different family member",
-        verificationCode: "000000",
+        challengeId: c2.challengeId,
+        verificationCode: c2.demoCodeHint!,
       })
     ).rejects.toMatchObject({ statusCode: 409, code: "STAFF_VERIFICATION_REQUIRED" });
 

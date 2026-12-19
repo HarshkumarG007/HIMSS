@@ -1,28 +1,50 @@
 /**
- * Asynchronous Notification Provider Abstraction (ADR-030 / Slice D).
+ * Asynchronous Notification Provider Abstraction & External Adapters (ADR-030 / Phase 17.3-D).
  * Decoupled from transactional queue writes: delivery failures NEVER roll back
  * a committed booking, token issuance, or queue transition.
  */
 
+export type NotificationChannel = "SMS" | "WHATSAPP" | "IN_APP";
+
+export type NotificationTemplate =
+  | "BOOKING_CONFIRMED"
+  | "TOKEN_CALLED"
+  | "BOOKING_CANCELLED"
+  | "WAITLIST_OFFER";
+
 export interface NotificationMessage {
-  channel: "SMS" | "WHATSAPP" | "IN_APP";
+  channel: NotificationChannel;
   recipientMasked: string;
-  template: "BOOKING_CONFIRMED" | "TOKEN_CALLED" | "BOOKING_CANCELLED" | "WAITLIST_OFFER";
+  /** Optional E.164 destination used strictly by real external providers (never stored in NotificationDelivery). */
+  recipientPhone?: string;
+  template: NotificationTemplate;
   tokenDisplay: string;
   facilityCode: string;
   idempotencyKey?: string;
+  dltTemplateId?: string | null;
+  params?: Record<string, string>;
 }
 
 export interface NotificationResult {
   queued: boolean;
   provider: string;
   isDemoStub: boolean;
+  externalMessageId?: string | null;
+  dltTemplateId?: string | null;
+  providerStatus?: "ACCEPTED" | "DELIVERED" | "FAILED" | "REJECTED" | "DEMO_NOOP" | "CONSENT_REQUIRED";
+  error?: string | null;
+}
+
+export interface NotificationReconciliationResult {
+  status: "PENDING" | "SENT" | "DELIVERED" | "FAILED";
+  lastError?: string | null;
 }
 
 export interface NotificationProvider {
   readonly name: string;
   readonly isDemoStub: boolean;
   enqueue(msg: NotificationMessage): Promise<NotificationResult>;
+  reconcileStatus?(externalMessageId: string): Promise<NotificationReconciliationResult>;
 }
 
 export class DemoNoOpNotificationProvider implements NotificationProvider {
@@ -31,10 +53,290 @@ export class DemoNoOpNotificationProvider implements NotificationProvider {
 
   public async enqueue(msg: NotificationMessage): Promise<NotificationResult> {
     void msg;
-    return { queued: false, provider: this.name, isDemoStub: true };
+    return {
+      queued: false,
+      provider: this.name,
+      isDemoStub: true,
+      externalMessageId: null,
+      dltTemplateId: null,
+      providerStatus: "DEMO_NOOP",
+    };
+  }
+}
+
+function parseTemplateMap(raw: string | undefined): Record<string, string> {
+  if (!raw?.trim()) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === "string" && v.trim()) out[k] = v.trim();
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * TRAI-DLT-compliant Indian SMS gateway boundary.
+ * Propagates `Idempotency-Key`, DLT `entityId`/`senderId`/`templateId`, and supports delivery reconciliation.
+ */
+export class TraiDltSmsAdapter implements NotificationProvider {
+  public readonly name = "TRAI_DLT_SMS";
+  public readonly isDemoStub = false;
+
+  public async enqueue(msg: NotificationMessage): Promise<NotificationResult> {
+    const apiUrl = process.env.SMS_DLT_API_URL?.trim();
+    const apiKey = process.env.SMS_DLT_API_KEY?.trim();
+    const entityId = process.env.SMS_DLT_ENTITY_ID?.trim();
+    const senderId = process.env.SMS_DLT_SENDER_ID?.trim();
+    const templates = parseTemplateMap(process.env.SMS_DLT_TEMPLATE_MAP_JSON);
+    const dltTemplateId = msg.dltTemplateId?.trim() || templates[msg.template] || null;
+
+    if (!apiUrl || !apiKey || !entityId || !senderId || !dltTemplateId) {
+      return {
+        queued: false,
+        provider: this.name,
+        isDemoStub: false,
+        dltTemplateId,
+        providerStatus: "REJECTED",
+        error: "TRAI-DLT SMS adapter missing credentials or registered template ID",
+      };
+    }
+
+    const res = await fetch(apiUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+        ...(msg.idempotencyKey ? { "Idempotency-Key": msg.idempotencyKey } : {}),
+      },
+      body: JSON.stringify({
+        entityId,
+        senderId,
+        templateId: dltTemplateId,
+        recipient: msg.recipientPhone,
+        recipientMasked: msg.recipientMasked,
+        template: msg.template,
+        tokenDisplay: msg.tokenDisplay,
+        facilityCode: msg.facilityCode,
+        params: msg.params ?? {},
+        idempotencyKey: msg.idempotencyKey ?? null,
+      }),
+      signal: AbortSignal.timeout(5_000),
+    });
+
+    if (!res.ok) {
+      return {
+        queued: false,
+        provider: this.name,
+        isDemoStub: false,
+        dltTemplateId,
+        providerStatus: "FAILED",
+        error: `TRAI-DLT gateway HTTP ${res.status}`,
+      };
+    }
+
+    const body = (await res.json().catch(() => null)) as {
+      messageId?: unknown;
+      id?: unknown;
+    } | null;
+    const extId =
+      typeof body?.messageId === "string"
+        ? body.messageId
+        : typeof body?.id === "string"
+          ? body.id
+          : null;
+
+    return {
+      queued: true,
+      provider: this.name,
+      isDemoStub: false,
+      externalMessageId: extId,
+      dltTemplateId,
+      providerStatus: "ACCEPTED",
+    };
+  }
+
+  public async reconcileStatus(externalMessageId: string): Promise<NotificationReconciliationResult> {
+    const statusUrl = process.env.SMS_DLT_STATUS_URL?.trim();
+    const apiKey = process.env.SMS_DLT_API_KEY?.trim();
+    if (!statusUrl || !apiKey) {
+      return { status: "PENDING", lastError: "SMS status reconciliation URL not configured" };
+    }
+    const url = new URL(statusUrl);
+    url.searchParams.set("messageId", externalMessageId);
+    const res = await fetch(url.toString(), {
+      method: "GET",
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!res.ok) {
+      return { status: "PENDING", lastError: `Status check HTTP ${res.status}` };
+    }
+    const data = (await res.json().catch(() => null)) as { status?: unknown; error?: unknown } | null;
+    const raw = typeof data?.status === "string" ? data.status.toUpperCase() : "PENDING";
+    if (raw === "DELIVERED") return { status: "DELIVERED" };
+    if (raw === "SENT" || raw === "ACCEPTED") return { status: "SENT" };
+    if (raw === "FAILED" || raw === "REJECTED" || raw === "UNDELIVERED") {
+      return { status: "FAILED", lastError: typeof data?.error === "string" ? data.error.slice(0, 300) : raw };
+    }
+    return { status: "PENDING" };
+  }
+}
+
+/**
+ * WhatsApp Business API integration boundary (Meta Cloud API compatible).
+ * Propagates `Idempotency-Key`, approved template name, and delivery status lookup.
+ */
+export class WhatsAppBusinessAdapter implements NotificationProvider {
+  public readonly name = "WHATSAPP_BUSINESS_API";
+  public readonly isDemoStub = false;
+
+  public async enqueue(msg: NotificationMessage): Promise<NotificationResult> {
+    const apiUrl = process.env.WHATSAPP_API_URL?.trim();
+    const accessToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim();
+    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim();
+    const templates = parseTemplateMap(process.env.WHATSAPP_TEMPLATE_MAP_JSON);
+    const templateName = msg.dltTemplateId?.trim() || templates[msg.template] || null;
+
+    if (!apiUrl || !accessToken || !phoneNumberId || !templateName) {
+      return {
+        queued: false,
+        provider: this.name,
+        isDemoStub: false,
+        dltTemplateId: templateName,
+        providerStatus: "REJECTED",
+        error: "WhatsApp Business adapter missing credentials or approved template name",
+      };
+    }
+
+    const res = await fetch(`${apiUrl.replace(/\/+$/, "")}/${phoneNumberId}/messages`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+        ...(msg.idempotencyKey ? { "Idempotency-Key": msg.idempotencyKey } : {}),
+      },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        to: msg.recipientPhone,
+        type: "template",
+        template: {
+          name: templateName,
+          language: { code: process.env.WHATSAPP_TEMPLATE_LANG?.trim() || "en" },
+          components: [
+            {
+              type: "body",
+              parameters: [
+                { type: "text", text: msg.tokenDisplay },
+                { type: "text", text: msg.facilityCode },
+              ],
+            },
+          ],
+        },
+      }),
+      signal: AbortSignal.timeout(5_000),
+    });
+
+    if (!res.ok) {
+      return {
+        queued: false,
+        provider: this.name,
+        isDemoStub: false,
+        dltTemplateId: templateName,
+        providerStatus: "FAILED",
+        error: `WhatsApp API HTTP ${res.status}`,
+      };
+    }
+
+    const data = (await res.json().catch(() => null)) as {
+      messages?: Array<{ id?: unknown }>;
+    } | null;
+    const extId =
+      typeof data?.messages?.[0]?.id === "string" ? data.messages[0].id : null;
+
+    return {
+      queued: true,
+      provider: this.name,
+      isDemoStub: false,
+      externalMessageId: extId,
+      dltTemplateId: templateName,
+      providerStatus: "ACCEPTED",
+    };
+  }
+
+  public async reconcileStatus(externalMessageId: string): Promise<NotificationReconciliationResult> {
+    const statusUrl = process.env.WHATSAPP_STATUS_URL?.trim();
+    const accessToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim();
+    if (!statusUrl || !accessToken) {
+      return { status: "PENDING", lastError: "WhatsApp status reconciliation URL not configured" };
+    }
+    const url = new URL(statusUrl);
+    url.searchParams.set("messageId", externalMessageId);
+    const res = await fetch(url.toString(), {
+      method: "GET",
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!res.ok) {
+      return { status: "PENDING", lastError: `WhatsApp status HTTP ${res.status}` };
+    }
+    const data = (await res.json().catch(() => null)) as { status?: unknown; error?: unknown } | null;
+    const raw = typeof data?.status === "string" ? data.status.toUpperCase() : "PENDING";
+    if (raw === "DELIVERED" || raw === "READ") return { status: "DELIVERED" };
+    if (raw === "SENT" || raw === "ACCEPTED") return { status: "SENT" };
+    if (raw === "FAILED" || raw === "REJECTED") {
+      return { status: "FAILED", lastError: typeof data?.error === "string" ? data.error.slice(0, 300) : raw };
+    }
+    return { status: "PENDING" };
+  }
+}
+
+export class CompositeNotificationProvider implements NotificationProvider {
+  public readonly name = "COMPOSITE_NOTIFIER";
+  public readonly isDemoStub = false;
+
+  private readonly sms: NotificationProvider;
+  private readonly whatsapp: NotificationProvider;
+  private readonly fallback: NotificationProvider;
+
+  constructor(deps?: {
+    sms?: NotificationProvider;
+    whatsapp?: NotificationProvider;
+    fallback?: NotificationProvider;
+  }) {
+    this.sms = deps?.sms ?? new TraiDltSmsAdapter();
+    this.whatsapp = deps?.whatsapp ?? new WhatsAppBusinessAdapter();
+    this.fallback = deps?.fallback ?? new DemoNoOpNotificationProvider();
+  }
+
+  public async enqueue(msg: NotificationMessage): Promise<NotificationResult> {
+    if (msg.channel === "SMS" && process.env.SMS_DLT_API_URL?.trim()) {
+      return this.sms.enqueue(msg);
+    }
+    if (msg.channel === "WHATSAPP" && process.env.WHATSAPP_API_URL?.trim()) {
+      return this.whatsapp.enqueue(msg);
+    }
+    return this.fallback.enqueue(msg);
+  }
+
+  public async reconcileStatus(externalMessageId: string): Promise<NotificationReconciliationResult> {
+    if (process.env.SMS_DLT_STATUS_URL?.trim() && this.sms.reconcileStatus) {
+      return this.sms.reconcileStatus(externalMessageId);
+    }
+    if (process.env.WHATSAPP_STATUS_URL?.trim() && this.whatsapp.reconcileStatus) {
+      return this.whatsapp.reconcileStatus(externalMessageId);
+    }
+    return { status: "PENDING", lastError: "No external reconciliation endpoint configured" };
   }
 }
 
 export function getNotificationProvider(): NotificationProvider {
+  if (process.env.SMS_DLT_API_URL?.trim() || process.env.WHATSAPP_API_URL?.trim()) {
+    return new CompositeNotificationProvider();
+  }
   return new DemoNoOpNotificationProvider();
 }

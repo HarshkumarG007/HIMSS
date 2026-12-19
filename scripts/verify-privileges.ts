@@ -25,8 +25,10 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   FacilityMembership: ["INSERT", "SELECT", "UPDATE"],
   KioskDevice: ["INSERT", "SELECT", "UPDATE"],
   LoginAttempt: ["DELETE", "INSERT", "SELECT", "UPDATE"],
+  NotificationConsent: ["INSERT", "SELECT", "UPDATE"],
   NotificationDelivery: ["INSERT", "SELECT", "UPDATE"],
   Organization: ["INSERT", "SELECT", "UPDATE"],
+  OtpChallenge: ["INSERT", "SELECT", "UPDATE"],
   Patient: ["INSERT", "SELECT", "UPDATE"],
   PatientAllergy: ["INSERT", "SELECT", "UPDATE"],
   PatientMergeLog: ["INSERT", "SELECT"],
@@ -257,7 +259,7 @@ async function main() {
     }
 
     console.log(
-      `PRIVILEGES OK: hims_app (36 operational/tenant tables; 10 append-only; 2 deletable; ${sequencePrivs.length} USAGE-only sequences; 12 SECURITY DEFINER helpers; 0 _prisma_migrations) & hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
+      `PRIVILEGES OK: hims_app (38 operational/tenant tables; 10 append-only; 2 deletable; ${sequencePrivs.length} USAGE-only sequences; 12 SECURITY DEFINER helpers; 0 _prisma_migrations) & hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
     );
   } finally {
     await prisma.$disconnect();

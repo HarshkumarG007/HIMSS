@@ -93,11 +93,14 @@ export function RemoteBookingFlow() {
     gender: "MALE" as "MALE" | "FEMALE" | "OTHER",
     visitType: "NEW" as "NEW" | "FOLLOW_UP",
     reason: "OPD Consultation",
+    challengeId: "",
     verificationCode: "",
+    smsConsent: false,
     honeypot: "",
   });
 
   const [otpSent, setOtpSent] = useState(false);
+  const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<BookingResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -134,10 +137,20 @@ export function RemoteBookingFlow() {
       const res = await fetch("/api/public/guest/otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: form.phone, honeypot: form.honeypot }),
+        body: JSON.stringify({
+          facilityCode: facilityCode.trim().toUpperCase(),
+          phone: form.phone,
+          honeypot: form.honeypot,
+        }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error?.message ?? "Failed sending verification code");
+      setForm((f) => ({
+        ...f,
+        challengeId: String(json?.data?.challengeId ?? ""),
+        verificationCode: "",
+      }));
+      setDevOtpHint(typeof json?.data?.demoCodeHint === "string" ? json.data.demoCodeHint : null);
       setOtpSent(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed sending OTP");
@@ -163,7 +176,9 @@ export function RemoteBookingFlow() {
           gender: form.gender,
           visitType: form.visitType,
           reason: form.reason,
+          challengeId: form.challengeId,
           verificationCode: form.verificationCode,
+          smsConsent: form.smsConsent,
           idempotencyKey: makeIdemKey(),
           honeypot: form.honeypot,
         }),
@@ -487,14 +502,16 @@ export function RemoteBookingFlow() {
                   </button>
                   <div className="flex-1">
                     <label htmlFor="book-otp" className="block text-xs font-semibold text-slate-700">
-                      {t.otpCode} {otpSent ? `(${t.otpHint})` : ""}
+                      {t.otpCode} {otpSent ? `(${devOtpHint ? `dev: ${devOtpHint}` : t.otpHint})` : ""}
                     </label>
                     <input
                       id="book-otp"
                       required
-                      minLength={4}
-                      maxLength={12}
-                      placeholder="000000"
+                      minLength={6}
+                      maxLength={6}
+                      inputMode="numeric"
+                      pattern="\d{6}"
+                      placeholder="123456"
                       value={form.verificationCode}
                       onChange={(e) => setForm((f) => ({ ...f, verificationCode: e.target.value }))}
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono text-slate-900"
@@ -502,9 +519,20 @@ export function RemoteBookingFlow() {
                   </div>
                 </div>
 
+                <label htmlFor="book-sms-consent" className="flex items-start gap-2 text-xs text-slate-700">
+                  <input
+                    id="book-sms-consent"
+                    type="checkbox"
+                    checked={form.smsConsent}
+                    onChange={(e) => setForm((f) => ({ ...f, smsConsent: e.target.checked }))}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-800"
+                  />
+                  <span>{t.smsConsentLabel}</span>
+                </label>
+
                 <button
                   type="submit"
-                  disabled={busy || !selectedSlotId || !form.verificationCode}
+                  disabled={busy || !selectedSlotId || !form.challengeId || form.verificationCode.length !== 6}
                   className="w-full rounded-xl bg-teal-800 px-5 py-3 text-base font-bold text-white hover:bg-teal-900 disabled:opacity-50"
                 >
                   {t.confirmBooking}

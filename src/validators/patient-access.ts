@@ -20,6 +20,12 @@ export const publicSlotsQuerySchema = z.object({
 
 export const guestOtpRequestSchema = z
   .object({
+    facilityCode: z
+      .string()
+      .trim()
+      .min(2)
+      .max(32)
+      .regex(/^[A-Za-z0-9_-]+$/),
     phone: z.string().trim().regex(phoneRegex, "Enter a valid mobile number"),
     honeypot: z.string().max(100).optional(),
   })
@@ -40,7 +46,15 @@ export const remoteGuestBookSchema = z
     gender: z.enum(["MALE", "FEMALE", "OTHER"]),
     visitType: z.enum(["NEW", "FOLLOW_UP"]).default("NEW"),
     reason: z.string().trim().min(3).max(240).default("OPD Consultation"),
-    verificationCode: z.string().trim().min(4).max(12),
+    challengeId: z
+      .string()
+      .trim()
+      .min(8)
+      .max(64)
+      .regex(/^[A-Za-z0-9_-]+$/),
+    verificationCode: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit verification code"),
+    smsConsent: z.boolean().optional(),
+    whatsappConsent: z.boolean().optional(),
     idempotencyKey: z.string().trim().min(8).max(128).optional(),
     honeypot: z.string().max(100).optional(),
   })

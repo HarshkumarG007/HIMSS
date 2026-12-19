@@ -56,17 +56,64 @@ export function buildPageContentSecurityPolicy(nonce: string): string {
   ].join("; ");
 }
 
+function getConfiguredAllowedOrigins(): Set<string> | null {
+  const raw = process.env.APP_ORIGIN?.trim();
+  if (!raw) return null;
+  const origins = new Set<string>();
+  for (const part of raw.split(",")) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        origins.add(parsed.origin);
+      }
+    } catch {
+      // Ignore malformed entries; empty set fails closed when APP_ORIGIN is set.
+    }
+  }
+  return origins;
+}
+
+function isTrustedForwardedHostPlatform(): boolean {
+  return (
+    process.env.VERCEL === "1" ||
+    process.env.TRUST_PROXY_PLATFORM === "vercel" ||
+    process.env.TRUST_X_FORWARDED_HOST === "true"
+  );
+}
+
 function isSameOrigin(request: NextRequest): boolean {
-  const forwardedHost = request.headers.get("x-forwarded-host");
-  const expectedHost =
-    (forwardedHost ? forwardedHost.split(",")[0]?.trim() : null) ??
-    request.headers.get("host");
+  const allowedOrigins = getConfiguredAllowedOrigins();
+  const hostHeader = request.headers.get("host");
+  const trustedForwardedHost = isTrustedForwardedHostPlatform()
+    ? request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || null
+    : null;
+  const expectedHost = trustedForwardedHost ?? hostHeader;
+  const forwardedProto = isTrustedForwardedHostPlatform()
+    ? request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase() || null
+    : null;
+  const expectedProtocol =
+    forwardedProto === "https" || forwardedProto === "http"
+      ? `${forwardedProto}:`
+      : request.nextUrl?.protocol || "http:";
+  const derivedExpectedOrigin = expectedHost ? `${expectedProtocol}//${expectedHost}` : null;
+
+  const isAllowedOrigin = (candidateOrigin: string): boolean => {
+    if (allowedOrigins !== null) {
+      return allowedOrigins.has(candidateOrigin);
+    }
+    if (!derivedExpectedOrigin) return false;
+    return candidateOrigin === derivedExpectedOrigin;
+  };
 
   const originHeader = request.headers.get("origin");
   if (originHeader) {
-    if (!expectedHost) return false;
+    if (originHeader.trim().toLowerCase() === "null") {
+      return false;
+    }
     try {
-      return new URL(originHeader).host === expectedHost;
+      return isAllowedOrigin(new URL(originHeader).origin);
     } catch {
       return false;
     }
@@ -80,12 +127,16 @@ function isSameOrigin(request: NextRequest): boolean {
 
   const refererHeader = request.headers.get("referer");
   if (refererHeader) {
-    if (!expectedHost) return false;
     try {
-      return new URL(refererHeader).host === expectedHost;
+      return isAllowedOrigin(new URL(refererHeader).origin);
     } catch {
       return false;
     }
+  }
+
+  // Optional strict browser-only enforcement when explicitly enabled
+  if (process.env.REQUIRE_ORIGIN_HEADER === "true") {
+    return false;
   }
 
   return true;

@@ -355,6 +355,8 @@ export async function recoverAndRetryNotifications(
 
     let status: "SENT" | "DEMO_NOOP" | "FAILED" | "DEAD_LETTER" = "FAILED";
     let lastError: string | null = null;
+    let externalMessageId: string | null = null;
+    let dltTemplateId: string | null = null;
     try {
       const res = await provider.enqueue({
         channel: (claimed.channel === "SMS" || claimed.channel === "WHATSAPP" ? claimed.channel : "IN_APP"),
@@ -364,6 +366,8 @@ export async function recoverAndRetryNotifications(
         facilityCode: claimed.facilityCode,
         idempotencyKey: claimed.idempotencyKey ?? undefined,
       });
+      externalMessageId = res.externalMessageId ?? null;
+      dltTemplateId = res.dltTemplateId ?? null;
       if (res.isDemoStub) {
         status = "DEMO_NOOP";
         demoNoop += 1;
@@ -371,7 +375,7 @@ export async function recoverAndRetryNotifications(
         status = "SENT";
         sent += 1;
       } else {
-        lastError = "Notification provider rejected delivery";
+        lastError = res.error ?? "Notification provider rejected delivery";
         status = claimed.nextAttempts >= claimed.maxAttempts ? "DEAD_LETTER" : "FAILED";
       }
     } catch (err) {
@@ -397,6 +401,8 @@ export async function recoverAndRetryNotifications(
             status === "FAILED"
               ? new Date(Date.now() + computeWaitlistBackoffMs(claimed.nextAttempts))
               : null,
+          externalMessageId,
+          dltTemplateId,
           lastError,
         },
       })
@@ -405,6 +411,72 @@ export async function recoverAndRetryNotifications(
   }
 
   return { processed, sent, demoNoop, failed, deadLettered };
+}
+
+/**
+ * Reconciles external SMS/WhatsApp provider delivery status for sent rows that have
+ * an `externalMessageId` and no `reconciledAt` yet (crash/webhook-gap recovery).
+ */
+export async function reconcileExternalNotificationDeliveries(
+  tenant: TenantContext,
+  batchSize = 50
+): Promise<{ checked: number; confirmed: number; failed: number }> {
+  const provider = getNotificationProvider();
+  if (!provider.reconcileStatus) {
+    return { checked: 0, confirmed: 0, failed: 0 };
+  }
+  const safeLimit = Math.max(1, Math.min(200, Math.floor(batchSize)));
+  const candidates = await withTenantRead(tenant, (tx) =>
+    tx.notificationDelivery.findMany({
+      where: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        status: "SENT",
+        externalMessageId: { not: null },
+        reconciledAt: null,
+      },
+      orderBy: { sentAt: "asc" },
+      take: safeLimit,
+      select: { id: true, externalMessageId: true, attempts: true, maxAttempts: true },
+    })
+  );
+
+  let checked = 0;
+  let confirmed = 0;
+  let failed = 0;
+  for (const row of candidates) {
+    if (!row.externalMessageId) continue;
+    checked += 1;
+    const res = await provider.reconcileStatus(row.externalMessageId).catch(() => null);
+    if (!res || res.status === "PENDING") continue;
+    const now = new Date();
+    if (res.status === "DELIVERED" || res.status === "SENT") {
+      confirmed += 1;
+      await withTenantTransaction(tenant, (tx) =>
+        tx.notificationDelivery.updateMany({
+          where: { id: row.id, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+          data: { reconciledAt: now, lastError: null },
+        })
+      );
+    } else if (res.status === "FAILED") {
+      failed += 1;
+      const isDead = row.attempts >= row.maxAttempts;
+      await withTenantTransaction(tenant, (tx) =>
+        tx.notificationDelivery.updateMany({
+          where: { id: row.id, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+          data: {
+            status: isDead ? "DEAD_LETTER" : "FAILED",
+            sentAt: null,
+            deadLetteredAt: isDead ? now : null,
+            nextRetryAt: isDead ? null : new Date(now.getTime() + computeWaitlistBackoffMs(Math.max(1, row.attempts))),
+            reconciledAt: now,
+            lastError: res.lastError ?? "External provider reported failure",
+          },
+        })
+      );
+    }
+  }
+  return { checked, confirmed, failed };
 }
 
 /**
@@ -459,6 +531,8 @@ export async function dispatchIdempotentWaitlistNotification(
 
   let nextStatus: "DEMO_NOOP" | "SENT" | "FAILED" = "FAILED";
   let lastError: string | null = null;
+  let externalMessageId: string | null = null;
+  let dltTemplateId: string | null = null;
   try {
     const res = await provider.enqueue({
       channel,
@@ -468,9 +542,11 @@ export async function dispatchIdempotentWaitlistNotification(
       facilityCode: input.facilityCode,
       idempotencyKey: input.idempotencyKey,
     });
+    externalMessageId = res.externalMessageId ?? null;
+    dltTemplateId = res.dltTemplateId ?? null;
     nextStatus = res.isDemoStub ? "DEMO_NOOP" : res.queued ? "SENT" : "FAILED";
     if (nextStatus === "FAILED") {
-      lastError = "Notification provider did not accept message";
+      lastError = res.error ?? "Notification provider did not accept message";
     }
   } catch (err) {
     nextStatus = "FAILED";
@@ -492,6 +568,8 @@ export async function dispatchIdempotentWaitlistNotification(
           nextStatus === "FAILED"
             ? new Date(Date.now() + computeWaitlistBackoffMs(1))
             : null,
+        externalMessageId,
+        dltTemplateId,
         lastError,
       },
     })
@@ -872,6 +950,7 @@ export async function runScheduledWaitlistExpiryAllFacilities() {
   let totalSkippedLocked = 0;
   let facilitiesFailed = 0;
   let notificationsProcessed = 0;
+  let notificationsReconciled = 0;
 
   for (const ctx of contexts) {
     const tenant = { organizationId: ctx.organization_id, facilityId: ctx.facility_id };
@@ -883,6 +962,8 @@ export async function runScheduledWaitlistExpiryAllFacilities() {
       totalSkippedLocked += res.skippedLocked;
       const notif = await recoverAndRetryNotifications(tenant, 50);
       notificationsProcessed += notif.processed;
+      const rec = await reconcileExternalNotificationDeliveries(tenant, 50);
+      notificationsReconciled += rec.checked;
     } catch {
       facilitiesFailed += 1;
     }
@@ -896,6 +977,7 @@ export async function runScheduledWaitlistExpiryAllFacilities() {
     deadLetteredCount: totalDeadLettered,
     skippedLocked: totalSkippedLocked,
     notificationsProcessed,
+    notificationsReconciled,
   };
 }
 

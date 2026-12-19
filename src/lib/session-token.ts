@@ -27,6 +27,11 @@ export function isSecureSessionRequest(
   if (process.env.COOKIE_SECURE === "false") {
     return false;
   }
+  // Phase 17.3-D: Default COOKIE_SECURE=true in production unless explicitly opted out
+  // via COOKIE_SECURE=false for loopback/CI HTTP verification.
+  if (process.env.NODE_ENV === "production") {
+    return true;
+  }
   if (!reqOrHeaders) {
     return false;
   }
@@ -86,10 +91,16 @@ export function resolveSessionCookieConfig(
 export function readSessionCookieToken(cookies: {
   get(name: string): { value: string } | undefined;
 }): string | undefined {
-  return (
-    cookies.get(HOST_SESSION_COOKIE_NAME)?.value ||
-    cookies.get(SESSION_COOKIE_NAME)?.value
-  );
+  const hostVal = cookies.get(HOST_SESSION_COOKIE_NAME)?.value;
+  if (hostVal) return hostVal;
+  // In strict secure production mode, refuse unprefixed shadow cookies.
+  if (
+    process.env.COOKIE_SECURE === "true" ||
+    (process.env.NODE_ENV === "production" && process.env.COOKIE_SECURE !== "false")
+  ) {
+    return undefined;
+  }
+  return cookies.get(SESSION_COOKIE_NAME)?.value;
 }
 
 let warnedShortSecret = false;

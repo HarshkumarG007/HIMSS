@@ -475,17 +475,70 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
     const crossJson = await crossRes.json();
     expect(crossJson.error.code).toBe("FORBIDDEN_ORIGIN");
 
+    const prevVercel = process.env.VERCEL;
+    process.env.VERCEL = "1";
     const sameOriginMultiHop = makeReq(
       "/api/patients",
       "POST",
       { fullName: "Test" },
       {
         "x-forwarded-host": "himss-portal.vercel.app, internal-edge.local",
+        "x-forwarded-proto": "https",
         origin: "https://himss-portal.vercel.app",
       }
     );
     const sameRes = await proxy(sameOriginMultiHop);
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
     expect(sameRes.status).toBe(200);
+
+    // Untrusted x-forwarded-host spoofing without trusted proxy platform MUST fail 403
+    const spoofedFwd = makeReq(
+      "/api/patients",
+      "POST",
+      { fullName: "Test" },
+      {
+        host: "himss-portal.vercel.app",
+        "x-forwarded-host": "evil.example.com",
+        origin: "https://evil.example.com",
+      }
+    );
+    expect((await proxy(spoofedFwd)).status).toBe(403);
+
+    // Explicit Origin: null MUST fail 403
+    const nullOrigin = makeReq(
+      "/api/patients",
+      "POST",
+      { fullName: "Test" },
+      {
+        host: "himss-portal.vercel.app",
+        origin: "null",
+      }
+    );
+    expect((await proxy(nullOrigin)).status).toBe(403);
+
+    // Explicit APP_ORIGIN allowlist checks full scheme+host+port
+    const prevAppOrigin = process.env.APP_ORIGIN;
+    process.env.APP_ORIGIN = "https://himss-portal.vercel.app";
+    try {
+      const wrongScheme = makeReq(
+        "/api/patients",
+        "POST",
+        { fullName: "Test" },
+        { host: "himss-portal.vercel.app", origin: "http://himss-portal.vercel.app" }
+      );
+      expect((await proxy(wrongScheme)).status).toBe(403);
+      const allowedOrigin = makeReq(
+        "/api/patients",
+        "POST",
+        { fullName: "Test" },
+        { host: "internal.local", origin: "https://himss-portal.vercel.app" }
+      );
+      expect((await proxy(allowedOrigin)).status).toBe(200);
+    } finally {
+      if (prevAppOrigin === undefined) delete process.env.APP_ORIGIN;
+      else process.env.APP_ORIGIN = prevAppOrigin;
+    }
 
     const crossSiteFetchMetadata = makeReq(
       "/api/patients",

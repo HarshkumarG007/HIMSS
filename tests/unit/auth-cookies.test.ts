@@ -115,6 +115,30 @@ describe("Traps 6 & 7 — Protocol-gated __Host- cookies, dual-name reads, condi
       secure: true,
       path: "/",
     });
+
+    // Unset COOKIE_SECURE with NODE_ENV=production MUST default to secure (__Host- prefix, no Domain)
+    vi.unstubAllEnvs();
+    vi.stubEnv("NODE_ENV", "production");
+    const prodCfg = resolveSessionCookieConfig(lanReq);
+    expect(prodCfg).toEqual({
+      name: HOST_SESSION_COOKIE_NAME,
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      secure: true,
+    });
+    expect("domain" in prodCfg).toBe(false);
+    // In secure production mode, unprefixed shadow cookie hims_session MUST be ignored!
+    expect(
+      readSessionCookieToken({
+        get: (n) => (n === SESSION_COOKIE_NAME ? { value: "shadow_tok" } : undefined),
+      })
+    ).toBeUndefined();
+    expect(
+      readSessionCookieToken({
+        get: (n) => (n === HOST_SESSION_COOKIE_NAME ? { value: "real_host_tok" } : { value: "shadow_tok" }),
+      })
+    ).toBe("real_host_tok");
   });
 
   it("reads both __Host-hims_session and hims_session in proxy & logout and clears both cookie names", async () => {

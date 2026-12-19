@@ -81,6 +81,10 @@ const REQUIRED_TENANT_INDEXES = [
   "Waitlist_org_fac_stat_date_idx",
   "NotifDeliv_fac_idem_key",
   "NotifDeliv_org_fac_stat_idx",
+  "NotifDeliv_org_fac_ext_idx",
+  "OtpChal_org_fac_phone_idx",
+  "NotifConsent_fac_phone_ch_key",
+  "NotifConsent_org_fac_ch_idx",
 ] as const;
 
 const REQUIRED_RLS_TABLES = [
@@ -119,6 +123,8 @@ const REQUIRED_RLS_TABLES = [
   "PatientMergeLog",
   "WaitlistEntry",
   "NotificationDelivery",
+  "OtpChallenge",
+  "NotificationConsent",
 ] as const;
 
 const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [
@@ -215,6 +221,13 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "Waitlist_dead_letter_attempts",
   "NotifDeliv_attempts_bounds",
   "NotifDeliv_state_timestamps",
+  "OtpChal_attempts_bounds",
+  "OtpChal_expiry_after_created",
+  "OtpChal_hash_hex",
+  "OtpChal_single_terminal",
+  "NotifConsent_channel_valid",
+  "NotifConsent_hash_hex",
+  "NotifConsent_state_timestamps",
 ] as const;
 
 const REQUIRED_SEQUENCES = [

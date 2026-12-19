@@ -12,7 +12,7 @@ import {
   type SlotQuotaState,
   type WaitingQueueItem,
 } from "@/lib/queue-policy";
-import { DemoStubVerificationProvider } from "@/lib/verification-provider";
+import { DevOnlyStubVerificationProvider } from "@/lib/verification-provider";
 
 const baseSlot: SlotQuotaState = {
   effectiveCapacity: 10,
@@ -106,18 +106,22 @@ describe("Slice B — Pure Queue Policy, Anti-Starvation & Verification Stub", (
     expect(buildQueueEtag("sess_1", 7, "admin")).toBe('W/"q-sess_1-v7-admin"');
   });
 
-  it("DemoStubVerificationProvider labels itself non-production and accepts stub code only outside prod", async () => {
-    const provider = new DemoStubVerificationProvider();
+  it("DevOnlyStubVerificationProvider is transport-only and echoes caller-generated code only outside prod", async () => {
+    const provider = new DevOnlyStubVerificationProvider();
     expect(provider.isDemoStub).toBe(true);
-    expect(provider.name).toBe("NON_PRODUCTION_DEMO_STUB");
+    expect(provider.name).toBe("DEV_ONLY_OTP_TRANSPORT");
 
-    const ch = await provider.sendChallenge("+919876543210");
+    const ch = await provider.deliverOtp({
+      challengeId: "chal_test_1",
+      phone: "+919876543210",
+      code: "739204",
+      purpose: "GUEST_BOOKING",
+      expiresAt: new Date(Date.now() + 300_000),
+      facilityCode: "MAIN",
+      idempotencyKey: "otp-dispatch-chal_test_1",
+    });
+    expect(ch.dispatched).toBe(false);
     expect(ch.isDemoStub).toBe(true);
-    expect(ch.demoCodeHint).toBe("000000");
-
-    const ok = await provider.verifyChallenge("+919876543210", "000000");
-    expect(ok.verified).toBe(true);
-    const bad = await provider.verifyChallenge("+919876543210", "123456");
-    expect(bad.verified).toBe(false);
+    expect(ch.devCodeHint).toBe("739204");
   });
 });

@@ -51,9 +51,12 @@ describe("Slice D — Local QR SVG, Bilingual i18n, Notification Stub & Validato
       gender: "FEMALE",
       visitType: "NEW",
       reason: "Fever checkup",
-      verificationCode: "000000",
+      challengeId: "otp_testchallenge01",
+      verificationCode: "482910",
+      smsConsent: true,
     });
     expect(parsed.facilityCode).toBe("MAIN");
+    expect(parsed.challengeId).toBe("otp_testchallenge01");
     expect(() =>
       remoteGuestBookSchema.parse({
         facilityCode: "MAIN",
@@ -62,7 +65,8 @@ describe("Slice D — Local QR SVG, Bilingual i18n, Notification Stub & Validato
         phone: "12",
         ageYears: 28,
         gender: "FEMALE",
-        verificationCode: "000000",
+        challengeId: "otp_testchallenge01",
+        verificationCode: "482910",
       })
     ).toThrow();
 

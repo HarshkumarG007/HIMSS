@@ -53,6 +53,8 @@ const REQUIRED_RLS_TABLES = [
   "PatientMergeLog",
   "WaitlistEntry",
   "NotificationDelivery",
+  "OtpChallenge",
+  "NotificationConsent",
 ] as const;
 
 const APPEND_ONLY_TRIGGERS = [
