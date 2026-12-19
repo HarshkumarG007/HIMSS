@@ -809,6 +809,21 @@ export async function updateSlotInstance(
         "CAPACITY_BELOW_BOOKED"
       );
     }
+    const activeWaitlistOffers = await tx.waitlistEntry.count({
+      where: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        offeredSlotId: slot.id,
+        status: "OFFERED",
+        offerExpiresAt: { gt: new Date() },
+      },
+    });
+    if (nextCap < totalBooked + activeWaitlistOffers) {
+      throw conflict(
+        `Cannot reduce capacity to ${nextCap}; ${totalBooked} booking(s) and ${activeWaitlistOffers} active waitlist offer(s) occupy this slot`,
+        "CAPACITY_BELOW_COMMITTED"
+      );
+    }
     if (nextOnsite + nextFollowup + nextRemote > nextCap) {
       throw unprocessable("Reserved channel quotas must not exceed effectiveCapacity");
     }

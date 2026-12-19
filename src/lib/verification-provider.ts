@@ -1,5 +1,6 @@
 import type { OtpPurpose } from "@/generated/prisma/client";
 import { serviceUnavailable } from "./errors";
+import { assertSafeGatewayUrl, formatProviderRecipientPhone } from "./notification-provider";
 import { maskPhoneNumber } from "./otp-crypto";
 
 export interface OtpDispatchRequest {
@@ -84,7 +85,16 @@ export class TraiDltOtpVerificationProvider implements VerificationProvider {
       );
     }
 
-    const res = await fetch(apiUrl, {
+    const safeUrl = assertSafeGatewayUrl(apiUrl);
+    const formattedRecipient = formatProviderRecipientPhone(request.phone, "SMS");
+    if (!formattedRecipient) {
+      throw serviceUnavailable(
+        "OTP SMS recipient phone number is invalid",
+        "OTP_INVALID_RECIPIENT"
+      );
+    }
+
+    const res = await fetch(safeUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -95,7 +105,7 @@ export class TraiDltOtpVerificationProvider implements VerificationProvider {
         entityId,
         senderId,
         templateId,
-        recipient: request.phone,
+        recipient: formattedRecipient,
         recipientMasked: maskPhoneNumber(request.phone),
         purpose: request.purpose,
         facilityCode: request.facilityCode,

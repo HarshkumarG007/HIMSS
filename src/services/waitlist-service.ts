@@ -296,7 +296,8 @@ export async function offerWaitlistVacancy(
 export async function recoverAndRetryNotifications(
   tenant: TenantContext,
   batchSize = 50,
-  onlyIdempotencyKey?: string
+  onlyIdempotencyKey?: string,
+  deadlineAt?: number
 ): Promise<{ processed: number; sent: number; demoNoop: number; failed: number; deadLettered: number }> {
   const provider = getNotificationProvider();
   const safeLimit = Math.max(1, Math.min(200, Math.floor(batchSize)));
@@ -328,6 +329,7 @@ export async function recoverAndRetryNotifications(
   }
 
   for (let i = 0; i < safeLimit; i++) {
+    if (deadlineAt !== undefined && Date.now() >= deadlineAt) break;
     const claimed = await withTenantTransaction(tenant, async (tx) => {
       const rows = onlyIdempotencyKey
         ? await tx.$queryRaw<
@@ -347,6 +349,7 @@ export async function recoverAndRetryNotifications(
                    nd."template", nd."idempotencyKey", nd."waitlistEntryId", f."code" AS "facilityCode"
             FROM "NotificationDelivery" nd
             JOIN "Facility" f ON f."id" = nd."facilityId"
+              AND f."organizationId" = nd."organizationId"
             WHERE nd."organizationId" = ${tenant.organizationId}
               AND nd."facilityId" = ${tenant.facilityId}
               AND nd."idempotencyKey" = ${onlyIdempotencyKey}
@@ -372,6 +375,7 @@ export async function recoverAndRetryNotifications(
                    nd."template", nd."idempotencyKey", nd."waitlistEntryId", f."code" AS "facilityCode"
             FROM "NotificationDelivery" nd
             JOIN "Facility" f ON f."id" = nd."facilityId"
+              AND f."organizationId" = nd."organizationId"
             WHERE nd."organizationId" = ${tenant.organizationId}
               AND nd."facilityId" = ${tenant.facilityId}
               AND (
@@ -498,7 +502,12 @@ export async function recoverAndRetryNotifications(
         status = claimed.nextAttempts >= claimed.maxAttempts ? "DEAD_LETTER" : "FAILED";
       }
     } catch (err) {
-      lastError = err instanceof Error ? err.message.slice(0, 300) : "Notification dispatch error";
+      const errCode =
+        err && typeof err === "object" && "code" in err && typeof err.code === "string" && /^[A-Z0-9_.-]{1,40}$/i.test(err.code)
+          ? err.code
+          : undefined;
+      const errName = err instanceof Error ? err.name : "Error";
+      lastError = errCode ? `DISPATCH_${errName}:${errCode}` : `DISPATCH_${errName}`;
       status = claimed.nextAttempts >= claimed.maxAttempts ? "DEAD_LETTER" : "FAILED";
     }
     if (status === "FAILED") failed += 1;
@@ -511,6 +520,7 @@ export async function recoverAndRetryNotifications(
           organizationId: tenant.organizationId,
           facilityId: tenant.facilityId,
           status: "PENDING",
+          attempts: claimed.nextAttempts,
         },
         data: {
           status,
@@ -539,14 +549,16 @@ export async function recoverAndRetryNotifications(
 export async function reconcileExternalNotificationDeliveries(
   tenant: TenantContext,
   batchSize = 50,
-  maxDurationMs = 20_000
+  maxDurationMs = 20_000,
+  deadlineAt?: number
 ): Promise<{ checked: number; confirmed: number; failed: number }> {
   const provider = getNotificationProvider();
   if (!provider.reconcileStatus) {
     return { checked: 0, confirmed: 0, failed: 0 };
   }
   const safeLimit = Math.max(1, Math.min(200, Math.floor(batchSize)));
-  const deadline = Date.now() + Math.max(1_000, maxDurationMs);
+  const ownDeadline = Date.now() + Math.max(1_000, maxDurationMs);
+  const deadline = deadlineAt !== undefined ? Math.min(ownDeadline, deadlineAt) : ownDeadline;
   const pollCooldownCutoff = new Date(Date.now() - 30_000);
 
   let checked = 0;
@@ -601,7 +613,12 @@ export async function reconcileExternalNotificationDeliveries(
       confirmed += 1;
       await withTenantTransaction(tenant, (tx) =>
         tx.notificationDelivery.updateMany({
-          where: { id: row.id, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+          where: {
+            id: row.id,
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            status: "SENT",
+          },
           data: { reconciledAt: now, lastError: null },
         })
       );
@@ -610,7 +627,12 @@ export async function reconcileExternalNotificationDeliveries(
       const isDead = row.attempts >= row.maxAttempts;
       await withTenantTransaction(tenant, (tx) =>
         tx.notificationDelivery.updateMany({
-          where: { id: row.id, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+          where: {
+            id: row.id,
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            status: "SENT",
+          },
           data: {
             status: isDead ? "DEAD_LETTER" : "FAILED",
             sentAt: null,
@@ -656,6 +678,11 @@ export async function dispatchIdempotentWaitlistNotification(
 }> {
   const provider = getNotificationProvider();
   const channel = input.channel ?? "IN_APP";
+  if (channel === "SMS" || channel === "WHATSAPP") {
+    throw new Error(
+      "External notification channels must use the transactional outbox + enqueueWithConsent"
+    );
+  }
   const newId = `nd_${randomUUID().replace(/-/g, "").slice(0, 22)}`;
 
   const claimedRows = await withTenantTransaction(tenant, (tx) =>
@@ -857,7 +884,7 @@ export async function acceptWaitlistOffer(
               kioskDeviceId: null,
               guestRefHash: null,
               autoCheckIn: false,
-              excludeWaitlistEntryId: entry.id,
+              verifiedWaitlistOfferAcceptance: true,
             }
           );
 
@@ -964,7 +991,8 @@ export interface WaitlistExpirySweepResult {
 export async function runWaitlistExpirySweep(
   tenant: TenantContext,
   actorUserId: string | null,
-  batchSize = 50
+  batchSize = 50,
+  deadlineAt?: number
 ): Promise<WaitlistExpirySweepResult> {
   const safeLimit = Math.max(1, Math.min(200, Math.floor(batchSize)));
   let expiredCount = 0;
@@ -975,6 +1003,7 @@ export async function runWaitlistExpirySweep(
   // Single-query claim via FOR UPDATE SKIP LOCKED (prevents overlapping cron workers from fighting
   // over the exact same pre-selected batch) with bounded loop iteration.
   for (let i = 0; i < safeLimit; i++) {
+    if (deadlineAt !== undefined && Date.now() >= deadlineAt) break;
     const now = new Date();
     let candidateId: string | null = null;
     try {
@@ -1091,7 +1120,8 @@ export async function expireStaleWaitlistOffers(actor: AuthenticatedUser) {
   return runWaitlistExpirySweep(tenant, verified.id);
 }
 
-export async function runScheduledWaitlistExpiryAllFacilities() {
+export async function runScheduledWaitlistExpiryAllFacilities(maxDurationMs = 40_000) {
+  const deadlineAt = Date.now() + Math.max(5_000, maxDurationMs);
   const contexts = await prisma.$queryRaw<
     Array<{ organization_id: string; facility_id: string }>
   >`SELECT organization_id, facility_id FROM public.list_active_facility_contexts()`;
@@ -1103,18 +1133,31 @@ export async function runScheduledWaitlistExpiryAllFacilities() {
   let facilitiesFailed = 0;
   let notificationsProcessed = 0;
   let notificationsReconciled = 0;
+  let deadlineExceeded = false;
 
   for (const ctx of contexts) {
+    if (Date.now() >= deadlineAt) {
+      deadlineExceeded = true;
+      break;
+    }
     const tenant = { organizationId: ctx.organization_id, facilityId: ctx.facility_id };
     try {
-      const res = await runWaitlistExpirySweep(tenant, null, 200);
+      const res = await runWaitlistExpirySweep(tenant, null, 200, deadlineAt);
       totalExpired += res.expiredCount;
       totalFailed += res.failedCount;
       totalDeadLettered += res.deadLetteredCount;
       totalSkippedLocked += res.skippedLocked;
-      const notif = await recoverAndRetryNotifications(tenant, 50);
+      if (Date.now() >= deadlineAt) {
+        deadlineExceeded = true;
+        break;
+      }
+      const notif = await recoverAndRetryNotifications(tenant, 50, undefined, deadlineAt);
       notificationsProcessed += notif.processed;
-      const rec = await reconcileExternalNotificationDeliveries(tenant, 50);
+      if (Date.now() >= deadlineAt) {
+        deadlineExceeded = true;
+        break;
+      }
+      const rec = await reconcileExternalNotificationDeliveries(tenant, 50, 20_000, deadlineAt);
       notificationsReconciled += rec.checked;
     } catch (err) {
       facilitiesFailed += 1;
@@ -1136,6 +1179,7 @@ export async function runScheduledWaitlistExpiryAllFacilities() {
   return {
     facilitiesScanned: contexts.length,
     facilitiesFailed,
+    deadlineExceeded,
     expiredCount: totalExpired,
     failedCount: totalFailed,
     deadLetteredCount: totalDeadLettered,

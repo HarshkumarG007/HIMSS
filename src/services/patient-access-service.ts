@@ -339,9 +339,29 @@ async function listAvailableSlotsForFacility(
         },
       });
 
+      const slotIds = rawSlots.map((s) => s.id);
+      const offeredBySlot = new Map<string, number>();
+      if (slotIds.length > 0) {
+        const groupedOffers = await tx.waitlistEntry.groupBy({
+          by: ["offeredSlotId"],
+          where: {
+            organizationId: fac.organization_id,
+            facilityId: fac.facility_id,
+            offeredSlotId: { in: slotIds },
+            status: "OFFERED",
+            offerExpiresAt: { gt: new Date() },
+          },
+          _count: { _all: true },
+        });
+        for (const g of groupedOffers) {
+          if (g.offeredSlotId) offeredBySlot.set(g.offeredSlotId, g._count._all);
+        }
+      }
+
       const slots = rawSlots
         .map((s) => {
           const used = s.onsiteBooked + s.followupBooked + s.remoteBooked + s.sharedBooked;
+          const held = offeredBySlot.get(s.id) ?? 0;
           return {
             id: s.id,
             departmentId: s.departmentId,
@@ -349,7 +369,7 @@ async function listAvailableSlotsForFacility(
             serviceDateLocal: s.serviceDateLocal,
             startAt: s.startAt.toISOString(),
             endAt: s.endAt.toISOString(),
-            remainingSeats: Math.max(0, s.effectiveCapacity - used),
+            remainingSeats: Math.max(0, s.effectiveCapacity - used - held),
             effectiveCapacity: s.effectiveCapacity,
             department: s.department,
             doctor: s.doctor,

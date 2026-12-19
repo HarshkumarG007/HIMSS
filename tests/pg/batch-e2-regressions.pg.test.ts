@@ -4,9 +4,13 @@ import { hashPassword } from "@/lib/password";
 import { hashPhoneHmac } from "@/lib/otp-crypto";
 import type { AuthenticatedUser } from "@/lib/rbac";
 import { saveConsultation } from "@/services/consultation-service";
-import { recordNotificationConsent } from "@/services/notification-consent-service";
+import {
+  getNotificationConsentStatusForPatient,
+  recordNotificationConsent,
+} from "@/services/notification-consent-service";
 import {
   bookRemoteGuestAppointment,
+  listPublicAvailableSlots,
   sendGuestVerificationChallenge,
 } from "@/services/patient-access-service";
 import {
@@ -14,13 +18,16 @@ import {
   issueTokenForSlot,
   transitionQueueToken,
 } from "@/services/queue-service";
+import { updateSlotInstance } from "@/services/scheduling-service";
 import {
   acceptWaitlistOffer,
   createWaitlistEntry,
+  dispatchIdempotentWaitlistNotification,
   offerWaitlistVacancy,
   reconcileExternalNotificationDeliveries,
   recoverAndRetryNotifications,
 } from "@/services/waitlist-service";
+import { vi } from "vitest";
 import { assertSafePgTestDatabaseUrl, createTestPrismaClient } from "./pg-test-helper";
 
 assertSafePgTestDatabaseUrl();
@@ -223,9 +230,12 @@ describe("Batch E2 — Real PostgreSQL Regressions (E-H05..E-H12a, E-M05, E-L01)
     await callNextToken(t1.token.queueSessionId, doctorUser);
     await transitionQueueToken(t1.token.id, "START_CONSULT", undefined, doctorUser);
 
-    // Doctor cannot COMPLETE without saving Consultation
+    // Doctor cannot COMPLETE without saving Consultation (even with a >=10-char spoofed reason!)
     await expect(
       transitionQueueToken(t1.token.id, "COMPLETE", undefined, doctorUser)
+    ).rejects.toMatchObject({ statusCode: 409, code: "CONSULTATION_REQUIRED" });
+    await expect(
+      transitionQueueToken(t1.token.id, "COMPLETE", "Spoofed doctor override reason", doctorUser)
     ).rejects.toMatchObject({ statusCode: 409, code: "CONSULTATION_REQUIRED" });
 
     // Admin cannot close without >= 10 char documented reason
@@ -325,11 +335,29 @@ describe("Batch E2 — Real PostgreSQL Regressions (E-H05..E-H12a, E-M05, E-L01)
       )
     ).rejects.toMatchObject({ statusCode: 409, code: "SLOT_RESERVED_FOR_WAITLIST" });
 
+    // Admin shrinking slot capacity below booked + active offers MUST fail (E2.1 / E-H06)
+    await expect(
+      updateSlotInstance(slotWaitlistId, { effectiveCapacity: 0 }, adminUser)
+    ).rejects.toMatchObject({ statusCode: 409, code: "CAPACITY_BELOW_COMMITTED" });
+
+    // Public availability MUST subtract active waitlist holds from remainingSeats (E2.1 / E-H06)
+    const avail = await listPublicAvailableSlots({
+      facilityCode: facCode,
+      date: "2026-12-26",
+    });
+    expect(avail.slots.find((s) => s.id === slotWaitlistId)).toBeUndefined();
+
     // Opt out at reception -> emits HMAC audit row and blocks retry dispatch immediately!
     await recordNotificationConsent(
       { organizationId: orgId, facilityId: facId },
       { phone: wlPhone, channel: "SMS", optedIn: false, consentSource: "RECEPTION_OPT_OUT", actorUserId: adminUser.id }
     );
+    const patStatus = await getNotificationConsentStatusForPatient(
+      { organizationId: orgId, facilityId: facId },
+      pWl.id
+    );
+    expect(patStatus.SMS.optedIn).toBe(false);
+    expect(patStatus.recipientMasked).toBe("***3301");
     const optOutAudit = await ownerPrisma.auditLog.findFirstOrThrow({
       where: { organizationId: orgId, action: "NOTIFICATION_CONSENT_OPTED_OUT" },
     });
@@ -384,15 +412,48 @@ describe("Batch E2 — Real PostgreSQL Regressions (E-H05..E-H12a, E-M05, E-L01)
       challengeId: ch.challengeId,
       verificationCode: ch.demoCodeHint!,
       smsConsent: true,
+      whatsappConsent: true,
       idempotencyKey: `e2-guest-outbox-${tag}`,
     });
     expect(booked.status).toBe("ISSUED");
 
-    const confirmRow = await ownerPrisma.notificationDelivery.findFirstOrThrow({
-      where: { organizationId: orgId, template: "BOOKING_CONFIRMED", channel: "SMS" },
+    const confirmRows = await ownerPrisma.notificationDelivery.findMany({
+      where: { organizationId: orgId, template: "BOOKING_CONFIRMED" },
+      orderBy: { channel: "asc" },
     });
-    expect(confirmRow.status).toBe("PENDING");
-    expect(confirmRow.recipientMasked).toBe("***4401");
+    expect(confirmRows.map((r) => r.channel)).toEqual(["SMS", "WHATSAPP"]);
+    expect(confirmRows.every((r) => r.status === "PENDING" && r.recipientMasked === "***4401")).toBe(true);
+
+    // Idempotent replay MUST NOT duplicate NotificationDelivery outbox rows
+    const replayed = await bookRemoteGuestAppointment(ip, {
+      facilityCode: facCode,
+      slotId: slotGuestId,
+      fullName: "Outbox Guest",
+      phone,
+      ageYears: 33,
+      gender: "MALE",
+      visitType: "NEW",
+      reason: "Outbox check",
+      challengeId: ch.challengeId,
+      verificationCode: ch.demoCodeHint!,
+      smsConsent: true,
+      whatsappConsent: true,
+      idempotencyKey: `e2-guest-outbox-${tag}`,
+    });
+    expect(replayed.replayed).toBe(true);
+    expect(
+      await ownerPrisma.notificationDelivery.count({
+        where: { organizationId: orgId, template: "BOOKING_CONFIRMED" },
+      })
+    ).toBe(2);
+
+    // Legacy claim-first helper rejects external channels (E-H12a)
+    await expect(
+      dispatchIdempotentWaitlistNotification(
+        { organizationId: orgId, facilityId: facId },
+        { waitlistEntryId: "wl_unused", facilityCode: facCode, idempotencyKey: `blk-${tag}`, channel: "SMS" }
+      )
+    ).rejects.toThrow(/enqueueWithConsent/i);
 
     // Seed an exhausted stale PENDING row -> MUST transition to DEAD_LETTER (no infinite retry!)
     const staleOld = new Date(Date.now() - 10 * 60_000);
@@ -418,12 +479,51 @@ describe("Batch E2 — Real PostgreSQL Regressions (E-H05..E-H12a, E-M05, E-L01)
     });
     expect(exhaustedAfter.status).toBe("DEAD_LETTER");
 
-    // Reconcile runs cleanly with SKIP LOCKED (no errors even with zero external endpoint)
-    const rec = await reconcileExternalNotificationDeliveries(
-      { organizationId: orgId, facilityId: facId },
-      10
+    // Reconcile returning FAILED on a retryable SENT row clears reconciledAt & externalMessageId (E-H12a)
+    const sentRow = await ownerPrisma.notificationDelivery.create({
+      data: {
+        organizationId: orgId,
+        facilityId: facId,
+        channel: "SMS",
+        template: "BOOKING_CONFIRMED",
+        recipientMasked: "***4401",
+        provider: "TRAI_DLT_SMS",
+        status: "SENT",
+        sentAt: staleOld,
+        externalMessageId: `sms_ext_${tag}`,
+        attempts: 1,
+        maxAttempts: 5,
+        idempotencyKey: `e2-reconcile-${tag}`,
+        createdAt: staleOld,
+        updatedAt: staleOld,
+      },
+    });
+    const prevSmsUrl = process.env.SMS_DLT_API_URL;
+    const prevSmsStatusUrl = process.env.SMS_DLT_STATUS_URL;
+    const prevSmsKey = process.env.SMS_DLT_API_KEY;
+    process.env.SMS_DLT_API_URL = "https://sms.example.test/send";
+    process.env.SMS_DLT_STATUS_URL = "https://sms.example.test/status";
+    process.env.SMS_DLT_API_KEY = "test-key";
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ status: "FAILED", error: "CARRIER_REJECT" }), { status: 200 })
     );
-    expect(rec.failed).toBe(0);
+    try {
+      const rec = await reconcileExternalNotificationDeliveries(
+        { organizationId: orgId, facilityId: facId },
+        10
+      );
+      expect(rec.failed).toBe(1);
+    } finally {
+      fetchSpy.mockRestore();
+      if (prevSmsUrl === undefined) delete process.env.SMS_DLT_API_URL; else process.env.SMS_DLT_API_URL = prevSmsUrl;
+      if (prevSmsStatusUrl === undefined) delete process.env.SMS_DLT_STATUS_URL; else process.env.SMS_DLT_STATUS_URL = prevSmsStatusUrl;
+      if (prevSmsKey === undefined) delete process.env.SMS_DLT_API_KEY; else process.env.SMS_DLT_API_KEY = prevSmsKey;
+    }
+    const sentAfter = await ownerPrisma.notificationDelivery.findUniqueOrThrow({ where: { id: sentRow.id } });
+    expect(sentAfter.status).toBe("FAILED");
+    expect(sentAfter.reconciledAt).toBeNull();
+    expect(sentAfter.externalMessageId).toBeNull();
+    expect(sentAfter.nextRetryAt).not.toBeNull();
   });
 
   it("E-M05 & E-L01: deactivated Doctor returns doctorId=null in login/session RPCs and prevent_audit_log_mutation pins search_path", async () => {
@@ -449,5 +549,13 @@ describe("Batch E2 — Real PostgreSQL Regressions (E-H05..E-H12a, E-M05, E-L01)
       WHERE n.nspname = 'public' AND p.proname = 'prevent_audit_log_mutation'
     `;
     expect(fnRows[0]?.proconfig).toContain("search_path=public, pg_temp");
+
+    const kioskFn = await ownerPrisma.$queryRaw<Array<{ prosrc: string }>>`
+      SELECT p.prosrc
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.proname = 'resolve_kiosk_device'
+    `;
+    expect(kioskFn[0]?.prosrc).toContain(`f."organizationId" = kd."organizationId"`);
   });
 });

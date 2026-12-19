@@ -50,8 +50,13 @@ export interface NotificationProvider {
   ): Promise<NotificationReconciliationResult>;
 }
 
-function assertSafeGatewayUrl(rawUrl: string): string {
+import { normalizeCanonicalPhone } from "@/lib/patient-identity";
+
+export function assertSafeGatewayUrl(rawUrl: string): string {
   const parsed = new URL(rawUrl);
+  if (parsed.username || parsed.password) {
+    throw new Error("Notification gateway URL must not embed credentials");
+  }
   const isLocalHttp =
     process.env.NODE_ENV !== "production" &&
     parsed.protocol === "http:" &&
@@ -62,25 +67,27 @@ function assertSafeGatewayUrl(rawUrl: string): string {
   return parsed.toString();
 }
 
+function sanitizeGatewayErrorCode(rawError: unknown, fallback: string): string {
+  if (typeof rawError === "string" && /^[A-Z0-9_.-]{1,64}$/i.test(rawError.trim())) {
+    return rawError.trim();
+  }
+  return fallback;
+}
+
 export function formatProviderRecipientPhone(
   rawPhone: string,
   channel: NotificationChannel
 ): string {
-  const trimmed = rawPhone.trim();
-  const digits = trimmed.replace(/\D/g, "");
+  const canonical = normalizeCanonicalPhone(rawPhone);
+  if (canonical.length < 10 || canonical.length > 15) {
+    return "";
+  }
   if (channel === "WHATSAPP") {
     // Meta Cloud API requires country code + digits without leading '+'
-    if (digits.length === 10) return `91${digits}`;
-    if (digits.length === 11 && digits.startsWith("0")) return `91${digits.slice(1)}`;
-    if (digits.length === 14 && digits.startsWith("0091")) return digits.slice(2);
-    return digits;
+    return canonical.length === 10 ? `91${canonical}` : canonical;
   }
   // TRAI-DLT SMS gateway E.164 format
-  if (digits.length === 10) return `+91${digits}`;
-  if (digits.length === 11 && digits.startsWith("0")) return `+91${digits.slice(1)}`;
-  if (digits.length === 14 && digits.startsWith("0091")) return `+${digits.slice(2)}`;
-  if (trimmed.startsWith("+")) return `+${digits}`;
-  return digits.startsWith("91") && digits.length === 12 ? `+${digits}` : `+${digits}`;
+  return canonical.length === 10 ? `+91${canonical}` : `+${canonical}`;
 }
 
 export class DemoNoOpNotificationProvider implements NotificationProvider {
@@ -156,6 +163,20 @@ export class TraiDltSmsAdapter implements NotificationProvider {
       };
     }
 
+    const formattedRecipient = msg.recipientPhone
+      ? formatProviderRecipientPhone(msg.recipientPhone, "SMS")
+      : "";
+    if (!formattedRecipient) {
+      return {
+        queued: false,
+        provider: this.name,
+        isDemoStub: false,
+        dltTemplateId,
+        providerStatus: "REJECTED",
+        error: "Valid SMS recipient phone is required",
+      };
+    }
+
     const res = await fetch(safeUrl, {
       method: "POST",
       headers: {
@@ -167,9 +188,7 @@ export class TraiDltSmsAdapter implements NotificationProvider {
         entityId,
         senderId,
         templateId: dltTemplateId,
-        recipient: msg.recipientPhone
-          ? formatProviderRecipientPhone(msg.recipientPhone, "SMS")
-          : undefined,
+        recipient: formattedRecipient,
         recipientMasked: msg.recipientMasked,
         template: msg.template,
         tokenDisplay: msg.tokenDisplay,
@@ -233,7 +252,7 @@ export class TraiDltSmsAdapter implements NotificationProvider {
     if (raw === "DELIVERED") return { status: "DELIVERED" };
     if (raw === "SENT" || raw === "ACCEPTED") return { status: "SENT" };
     if (raw === "FAILED" || raw === "REJECTED" || raw === "UNDELIVERED") {
-      return { status: "FAILED", lastError: typeof data?.error === "string" ? data.error.slice(0, 300) : raw };
+      return { status: "FAILED", lastError: sanitizeGatewayErrorCode(data?.error, raw) };
     }
     return { status: "PENDING" };
   }
@@ -262,6 +281,16 @@ export class WhatsAppBusinessAdapter implements NotificationProvider {
         dltTemplateId: templateName,
         providerStatus: "REJECTED",
         error: "WhatsApp Business adapter missing credentials or approved template name",
+      };
+    }
+    if (!/^\d{5,30}$/.test(phoneNumberId)) {
+      return {
+        queued: false,
+        provider: this.name,
+        isDemoStub: false,
+        dltTemplateId: templateName,
+        providerStatus: "REJECTED",
+        error: "Invalid WhatsApp phone number ID format",
       };
     }
 
@@ -369,7 +398,7 @@ export class WhatsAppBusinessAdapter implements NotificationProvider {
     if (raw === "DELIVERED" || raw === "READ") return { status: "DELIVERED" };
     if (raw === "SENT" || raw === "ACCEPTED") return { status: "SENT" };
     if (raw === "FAILED" || raw === "REJECTED") {
-      return { status: "FAILED", lastError: typeof data?.error === "string" ? data.error.slice(0, 300) : raw };
+      return { status: "FAILED", lastError: sanitizeGatewayErrorCode(data?.error, raw) };
     }
     return { status: "PENDING" };
   }
@@ -444,7 +473,20 @@ export class CompositeNotificationProvider implements NotificationProvider {
 }
 
 export function getNotificationProvider(): NotificationProvider {
-  if (process.env.SMS_DLT_API_URL?.trim() || process.env.WHATSAPP_API_URL?.trim()) {
+  const hasAnySmsOrWhatsAppConfig = [
+    process.env.SMS_DLT_API_URL,
+    process.env.SMS_DLT_STATUS_URL,
+    process.env.SMS_DLT_API_KEY,
+    process.env.SMS_DLT_ENTITY_ID,
+    process.env.SMS_DLT_SENDER_ID,
+    process.env.SMS_DLT_TEMPLATE_MAP_JSON,
+    process.env.WHATSAPP_API_URL,
+    process.env.WHATSAPP_STATUS_URL,
+    process.env.WHATSAPP_ACCESS_TOKEN,
+    process.env.WHATSAPP_PHONE_NUMBER_ID,
+    process.env.WHATSAPP_TEMPLATE_MAP_JSON,
+  ].some((v) => Boolean(v?.trim()));
+  if (hasAnySmsOrWhatsAppConfig) {
     return new CompositeNotificationProvider();
   }
   return new DemoNoOpNotificationProvider();

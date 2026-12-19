@@ -70,7 +70,15 @@ export function parseListPagination(
 
 export const phoneSchema = z
   .string()
-  .trim()
-  .min(7, "Phone number must be at least 7 characters")
-  .max(20, "Phone number must be at most 20 characters")
-  .regex(/^[+\d\s\-()]+$/, "Phone number contains invalid characters");
+  .transform((v) => v.normalize("NFKC").trim())
+  .pipe(
+    z
+      .string()
+      .min(7, "Phone number must be at least 7 characters")
+      .max(20, "Phone number must be at most 20 characters")
+      .regex(/^[+\d\s\-()]+$/, "Phone number contains invalid characters")
+      .refine((v) => {
+        const d = v.replace(/\D/g, "");
+        return d.length >= 7 && d.length <= 15;
+      }, "Phone number must contain 7 to 15 digits")
+  );

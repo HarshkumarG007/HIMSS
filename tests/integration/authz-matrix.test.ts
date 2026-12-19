@@ -268,7 +268,7 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "waitlist/[id]/cancel/route.ts", method: "POST", access: "waitlist:manage", call: () => waitlistCancelRoute.POST(makeReq("/api/waitlist/test_id/cancel", "POST"), idCtx()) },
   { file: "cron/waitlist-expire/route.ts", method: "GET", access: "CRON_SECRET", call: () => cronWaitlistExpireRoute.GET(makeReq("/api/cron/waitlist-expire", "GET")) },
   { file: "cron/waitlist-expire/route.ts", method: "POST", access: "CRON_SECRET", call: () => cronWaitlistExpireRoute.POST(makeReq("/api/cron/waitlist-expire", "POST")) },
-  { file: "notifications/consent/route.ts", method: "GET", access: "patients:write", call: () => notificationsConsentRoute.GET(makeReq("/api/notifications/consent?phone=9876543210", "GET")) },
+  { file: "notifications/consent/route.ts", method: "GET", access: "patients:write", call: () => notificationsConsentRoute.GET(makeReq("/api/notifications/consent?patientId=pat_1", "GET")) },
   { file: "notifications/consent/route.ts", method: "POST", access: "patients:write", call: () => notificationsConsentRoute.POST(makeReq("/api/notifications/consent", "POST", {})) },
   { file: "wards/route.ts", method: "GET", access: "wards:read", call: () => wardsRoute.GET(makeReq("/api/wards", "GET")) },
   { file: "wards/route.ts", method: "POST", access: "wards:manage", call: () => wardsRoute.POST(makeReq("/api/wards", "POST", {})) },

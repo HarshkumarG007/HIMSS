@@ -6,11 +6,14 @@ import { handleApiError } from "@/lib/api-response";
 import {
   CompositeNotificationProvider,
   WhatsAppBusinessAdapter,
+  assertSafeGatewayUrl,
   formatProviderRecipientPhone,
+  getNotificationProvider,
 } from "@/lib/notification-provider";
 import { normalizeCanonicalPhone } from "@/lib/patient-identity";
 import { selectQuotaBucket, type SlotQuotaState } from "@/lib/queue-policy";
-import { guestOtpRequestSchema } from "@/validators/patient-access";
+import { phoneSchema as commonPhoneSchema } from "@/validators/common";
+import { consentSourceSchema, guestOtpRequestSchema } from "@/validators/patient-access";
 
 const baseSlot: SlotQuotaState = {
   effectiveCapacity: 5,
@@ -48,8 +51,28 @@ describe("Batch E2 — Queue Reservation, Notification Adapters, Cron & Hygiene 
     expect(formatProviderRecipientPhone("9876543210", "SMS")).toBe("+919876543210");
     expect(formatProviderRecipientPhone("00919876543210", "WHATSAPP")).toBe("919876543210");
     expect(formatProviderRecipientPhone("09876543210", "WHATSAPP")).toBe("919876543210");
+    expect(formatProviderRecipientPhone("0919876543210", "SMS")).toBe("+919876543210");
+    expect(formatProviderRecipientPhone("9109876543210", "WHATSAPP")).toBe("919876543210");
+    expect(formatProviderRecipientPhone("-------", "SMS")).toBe("");
+    expect(() => assertSafeGatewayUrl("https://user:pass@sms.example.com/send")).toThrow(/credentials/i);
 
     vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("SMS_DLT_API_URL", "");
+    vi.stubEnv("SMS_DLT_API_KEY", "partial_key_without_url");
+    vi.stubEnv("WHATSAPP_API_URL", "");
+    const partialProv = getNotificationProvider();
+    expect(partialProv.isDemoStub).toBe(false);
+    const partialRes = await partialProv.enqueue({
+      channel: "SMS",
+      recipientMasked: "***3210",
+      recipientPhone: "9876543210",
+      template: "BOOKING_CONFIRMED",
+      tokenDisplay: "GEN-001",
+      facilityCode: "MAIN",
+    });
+    expect(partialRes).toMatchObject({ queued: false, providerStatus: "REJECTED" });
+    vi.stubEnv("SMS_DLT_API_KEY", "");
+
     vi.stubEnv("WHATSAPP_API_URL", "http://insecure.example/v21");
     vi.stubEnv("WHATSAPP_ACCESS_TOKEN", "test_token_123");
     vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "123456");
@@ -68,9 +91,31 @@ describe("Batch E2 — Queue Reservation, Notification Adapters, Cron & Hygiene 
     expect(insecureRes.error).toMatch(/https:\/\//i);
 
     vi.stubEnv("WHATSAPP_API_URL", "https://graph.example.com/v21.0");
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response(JSON.stringify({ messages: [{ id: "wamid_1" }] }), { status: 200 })
-    );
+    vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "../../evil");
+    const badIdRes = await wa.enqueue({
+      channel: "WHATSAPP",
+      recipientMasked: "***3210",
+      recipientPhone: "9876543210",
+      template: "BOOKING_CONFIRMED",
+      tokenDisplay: "GEN-001",
+      facilityCode: "MAIN",
+    });
+    expect(badIdRes.queued).toBe(false);
+    expect(badIdRes.error).toMatch(/phone number ID/i);
+
+    vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "123456");
+    vi.stubEnv("WHATSAPP_STATUS_URL", "https://wa-status.example.com/status");
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ messages: [{ id: "wamid_1" }] }), { status: 200 })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ status: "FAILED", error: "Failed for 9876543210: carrier error" }),
+          { status: 200 }
+        )
+      );
     const okRes = await wa.enqueue({
       channel: "WHATSAPP",
       recipientMasked: "***3210",
@@ -84,6 +129,8 @@ describe("Batch E2 — Queue Reservation, Notification Adapters, Cron & Hygiene 
     const [, init] = fetchSpy.mock.calls[0];
     expect((init?.headers as Record<string, string>)["Idempotency-Key"]).toBeUndefined();
     expect(JSON.parse(String(init?.body)).to).toBe("919876543210");
+    const recRes = await wa.reconcileStatus("wamid_1");
+    expect(recRes).toEqual({ status: "FAILED", lastError: "FAILED" });
 
     const smsReconcile = vi.fn(async () => ({ status: "DELIVERED" as const }));
     const waReconcile = vi.fn(async () => ({ status: "SENT" as const }));
@@ -114,6 +161,7 @@ describe("Batch E2 — Queue Reservation, Notification Adapters, Cron & Hygiene 
     spy.mockResolvedValueOnce({
       facilitiesScanned: 2,
       facilitiesFailed: 2,
+      deadlineExceeded: false,
       expiredCount: 0,
       failedCount: 0,
       deadLetteredCount: 0,
@@ -126,6 +174,7 @@ describe("Batch E2 — Queue Reservation, Notification Adapters, Cron & Hygiene 
     spy.mockResolvedValueOnce({
       facilitiesScanned: 2,
       facilitiesFailed: 1,
+      deadlineExceeded: false,
       expiredCount: 1,
       failedCount: 0,
       deadLetteredCount: 0,
@@ -138,19 +187,27 @@ describe("Batch E2 — Queue Reservation, Notification Adapters, Cron & Hygiene 
 
   it("E-M03: normalizes Indian exit/trunk-prefix phone variants identically and rejects punctuation-only phones", () => {
     expect(normalizeCanonicalPhone("00919876543210")).toBe("9876543210");
+    expect(normalizeCanonicalPhone("009109876543210")).toBe("9876543210");
     expect(normalizeCanonicalPhone("+0919876543210")).toBe("9876543210");
+    expect(normalizeCanonicalPhone("09109876543210")).toBe("9876543210");
+    expect(normalizeCanonicalPhone("91009876543210")).toBe("9876543210");
+    expect(normalizeCanonicalPhone("9109876543210")).toBe("9876543210");
     expect(normalizeCanonicalPhone("+91-09876543210")).toBe("9876543210");
     expect(normalizeCanonicalPhone("009876543210")).toBe("9876543210");
     expect(normalizeCanonicalPhone("9876543210")).toBe("9876543210");
     expect(
       guestOtpRequestSchema.safeParse({ facilityCode: "MAIN", phone: "-------" }).success
     ).toBe(false);
+    expect(commonPhoneSchema.safeParse("-------").success).toBe(false);
+    expect(commonPhoneSchema.safeParse("9876543210").success).toBe(true);
+    expect(consentSourceSchema.safeParse("Desk call 9876543210").success).toBe(false);
+    expect(consentSourceSchema.safeParse("RECEPTION_OPT_IN").success).toBe(true);
     expect(
       guestOtpRequestSchema.safeParse({ facilityCode: "MAIN", phone: "9876543210" }).success
     ).toBe(true);
   });
 
-  it("E-M16 & E-M09: handleApiError strips raw exception messages from logs and OTP purge script defaults to dry-run", () => {
+  it("E-M16 & E-M09: handleApiError strips raw exception messages from logs and OTP purge script enforces MIGRATION_DATABASE_URL, RLS check & batching", () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const res = handleApiError(new Error("Sensitive patient phone 9876543210 in SQL fragment"));
     expect(res.status).toBe(500);
@@ -164,5 +221,8 @@ describe("Batch E2 — Queue Reservation, Notification Adapters, Cron & Hygiene 
     );
     expect(purgeSrc).toContain("--execute");
     expect(purgeSrc).toContain("DRY-RUN");
+    expect(purgeSrc).not.toContain("process.env.DATABASE_URL");
+    expect(purgeSrc).toContain("rolbypassrls");
+    expect(purgeSrc).toContain("LIMIT ${batchSize}");
   });
 });

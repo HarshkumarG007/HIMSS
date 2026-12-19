@@ -4,22 +4,19 @@ import { requirePermission } from "@/lib/auth";
 import { DEFAULT_MAX_JSON_BYTES, handleApiError, ok, readJsonBody } from "@/lib/api-response";
 import { requireTenantContext } from "@/lib/tenant";
 import {
-  getNotificationConsentStatus,
+  getNotificationConsentStatusForPatient,
   recordNotificationConsent,
 } from "@/services/notification-consent-service";
+import { consentSourceSchema, phoneSchema } from "@/validators/patient-access";
 
-const phoneSchema = z
-  .string()
-  .trim()
-  .regex(/^[+0-9()\-\s]{7,20}$/, "Enter a valid mobile number")
-  .refine((v) => v.replace(/\D/g, "").length >= 10, "Enter at least 10 digits");
+const patientIdSchema = z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
 
 const updateConsentSchema = z
   .object({
     phone: phoneSchema,
     channel: z.enum(["SMS", "WHATSAPP"]),
     optedIn: z.boolean(),
-    consentSource: z.string().trim().min(3).max(80).optional(),
+    consentSource: consentSourceSchema.optional(),
   })
   .strict();
 
@@ -27,9 +24,9 @@ export async function GET(request: NextRequest) {
   try {
     const actor = await requirePermission("patients:write");
     const tenant = requireTenantContext(actor);
-    const rawPhone = request.nextUrl.searchParams.get("phone") ?? "";
-    const phone = phoneSchema.parse(rawPhone);
-    const status = await getNotificationConsentStatus(tenant, phone);
+    const rawPatientId = request.nextUrl.searchParams.get("patientId") ?? "";
+    const patientId = patientIdSchema.parse(rawPatientId);
+    const status = await getNotificationConsentStatusForPatient(tenant, patientId);
     return ok({ consent: status });
   } catch (error) {
     return handleApiError(error);

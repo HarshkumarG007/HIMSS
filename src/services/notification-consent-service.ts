@@ -1,4 +1,5 @@
 import type { Prisma } from "@/generated/prisma/client";
+import { notFound } from "@/lib/errors";
 import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { hashPhoneHmac, maskPhoneNumber } from "@/lib/otp-crypto";
 import { normalizeCanonicalPhone } from "@/lib/patient-identity";
@@ -140,6 +141,28 @@ export async function getNotificationConsentStatus(
     SMS: pick("SMS"),
     WHATSAPP: pick("WHATSAPP"),
   };
+}
+
+export async function getNotificationConsentStatusForPatient(
+  tenant: TenantContext,
+  patientId: string
+) {
+  const validTenant = assertValidTenantContext(tenant);
+  const patient = await withTenantRead(validTenant, (tx) =>
+    tx.patient.findFirst({
+      where: {
+        id: patientId,
+        organizationId: validTenant.organizationId,
+        facilityId: validTenant.facilityId,
+      },
+      select: { id: true, phone: true },
+    })
+  );
+  if (!patient) {
+    throw notFound("Patient not found in active facility");
+  }
+  const status = await getNotificationConsentStatus(validTenant, patient.phone);
+  return { patientId: patient.id, ...status };
 }
 
 export async function hasActiveNotificationConsent(

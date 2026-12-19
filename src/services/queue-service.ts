@@ -96,8 +96,8 @@ export interface IssueTokenInTxContext {
   guestRefHash: string | null;
   autoCheckIn: boolean;
   preSessionId?: string | null;
-  /** Excludes the accepting patient's own OFFERED waitlist row from the capacity hold (E-H06). */
-  excludeWaitlistEntryId?: string | null;
+  /** True ONLY when invoked by `acceptWaitlistOffer` after locking a valid unexpired OFFERED row (E-H06). */
+  verifiedWaitlistOfferAcceptance?: boolean;
 }
 
 /**
@@ -234,7 +234,7 @@ export async function issueTokenForSlotInTx(
     // Non-waitlist callers cannot steal offered seats; a valid OFFERED waitlist acceptor competes only on booked capacity
     // so concurrent/anomalous multi-offer states never livelock both acceptors.
     const now = new Date();
-    const activeWaitlistOffers = ctx.excludeWaitlistEntryId
+    const activeWaitlistOffers = ctx.verifiedWaitlistOfferAcceptance
       ? 0
       : await tx.waitlistEntry.count({
           where: {
@@ -1227,16 +1227,29 @@ export async function transitionQueueToken(
       case "COMPLETE": {
         nextStatus = "COMPLETED";
         assertTokenTransitionAllowed(token.status, nextStatus);
-        const appt = await tx.appointment.findUniqueOrThrow({
-          where: { id: token.appointmentId },
-          select: { id: true, status: true },
+        const appt = await tx.appointment.findFirst({
+          where: {
+            id: token.appointmentId,
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+          },
+          select: { id: true, status: true, patientId: true, doctorId: true },
         });
+        if (!appt) {
+          throw notFound("Linked appointment not found in active facility");
+        }
         if (appt.status === "CANCELLED") {
           throw conflict("Cannot complete queue token for a cancelled appointment", "APPOINTMENT_CANCELLED");
         }
         // E-H05: Never lock out physician charting by marking an appointment COMPLETED without a Consultation.
-        const existingConsult = await tx.consultation.findUnique({
-          where: { appointmentId: token.appointmentId },
+        const existingConsult = await tx.consultation.findFirst({
+          where: {
+            appointmentId: token.appointmentId,
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            patientId: appt.patientId,
+            doctorId: appt.doctorId,
+          },
           select: { id: true },
         });
         if (!existingConsult) {

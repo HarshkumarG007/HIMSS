@@ -6,7 +6,11 @@
 export function normalizeCanonicalPhone(phone: string): string {
   let digits = phone.normalize("NFKC").replace(/\D/g, "");
   // Strip international exit/country-code and trunk-prefix variations for Indian 10-digit mobiles (E-M03).
-  if (digits.length === 14 && digits.startsWith("0091")) {
+  if (digits.length === 15 && digits.startsWith("00910")) {
+    digits = digits.slice(5);
+  } else if (digits.length === 14 && (digits.startsWith("0910") || digits.startsWith("9100"))) {
+    digits = digits.slice(4);
+  } else if (digits.length === 14 && digits.startsWith("0091")) {
     digits = digits.slice(4);
   } else if (digits.length === 13 && (digits.startsWith("091") || digits.startsWith("910"))) {
     digits = digits.slice(3);
