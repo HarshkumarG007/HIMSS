@@ -3,8 +3,15 @@ import { Prisma, type VisitType, type WaitlistStatus } from "@/generated/prisma/
 import { prisma, withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { lockPatientForShare, lockSlotInstanceForUpdate } from "@/lib/db-locks";
 import { conflict, notFound } from "@/lib/errors";
-import { getNotificationProvider } from "@/lib/notification-provider";
+import {
+  getNotificationProvider,
+  type NotificationChannel,
+  type NotificationTemplate,
+} from "@/lib/notification-provider";
+import { hashPhoneHmac, maskPhoneNumber } from "@/lib/otp-crypto";
+import { normalizeCanonicalPhone } from "@/lib/patient-identity";
 import { generateOpaqueTokenAndHash } from "@/lib/queue-policy";
+import { enqueueWithConsent } from "@/services/notification-consent-service";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 import { requireTenantContext, type TenantContext } from "@/lib/tenant";
 import { issueTokenForSlotInTx, withRetryableQueueTx } from "./queue-service";
@@ -186,7 +193,7 @@ export async function offerWaitlistVacancy(
     await lockPatientForShare(tx, tenant, winner.patientId);
     const winnerPat = await tx.patient.findFirst({
       where: { id: winner.patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
-      select: { mergedIntoPatientId: true },
+      select: { mergedIntoPatientId: true, phone: true },
     });
     if (!winnerPat || winnerPat.mergedIntoPatientId) {
       throw conflict("Waitlist candidate patient record was merged concurrently", "PATIENT_MERGED");
@@ -215,6 +222,30 @@ export async function offerWaitlistVacancy(
       include: { facility: { select: { code: true } } },
     });
 
+    // E-H07: Choose consented external channel (SMS -> WHATSAPP -> IN_APP fallback) without storing raw phone.
+    const winnerCanonicalPhone = normalizeCanonicalPhone(winnerPat.phone);
+    const winnerPhoneHash = winnerCanonicalPhone ? hashPhoneHmac(winnerCanonicalPhone) : null;
+    const consents = winnerPhoneHash
+      ? await tx.notificationConsent.findMany({
+          where: {
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            phoneHash: winnerPhoneHash,
+            channel: { in: ["SMS", "WHATSAPP"] },
+            optedIn: true,
+          },
+          select: { channel: true },
+        })
+      : [];
+    const optedSet = new Set(consents.map((c) => c.channel));
+    const chosenChannel: NotificationChannel = optedSet.has("SMS")
+      ? "SMS"
+      : optedSet.has("WHATSAPP")
+        ? "WHATSAPP"
+        : "IN_APP";
+    const recipientMasked =
+      chosenChannel === "IN_APP" ? "in-app" : maskPhoneNumber(winnerCanonicalPhone);
+
     // Transactional outbox row: guarantees a worker crash right after commit NEVER loses the offer notification.
     const deliveryKey = `wl-offer-${updated.id}-${expiresAt.getTime()}`;
     await tx.notificationDelivery.create({
@@ -222,9 +253,9 @@ export async function offerWaitlistVacancy(
         organizationId: tenant.organizationId,
         facilityId: tenant.facilityId,
         waitlistEntryId: updated.id,
-        channel: "IN_APP",
+        channel: chosenChannel,
         template: "WAITLIST_OFFER",
-        recipientMasked: "waitlist",
+        recipientMasked,
         provider: getNotificationProvider().name,
         status: "PENDING",
         attempts: 0,
@@ -278,6 +309,24 @@ export async function recoverAndRetryNotifications(
   let failed = 0;
   let deadLettered = 0;
 
+  // E-H12a: Dead-letter stale PENDING rows that have already exhausted maxAttempts (eliminates infinite retry).
+  if (!onlyIdempotencyKey) {
+    await withTenantTransaction(tenant, (tx) =>
+      tx.$executeRaw`
+        UPDATE "NotificationDelivery"
+        SET "status" = 'DEAD_LETTER',
+            "deadLetteredAt" = ${now},
+            "lastError" = COALESCE("lastError", 'Exceeded maximum delivery attempts after worker crash'),
+            "updatedAt" = ${now}
+        WHERE "organizationId" = ${tenant.organizationId}
+          AND "facilityId" = ${tenant.facilityId}
+          AND "status" = 'PENDING'
+          AND "updatedAt" <= ${staleCutoff}
+          AND "attempts" >= "maxAttempts"
+      `
+    );
+  }
+
   for (let i = 0; i < safeLimit; i++) {
     const claimed = await withTenantTransaction(tenant, async (tx) => {
       const rows = onlyIdempotencyKey
@@ -290,11 +339,12 @@ export async function recoverAndRetryNotifications(
               recipientMasked: string;
               template: string;
               idempotencyKey: string | null;
+              waitlistEntryId: string | null;
               facilityCode: string;
             }>
           >`
             SELECT nd."id", nd."attempts", nd."maxAttempts", nd."channel", nd."recipientMasked",
-                   nd."template", nd."idempotencyKey", f."code" AS "facilityCode"
+                   nd."template", nd."idempotencyKey", nd."waitlistEntryId", f."code" AS "facilityCode"
             FROM "NotificationDelivery" nd
             JOIN "Facility" f ON f."id" = nd."facilityId"
             WHERE nd."organizationId" = ${tenant.organizationId}
@@ -314,11 +364,12 @@ export async function recoverAndRetryNotifications(
               recipientMasked: string;
               template: string;
               idempotencyKey: string | null;
+              waitlistEntryId: string | null;
               facilityCode: string;
             }>
           >`
             SELECT nd."id", nd."attempts", nd."maxAttempts", nd."channel", nd."recipientMasked",
-                   nd."template", nd."idempotencyKey", f."code" AS "facilityCode"
+                   nd."template", nd."idempotencyKey", nd."waitlistEntryId", f."code" AS "facilityCode"
             FROM "NotificationDelivery" nd
             JOIN "Facility" f ON f."id" = nd."facilityId"
             WHERE nd."organizationId" = ${tenant.organizationId}
@@ -326,7 +377,7 @@ export async function recoverAndRetryNotifications(
               AND (
                 (nd."status" = 'PENDING' AND (
                   (nd."attempts" = 0 AND (nd."nextRetryAt" IS NULL OR nd."nextRetryAt" <= ${now}))
-                  OR nd."updatedAt" <= ${staleCutoff}
+                  OR (nd."updatedAt" <= ${staleCutoff} AND nd."attempts" < nd."maxAttempts")
                 ))
                 OR (nd."status" = 'FAILED' AND nd."attempts" < nd."maxAttempts" AND (nd."nextRetryAt" IS NULL OR nd."nextRetryAt" <= ${now}))
               )
@@ -353,22 +404,90 @@ export async function recoverAndRetryNotifications(
     if (!claimed) break;
     processed += 1;
 
+    const channel: NotificationChannel =
+      claimed.channel === "SMS" || claimed.channel === "WHATSAPP" ? claimed.channel : "IN_APP";
+    const template: NotificationTemplate =
+      claimed.template === "BOOKING_CONFIRMED" ||
+      claimed.template === "TOKEN_CALLED" ||
+      claimed.template === "BOOKING_CANCELLED" ||
+      claimed.template === "WAITLIST_OFFER"
+        ? claimed.template
+        : "WAITLIST_OFFER";
+
+    // Resolve recipientPhone & display label strictly in memory (never stored plaintext in NotificationDelivery).
+    let recipientPhone: string | undefined;
+    let tokenDisplay = template === "WAITLIST_OFFER" ? "OFFER" : "TOKEN";
+    if (channel === "SMS" || channel === "WHATSAPP") {
+      const resolved = await withTenantRead(tenant, async (tx) => {
+        if (claimed.waitlistEntryId) {
+          const wl = await tx.waitlistEntry.findFirst({
+            where: {
+              id: claimed.waitlistEntryId,
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+            },
+            select: {
+              preferredDateLocal: true,
+              patient: { select: { phone: true } },
+              department: { select: { code: true } },
+            },
+          });
+          if (!wl) return null;
+          return {
+            phone: wl.patient.phone,
+            tokenDisplay: `WL-${wl.department.code}-${wl.preferredDateLocal}`,
+          };
+        }
+        const match = claimed.idempotencyKey?.match(/^booking-confirm-(?:sms|wa)-(.+)$/);
+        if (match) {
+          const qt = await tx.queueToken.findFirst({
+            where: {
+              id: match[1],
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+            },
+            select: {
+              tokenDisplay: true,
+              patient: { select: { phone: true } },
+            },
+          });
+          if (!qt) return null;
+          return { phone: qt.patient.phone, tokenDisplay: qt.tokenDisplay };
+        }
+        return null;
+      });
+      if (resolved) {
+        recipientPhone = normalizeCanonicalPhone(resolved.phone);
+        tokenDisplay = resolved.tokenDisplay;
+      }
+    }
+
+    const attemptKey = claimed.idempotencyKey
+      ? claimed.nextAttempts > 1
+        ? `${claimed.idempotencyKey}-att-${claimed.nextAttempts}`
+        : claimed.idempotencyKey
+      : undefined;
+
     let status: "SENT" | "DEMO_NOOP" | "FAILED" | "DEAD_LETTER" = "FAILED";
     let lastError: string | null = null;
     let externalMessageId: string | null = null;
     let dltTemplateId: string | null = null;
     try {
-      const res = await provider.enqueue({
-        channel: (claimed.channel === "SMS" || claimed.channel === "WHATSAPP" ? claimed.channel : "IN_APP"),
+      const res = await enqueueWithConsent(tenant, provider, {
+        channel,
         recipientMasked: claimed.recipientMasked,
-        template: "WAITLIST_OFFER",
-        tokenDisplay: "OFFER",
+        recipientPhone,
+        template,
+        tokenDisplay,
         facilityCode: claimed.facilityCode,
-        idempotencyKey: claimed.idempotencyKey ?? undefined,
+        idempotencyKey: attemptKey,
       });
       externalMessageId = res.externalMessageId ?? null;
       dltTemplateId = res.dltTemplateId ?? null;
-      if (res.isDemoStub) {
+      if (res.providerStatus === "CONSENT_REQUIRED") {
+        lastError = res.error ?? "No active recipient consent at dispatch time";
+        status = "DEAD_LETTER";
+      } else if (res.isDemoStub) {
         status = "DEMO_NOOP";
         demoNoop += 1;
       } else if (res.queued) {
@@ -419,36 +538,64 @@ export async function recoverAndRetryNotifications(
  */
 export async function reconcileExternalNotificationDeliveries(
   tenant: TenantContext,
-  batchSize = 50
+  batchSize = 50,
+  maxDurationMs = 20_000
 ): Promise<{ checked: number; confirmed: number; failed: number }> {
   const provider = getNotificationProvider();
   if (!provider.reconcileStatus) {
     return { checked: 0, confirmed: 0, failed: 0 };
   }
   const safeLimit = Math.max(1, Math.min(200, Math.floor(batchSize)));
-  const candidates = await withTenantRead(tenant, (tx) =>
-    tx.notificationDelivery.findMany({
-      where: {
-        organizationId: tenant.organizationId,
-        facilityId: tenant.facilityId,
-        status: "SENT",
-        externalMessageId: { not: null },
-        reconciledAt: null,
-      },
-      orderBy: { sentAt: "asc" },
-      take: safeLimit,
-      select: { id: true, externalMessageId: true, attempts: true, maxAttempts: true },
-    })
-  );
+  const deadline = Date.now() + Math.max(1_000, maxDurationMs);
+  const pollCooldownCutoff = new Date(Date.now() - 30_000);
 
   let checked = 0;
   let confirmed = 0;
   let failed = 0;
-  for (const row of candidates) {
-    if (!row.externalMessageId) continue;
+  for (let i = 0; i < safeLimit; i++) {
+    if (Date.now() >= deadline) break;
+
+    // E-H12a: Claim one SENT row at a time with SKIP LOCKED and bump updatedAt lease to prevent overlapping double-polls.
+    const row = await withTenantTransaction(tenant, async (tx) => {
+      const rows = await tx.$queryRaw<
+        Array<{
+          id: string;
+          channel: string;
+          externalMessageId: string | null;
+          attempts: number;
+          maxAttempts: number;
+        }>
+      >`
+        SELECT nd."id", nd."channel", nd."externalMessageId", nd."attempts", nd."maxAttempts"
+        FROM "NotificationDelivery" nd
+        WHERE nd."organizationId" = ${tenant.organizationId}
+          AND nd."facilityId" = ${tenant.facilityId}
+          AND nd."status" = 'SENT'
+          AND nd."externalMessageId" IS NOT NULL
+          AND nd."reconciledAt" IS NULL
+          AND nd."updatedAt" <= ${pollCooldownCutoff}
+        ORDER BY nd."sentAt" ASC
+        LIMIT 1
+        FOR UPDATE OF nd SKIP LOCKED
+      `;
+      const found = rows[0];
+      if (!found) return null;
+      await tx.notificationDelivery.update({
+        where: { id: found.id },
+        data: { updatedAt: new Date() },
+      });
+      return found;
+    });
+    if (!row || !row.externalMessageId) break;
+
     checked += 1;
-    const res = await provider.reconcileStatus(row.externalMessageId).catch(() => null);
+    const channel: NotificationChannel =
+      row.channel === "SMS" || row.channel === "WHATSAPP" ? row.channel : "IN_APP";
+    const res = await provider
+      .reconcileStatus(row.externalMessageId, channel)
+      .catch(() => null);
     if (!res || res.status === "PENDING") continue;
+
     const now = new Date();
     if (res.status === "DELIVERED" || res.status === "SENT") {
       confirmed += 1;
@@ -468,8 +615,12 @@ export async function reconcileExternalNotificationDeliveries(
             status: isDead ? "DEAD_LETTER" : "FAILED",
             sentAt: null,
             deadLetteredAt: isDead ? now : null,
-            nextRetryAt: isDead ? null : new Date(now.getTime() + computeWaitlistBackoffMs(Math.max(1, row.attempts))),
-            reconciledAt: now,
+            // E-H12a: Clear reconciledAt + externalMessageId on retryable FAILED so re-dispatch reconciles cleanly.
+            reconciledAt: isDead ? now : null,
+            externalMessageId: isDead ? row.externalMessageId : null,
+            nextRetryAt: isDead
+              ? null
+              : new Date(now.getTime() + computeWaitlistBackoffMs(Math.max(1, row.attempts))),
             lastError: res.lastError ?? "External provider reported failure",
           },
         })
@@ -706,6 +857,7 @@ export async function acceptWaitlistOffer(
               kioskDeviceId: null,
               guestRefHash: null,
               autoCheckIn: false,
+              excludeWaitlistEntryId: entry.id,
             }
           );
 
@@ -964,8 +1116,20 @@ export async function runScheduledWaitlistExpiryAllFacilities() {
       notificationsProcessed += notif.processed;
       const rec = await reconcileExternalNotificationDeliveries(tenant, 50);
       notificationsReconciled += rec.checked;
-    } catch {
+    } catch (err) {
       facilitiesFailed += 1;
+      const code =
+        err && typeof err === "object" && "code" in err && typeof err.code === "string"
+          ? err.code
+          : "FACILITY_SWEEP_ERROR";
+      console.error(
+        "[WAITLIST_CRON_FACILITY_FAILED]",
+        JSON.stringify({
+          facilityId: ctx.facility_id,
+          code,
+          timestamp: new Date().toISOString(),
+        })
+      );
     }
   }
 

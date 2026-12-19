@@ -5,6 +5,7 @@ import { API_SECURITY_HEADERS, handleApiError, ok } from "@/lib/api-response";
 import { runScheduledWaitlistExpiryAllFacilities } from "@/services/waitlist-service";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 function verifyCronAuthorization(request: NextRequest): NextResponse | null {
   const secret = (process.env.CRON_SECRET ?? "").trim();
@@ -41,12 +42,23 @@ function verifyCronAuthorization(request: NextRequest): NextResponse | null {
   return null;
 }
 
+function cronStatusFromSummary(summary: {
+  facilitiesScanned: number;
+  facilitiesFailed: number;
+}): number {
+  if (summary.facilitiesFailed === 0) return 200;
+  if (summary.facilitiesScanned > 0 && summary.facilitiesFailed >= summary.facilitiesScanned) {
+    return 503;
+  }
+  return 207;
+}
+
 export async function GET(request: NextRequest) {
   const authError = verifyCronAuthorization(request);
   if (authError) return authError;
   try {
     const summary = await runScheduledWaitlistExpiryAllFacilities();
-    return ok(summary);
+    return ok(summary, cronStatusFromSummary(summary));
   } catch (error) {
     return handleApiError(error);
   }
@@ -57,7 +69,7 @@ export async function POST(request: NextRequest) {
   if (authError) return authError;
   try {
     const summary = await runScheduledWaitlistExpiryAllFacilities();
-    return ok(summary);
+    return ok(summary, cronStatusFromSummary(summary));
   } catch (error) {
     return handleApiError(error);
   }

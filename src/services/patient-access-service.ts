@@ -26,7 +26,7 @@ import {
   issueOtpChallenge,
   verifyOtpChallengeInTx,
 } from "@/services/otp-service";
-import { enqueueWithConsent, recordNotificationConsentInTx } from "@/services/notification-consent-service";
+import { recordNotificationConsentInTx } from "@/services/notification-consent-service";
 import {
   assertTokenTransitionAllowed,
   hashOpaqueToken,
@@ -496,7 +496,7 @@ export async function bookRemoteGuestAppointment(
           },
           include: {
             queueToken: true,
-            patient: { select: { canonicalName: true, ageYears: true, gender: true } },
+            patient: { select: { canonicalName: true } },
           },
         });
         if (prior) {
@@ -656,6 +656,49 @@ export async function bookRemoteGuestAppointment(
         });
       }
 
+      // E-H08: Transactional outbox rows inside booking TX (zero fire-and-forget drops on serverless).
+      if (!issued.replayed) {
+        const providerName = getNotificationProvider().name;
+        const recipientMasked = maskPhoneNumber(canonicalPhone);
+        const now = new Date();
+        if (input.smsConsent === true) {
+          await tx.notificationDelivery.create({
+            data: {
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+              waitlistEntryId: null,
+              channel: "SMS",
+              template: "BOOKING_CONFIRMED",
+              recipientMasked,
+              provider: providerName,
+              status: "PENDING",
+              attempts: 0,
+              maxAttempts: 5,
+              nextRetryAt: now,
+              idempotencyKey: `booking-confirm-sms-${issued.token.id}`,
+            },
+          });
+        }
+        if (input.whatsappConsent === true) {
+          await tx.notificationDelivery.create({
+            data: {
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+              waitlistEntryId: null,
+              channel: "WHATSAPP",
+              template: "BOOKING_CONFIRMED",
+              recipientMasked,
+              provider: providerName,
+              status: "PENDING",
+              attempts: 0,
+              maxAttempts: 5,
+              nextRetryAt: now,
+              idempotencyKey: `booking-confirm-wa-${issued.token.id}`,
+            },
+          });
+        }
+      }
+
       const meta = await tx.slotInstance.findUnique({
         where: { id: issued.token.slotId },
         select: {
@@ -692,19 +735,6 @@ export async function bookRemoteGuestAppointment(
 
   const result = txOutcome;
   const meta = txOutcome.meta;
-
-  // Fire-and-forget notification abstraction (consent-gated; never resend on idempotent replay)
-  if (!result.replayed && input.smsConsent === true) {
-    void enqueueWithConsent(tenant, getNotificationProvider(), {
-      channel: "SMS",
-      recipientMasked: maskPhoneNumber(canonicalPhone),
-      recipientPhone: canonicalPhone,
-      template: "BOOKING_CONFIRMED",
-      tokenDisplay: result.token.tokenDisplay,
-      facilityCode: fac.facility_code,
-      idempotencyKey: `booking-confirm-${result.token.id}`,
-    });
-  }
 
   return {
     replayed: result.replayed,

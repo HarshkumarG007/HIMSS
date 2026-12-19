@@ -76,15 +76,23 @@ export function selectQuotaBucket(
   slot: SlotQuotaState,
   channel: AppointmentChannel,
   visitType: VisitType,
-  now: Date
+  now: Date,
+  reservedOffers = 0
 ): QuotaBucket {
   const totalBooked =
     slot.onsiteBooked +
     slot.followupBooked +
     slot.remoteBooked +
     slot.sharedBooked;
+  const safeReservedOffers = Math.max(0, Math.floor(reservedOffers));
 
-  if (totalBooked >= slot.effectiveCapacity) {
+  if (totalBooked + safeReservedOffers >= slot.effectiveCapacity) {
+    if (safeReservedOffers > 0 && totalBooked < slot.effectiveCapacity) {
+      throw conflict(
+        "Remaining slot capacity is temporarily held for an active waitlist offer",
+        "SLOT_RESERVED_FOR_WAITLIST"
+      );
+    }
     throw conflict("Selected slot is at full capacity", "SLOT_FULL");
   }
 
@@ -97,7 +105,7 @@ export function selectQuotaBucket(
 
   const reservedTotal =
     slot.onsiteQuota + slot.followupQuota + slot.remoteQuota;
-  const unallocatedShared = Math.max(0, slot.effectiveCapacity - reservedTotal);
+  const unallocatedShared = Math.max(0, slot.effectiveCapacity - reservedTotal - safeReservedOffers);
   const released = now.getTime() >= slot.releaseAt.getTime();
 
   const preferredHasRoom =

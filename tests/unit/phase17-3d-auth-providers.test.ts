@@ -117,7 +117,8 @@ describe("Phase 17.3-D — OTP Crypto, Hard-Disabled Prod Demo Stub, Origin Allo
       }
       if (s.includes("graph.example.test/v20.0/100200300/messages")) {
         const hdrs = init?.headers as Record<string, string>;
-        expect(hdrs["Idempotency-Key"]).toBe("wa-idem-1");
+        // Meta Cloud API omits non-standard Idempotency-Key (E-H10)
+        expect(hdrs["Idempotency-Key"]).toBeUndefined();
         return new Response(JSON.stringify({ messages: [{ id: "wamid.123" }] }), { status: 200 });
       }
       if (s.includes("wa-status.example.test/status")) {

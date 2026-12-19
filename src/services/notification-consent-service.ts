@@ -1,6 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
-import { hashPhoneHmac } from "@/lib/otp-crypto";
+import { hashPhoneHmac, maskPhoneNumber } from "@/lib/otp-crypto";
 import { normalizeCanonicalPhone } from "@/lib/patient-identity";
 import { assertValidTenantContext, type TenantContext } from "@/lib/tenant";
 import type { NotificationChannel, NotificationMessage, NotificationProvider, NotificationResult } from "@/lib/notification-provider";
@@ -14,12 +14,14 @@ export async function recordNotificationConsentInTx(
     optedIn: boolean;
     consentSource: string;
     dltTemplateId?: string | null;
+    actorUserId?: string | null;
   }
 ) {
   const validTenant = assertValidTenantContext(tenant);
   const canonicalPhone = normalizeCanonicalPhone(input.phone);
   const phoneHash = hashPhoneHmac(canonicalPhone);
   const now = new Date();
+  const cleanSource = input.consentSource.trim().slice(0, 80);
 
   const existing = await tx.notificationConsent.findUnique({
     where: {
@@ -32,31 +34,50 @@ export async function recordNotificationConsentInTx(
     select: { id: true },
   });
 
-  if (existing) {
-    return tx.notificationConsent.update({
-      where: { id: existing.id },
-      data: {
-        optedIn: input.optedIn,
-        consentSource: input.consentSource.trim().slice(0, 80),
-        dltTemplateId: input.dltTemplateId ?? null,
-        ...(input.optedIn ? { optedInAt: now } : { optedOutAt: now }),
-      },
-    });
-  }
+  const saved = existing
+    ? await tx.notificationConsent.update({
+        where: { id: existing.id },
+        data: {
+          optedIn: input.optedIn,
+          consentSource: cleanSource,
+          dltTemplateId: input.dltTemplateId ?? null,
+          ...(input.optedIn ? { optedInAt: now } : { optedOutAt: now }),
+        },
+      })
+    : await tx.notificationConsent.create({
+        data: {
+          organizationId: validTenant.organizationId,
+          facilityId: validTenant.facilityId,
+          phoneHash,
+          channel: input.channel,
+          optedIn: input.optedIn,
+          consentSource: cleanSource,
+          dltTemplateId: input.dltTemplateId ?? null,
+          optedInAt: input.optedIn ? now : null,
+          optedOutAt: input.optedIn ? null : now,
+        },
+      });
 
-  return tx.notificationConsent.create({
+  // E-L05: Audit every consent opt-in / withdrawal with domain-separated HMAC (zero raw phone PII).
+  await tx.auditLog.create({
     data: {
       organizationId: validTenant.organizationId,
       facilityId: validTenant.facilityId,
-      phoneHash,
-      channel: input.channel,
-      optedIn: input.optedIn,
-      consentSource: input.consentSource.trim().slice(0, 80),
-      dltTemplateId: input.dltTemplateId ?? null,
-      optedInAt: input.optedIn ? now : null,
-      optedOutAt: input.optedIn ? null : now,
+      actorUserId: input.actorUserId ?? null,
+      action: input.optedIn ? "NOTIFICATION_CONSENT_OPTED_IN" : "NOTIFICATION_CONSENT_OPTED_OUT",
+      entityType: "NotificationConsent",
+      entityId: saved.id,
+      details: {
+        channel: input.channel,
+        optedIn: input.optedIn,
+        consentSource: cleanSource,
+        dltTemplateId: input.dltTemplateId ?? null,
+        phoneHash: hashPhoneHmac(canonicalPhone, "audit_consent_phone"),
+      },
     },
   });
+
+  return saved;
 }
 
 export async function recordNotificationConsent(
@@ -67,12 +88,58 @@ export async function recordNotificationConsent(
     optedIn: boolean;
     consentSource: string;
     dltTemplateId?: string | null;
+    actorUserId?: string | null;
   }
 ) {
   const validTenant = assertValidTenantContext(tenant);
   return withTenantTransaction(validTenant, (tx) =>
     recordNotificationConsentInTx(tx, validTenant, input)
   );
+}
+
+export async function getNotificationConsentStatus(
+  tenant: TenantContext,
+  phone: string
+) {
+  const validTenant = assertValidTenantContext(tenant);
+  const canonicalPhone = normalizeCanonicalPhone(phone);
+  const phoneHash = hashPhoneHmac(canonicalPhone);
+
+  const rows = await withTenantRead(validTenant, (tx) =>
+    tx.notificationConsent.findMany({
+      where: {
+        organizationId: validTenant.organizationId,
+        facilityId: validTenant.facilityId,
+        phoneHash,
+      },
+      select: {
+        channel: true,
+        optedIn: true,
+        consentSource: true,
+        optedInAt: true,
+        optedOutAt: true,
+      },
+    })
+  );
+
+  const byChannel = new Map(rows.map((r) => [r.channel, r]));
+  const pick = (channel: "SMS" | "WHATSAPP") => {
+    const r = byChannel.get(channel);
+    return r
+      ? {
+          optedIn: r.optedIn,
+          consentSource: r.consentSource,
+          optedInAt: r.optedInAt?.toISOString() ?? null,
+          optedOutAt: r.optedOutAt?.toISOString() ?? null,
+        }
+      : { optedIn: false, consentSource: null, optedInAt: null, optedOutAt: null };
+  };
+
+  return {
+    recipientMasked: maskPhoneNumber(canonicalPhone),
+    SMS: pick("SMS"),
+    WHATSAPP: pick("WHATSAPP"),
+  };
 }
 
 export async function hasActiveNotificationConsent(

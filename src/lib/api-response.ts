@@ -224,7 +224,20 @@ export function handleApiError(error: unknown) {
       })
     );
   } else {
-    console.error("[API_ERROR]", rawMessage);
+    // E-M16: Never emit raw exception/Prisma messages that may carry query fragments or PII.
+    const errName = error instanceof Error ? error.name : "UnknownError";
+    const errCode =
+      error && typeof error === "object" && "code" in error && typeof error.code === "string"
+        ? error.code
+        : undefined;
+    console.error(
+      "[API_ERROR]",
+      JSON.stringify({
+        name: errName,
+        ...(errCode ? { code: errCode } : {}),
+        timestamp: new Date().toISOString(),
+      })
+    );
   }
 
   return NextResponse.json(

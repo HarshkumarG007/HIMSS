@@ -137,6 +137,7 @@ import * as waitlistExpireRoute from "@/app/api/waitlist/expire/route";
 import * as waitlistAcceptRoute from "@/app/api/waitlist/[id]/accept/route";
 import * as waitlistCancelRoute from "@/app/api/waitlist/[id]/cancel/route";
 import * as cronWaitlistExpireRoute from "@/app/api/cron/waitlist-expire/route";
+import * as notificationsConsentRoute from "@/app/api/notifications/consent/route";
 import * as wardsRoute from "@/app/api/wards/route";
 
 type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
@@ -267,6 +268,8 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "waitlist/[id]/cancel/route.ts", method: "POST", access: "waitlist:manage", call: () => waitlistCancelRoute.POST(makeReq("/api/waitlist/test_id/cancel", "POST"), idCtx()) },
   { file: "cron/waitlist-expire/route.ts", method: "GET", access: "CRON_SECRET", call: () => cronWaitlistExpireRoute.GET(makeReq("/api/cron/waitlist-expire", "GET")) },
   { file: "cron/waitlist-expire/route.ts", method: "POST", access: "CRON_SECRET", call: () => cronWaitlistExpireRoute.POST(makeReq("/api/cron/waitlist-expire", "POST")) },
+  { file: "notifications/consent/route.ts", method: "GET", access: "patients:write", call: () => notificationsConsentRoute.GET(makeReq("/api/notifications/consent?phone=9876543210", "GET")) },
+  { file: "notifications/consent/route.ts", method: "POST", access: "patients:write", call: () => notificationsConsentRoute.POST(makeReq("/api/notifications/consent", "POST", {})) },
   { file: "wards/route.ts", method: "GET", access: "wards:read", call: () => wardsRoute.GET(makeReq("/api/wards", "GET")) },
   { file: "wards/route.ts", method: "POST", access: "wards:manage", call: () => wardsRoute.POST(makeReq("/api/wards", "POST", {})) },
 ];
@@ -346,6 +349,7 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "waitlist/[id]/accept/route.ts": waitlistAcceptRoute,
   "waitlist/[id]/cancel/route.ts": waitlistCancelRoute,
   "cron/waitlist-expire/route.ts": cronWaitlistExpireRoute,
+  "notifications/consent/route.ts": notificationsConsentRoute,
   "wards/route.ts": wardsRoute,
 };
 
@@ -422,7 +426,7 @@ const ROLE_ACTORS: Record<"ADMIN" | "RECEPTION" | "DOCTOR", AuthenticatedUser> =
   },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (101 HTTP handlers × Unauth / 3 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (103 HTTP handlers × Unauth / 3 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -449,7 +453,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (101 HTTP handlers ×
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(101);
+    expect(matrixPairs).toHaveLength(103);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",

@@ -96,6 +96,8 @@ export interface IssueTokenInTxContext {
   guestRefHash: string | null;
   autoCheckIn: boolean;
   preSessionId?: string | null;
+  /** Excludes the accepting patient's own OFFERED waitlist row from the capacity hold (E-H06). */
+  excludeWaitlistEntryId?: string | null;
 }
 
 /**
@@ -228,9 +230,28 @@ export async function issueTokenForSlotInTx(
       throw conflict(`Selected slot is ${slot.status.toLowerCase()} and not accepting tokens`, "SLOT_NOT_OPEN");
     }
 
-    // Fast-fail full slots immediately before touching QueueSession/Appointment (minimizes lock hold!)
+    // Fast-fail full slots (including active unexpired waitlist offers — E-H06) before QueueSession/Appointment writes.
+    // Non-waitlist callers cannot steal offered seats; a valid OFFERED waitlist acceptor competes only on booked capacity
+    // so concurrent/anomalous multi-offer states never livelock both acceptors.
     const now = new Date();
-    const bucket = selectQuotaBucket(slot, ctx.effectiveChannel, input.visitType, now);
+    const activeWaitlistOffers = ctx.excludeWaitlistEntryId
+      ? 0
+      : await tx.waitlistEntry.count({
+          where: {
+            organizationId: ctx.organizationId,
+            facilityId: ctx.facilityId,
+            offeredSlotId: slot.id,
+            status: "OFFERED",
+            offerExpiresAt: { gt: now },
+          },
+        });
+    const bucket = selectQuotaBucket(
+      slot,
+      ctx.effectiveChannel,
+      input.visitType,
+      now,
+      activeWaitlistOffers
+    );
 
     // Ensure QueueSession exists inside this tx when caller did not pre-provision it
     let sessionId = ctx.preSessionId ?? null;
@@ -1212,6 +1233,41 @@ export async function transitionQueueToken(
         });
         if (appt.status === "CANCELLED") {
           throw conflict("Cannot complete queue token for a cancelled appointment", "APPOINTMENT_CANCELLED");
+        }
+        // E-H05: Never lock out physician charting by marking an appointment COMPLETED without a Consultation.
+        const existingConsult = await tx.consultation.findUnique({
+          where: { appointmentId: token.appointmentId },
+          select: { id: true },
+        });
+        if (!existingConsult) {
+          if (verified.role !== "ADMIN") {
+            throw conflict(
+              "A clinical consultation note must be saved before completing this queue token. Open /consultations to record the visit, or ask an Admin to close without a note with a documented reason.",
+              "CONSULTATION_REQUIRED"
+            );
+          }
+          const closeReason = (reason ?? "").trim();
+          if (closeReason.length < 10) {
+            throw unprocessable(
+              "Admin closure without a consultation note requires a documented reason of at least 10 characters",
+              "CLOSE_REASON_REQUIRED"
+            );
+          }
+          await tx.auditLog.create({
+            data: {
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+              actorUserId: verified.id,
+              action: "QUEUE_TOKEN_COMPLETED_WITHOUT_NOTE",
+              entityType: "QueueToken",
+              entityId: token.id,
+              details: {
+                appointmentId: token.appointmentId,
+                tokenDisplay: token.tokenDisplay,
+                reason: closeReason,
+              },
+            },
+          });
         }
         if (appt.status !== "COMPLETED") {
           await tx.appointment.update({

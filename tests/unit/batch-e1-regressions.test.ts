@@ -96,7 +96,8 @@ describe("Batch E1 — Security, Clinical Safety & Integrity Regressions", () =>
       path.join(process.cwd(), "src/services/patient-access-service.ts"),
       "utf8"
     );
-    expect(accessSvc).toContain("!result.replayed && input.smsConsent === true");
+    expect(accessSvc).toContain("if (!issued.replayed)");
+    expect(accessSvc).toContain("tx.notificationDelivery.create");
     expect(accessSvc).toContain("await lockSlotInstanceForUpdate(tx, input.slotId);");
   });
 

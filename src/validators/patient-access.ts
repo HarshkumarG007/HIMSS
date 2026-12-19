@@ -1,6 +1,15 @@
 import { z } from "zod";
 
-const phoneRegex = /^[+0-9()\-\s]{7,20}$/;
+const phoneRegex = /^[+0-9()\-\s]{10,20}$/;
+
+const phoneSchema = z
+  .string()
+  .trim()
+  .regex(phoneRegex, "Enter a valid mobile number")
+  .refine((v) => {
+    const d = v.normalize("NFKC").replace(/\D/g, "");
+    return d.length >= 10 && d.length <= 15;
+  }, "Enter a valid 10–15 digit mobile number");
 
 export const publicSlotsQuerySchema = z.object({
   facilityCode: z
@@ -26,7 +35,7 @@ export const guestOtpRequestSchema = z
       .min(2)
       .max(32)
       .regex(/^[A-Za-z0-9_-]+$/),
-    phone: z.string().trim().regex(phoneRegex, "Enter a valid mobile number"),
+    phone: phoneSchema,
     honeypot: z.string().max(100).optional(),
   })
   .strict();
@@ -41,7 +50,7 @@ export const remoteGuestBookSchema = z
       .regex(/^[A-Za-z0-9_-]+$/),
     slotId: z.string().trim().min(1).max(64),
     fullName: z.string().trim().min(2).max(120),
-    phone: z.string().trim().regex(phoneRegex, "Enter a valid mobile number"),
+    phone: phoneSchema,
     ageYears: z.coerce.number().int().min(0).max(125),
     gender: z.enum(["MALE", "FEMALE", "OTHER"]),
     visitType: z.enum(["NEW", "FOLLOW_UP"]).default("NEW"),
@@ -64,7 +73,7 @@ export const kioskBookSchema = z
   .object({
     slotId: z.string().trim().min(1).max(64),
     fullName: z.string().trim().min(2).max(120),
-    phone: z.string().trim().regex(phoneRegex, "Enter a valid mobile number"),
+    phone: phoneSchema,
     ageYears: z.coerce.number().int().min(0).max(125),
     gender: z.enum(["MALE", "FEMALE", "OTHER"]),
     visitType: z.enum(["NEW", "FOLLOW_UP"]).default("NEW"),

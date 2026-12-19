@@ -519,9 +519,9 @@ describe("Batch E1 — Real PostgreSQL Regressions (E-H02, E-H03, E-H12b, E-M01)
     const secondCall = await callNextToken(sessionId, doctorUser);
     expect(secondCall.called?.id).toBe(t2.token.id);
 
-    // Start & complete t2 cleanly (no active token left)
+    // Start & complete t2 cleanly via Admin close-without-note (E-H05 requires Consultation for Doctor COMPLETE)
     await transitionQueueToken(t2.token.id, "START_CONSULT", undefined, doctorUser);
-    await transitionQueueToken(t2.token.id, "COMPLETE", undefined, doctorUser);
+    await transitionQueueToken(t2.token.id, "COMPLETE", "Synthetic E-H12b test closure without note", adminUser);
     expect(doctorId).toBeTruthy();
   });
 

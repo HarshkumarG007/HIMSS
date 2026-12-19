@@ -36,13 +36,14 @@ function resolveHmacKey(purpose: "phone" | "otp"): Buffer {
     .digest();
 }
 
-export type PhoneHashDomain = "otp_phone" | "guest_ref" | "audit_dup_phone";
+export type PhoneHashDomain = "otp_phone" | "guest_ref" | "audit_dup_phone" | "audit_consent_phone";
 
 const PHONE_DOMAIN_PREFIX: Record<PhoneHashDomain, string> = {
   // Keeps `otp_phone` prefix identical to pre-E1 `OtpChallenge` / `NotificationConsent` hashes
   otp_phone: "phone",
   guest_ref: "guest-ref",
   audit_dup_phone: "audit-dup-phone",
+  audit_consent_phone: "audit-consent-phone",
 };
 
 /**

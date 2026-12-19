@@ -44,7 +44,43 @@ export interface NotificationProvider {
   readonly name: string;
   readonly isDemoStub: boolean;
   enqueue(msg: NotificationMessage): Promise<NotificationResult>;
-  reconcileStatus?(externalMessageId: string): Promise<NotificationReconciliationResult>;
+  reconcileStatus?(
+    externalMessageId: string,
+    channel?: NotificationChannel
+  ): Promise<NotificationReconciliationResult>;
+}
+
+function assertSafeGatewayUrl(rawUrl: string): string {
+  const parsed = new URL(rawUrl);
+  const isLocalHttp =
+    process.env.NODE_ENV !== "production" &&
+    parsed.protocol === "http:" &&
+    (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1");
+  if (parsed.protocol !== "https:" && !isLocalHttp) {
+    throw new Error(`Notification gateway URL must use https:// (got ${parsed.protocol})`);
+  }
+  return parsed.toString();
+}
+
+export function formatProviderRecipientPhone(
+  rawPhone: string,
+  channel: NotificationChannel
+): string {
+  const trimmed = rawPhone.trim();
+  const digits = trimmed.replace(/\D/g, "");
+  if (channel === "WHATSAPP") {
+    // Meta Cloud API requires country code + digits without leading '+'
+    if (digits.length === 10) return `91${digits}`;
+    if (digits.length === 11 && digits.startsWith("0")) return `91${digits.slice(1)}`;
+    if (digits.length === 14 && digits.startsWith("0091")) return digits.slice(2);
+    return digits;
+  }
+  // TRAI-DLT SMS gateway E.164 format
+  if (digits.length === 10) return `+91${digits}`;
+  if (digits.length === 11 && digits.startsWith("0")) return `+91${digits.slice(1)}`;
+  if (digits.length === 14 && digits.startsWith("0091")) return `+${digits.slice(2)}`;
+  if (trimmed.startsWith("+")) return `+${digits}`;
+  return digits.startsWith("91") && digits.length === 12 ? `+${digits}` : `+${digits}`;
 }
 
 export class DemoNoOpNotificationProvider implements NotificationProvider {
@@ -106,7 +142,21 @@ export class TraiDltSmsAdapter implements NotificationProvider {
       };
     }
 
-    const res = await fetch(apiUrl, {
+    let safeUrl: string;
+    try {
+      safeUrl = assertSafeGatewayUrl(apiUrl);
+    } catch (err) {
+      return {
+        queued: false,
+        provider: this.name,
+        isDemoStub: false,
+        dltTemplateId,
+        providerStatus: "REJECTED",
+        error: err instanceof Error ? err.message : "Invalid SMS gateway URL",
+      };
+    }
+
+    const res = await fetch(safeUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -117,7 +167,9 @@ export class TraiDltSmsAdapter implements NotificationProvider {
         entityId,
         senderId,
         templateId: dltTemplateId,
-        recipient: msg.recipientPhone,
+        recipient: msg.recipientPhone
+          ? formatProviderRecipientPhone(msg.recipientPhone, "SMS")
+          : undefined,
         recipientMasked: msg.recipientMasked,
         template: msg.template,
         tokenDisplay: msg.tokenDisplay,
@@ -166,7 +218,7 @@ export class TraiDltSmsAdapter implements NotificationProvider {
     if (!statusUrl || !apiKey) {
       return { status: "PENDING", lastError: "SMS status reconciliation URL not configured" };
     }
-    const url = new URL(statusUrl);
+    const url = new URL(assertSafeGatewayUrl(statusUrl));
     url.searchParams.set("messageId", externalMessageId);
     const res = await fetch(url.toString(), {
       method: "GET",
@@ -213,16 +265,43 @@ export class WhatsAppBusinessAdapter implements NotificationProvider {
       };
     }
 
-    const res = await fetch(`${apiUrl.replace(/\/+$/, "")}/${phoneNumberId}/messages`, {
+    let safeEndpoint: string;
+    try {
+      safeEndpoint = assertSafeGatewayUrl(`${apiUrl.replace(/\/+$/, "")}/${phoneNumberId}/messages`);
+    } catch (err) {
+      return {
+        queued: false,
+        provider: this.name,
+        isDemoStub: false,
+        dltTemplateId: templateName,
+        providerStatus: "REJECTED",
+        error: err instanceof Error ? err.message : "Invalid WhatsApp gateway URL",
+      };
+    }
+    const formattedTo = msg.recipientPhone
+      ? formatProviderRecipientPhone(msg.recipientPhone, "WHATSAPP")
+      : "";
+    if (!formattedTo) {
+      return {
+        queued: false,
+        provider: this.name,
+        isDemoStub: false,
+        dltTemplateId: templateName,
+        providerStatus: "REJECTED",
+        error: "WhatsApp recipient phone is required",
+      };
+    }
+
+    // Note: Meta Cloud API does not accept non-standard Idempotency-Key headers (omitted cleanly).
+    const res = await fetch(safeEndpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${accessToken}`,
-        ...(msg.idempotencyKey ? { "Idempotency-Key": msg.idempotencyKey } : {}),
       },
       body: JSON.stringify({
         messaging_product: "whatsapp",
-        to: msg.recipientPhone,
+        to: formattedTo,
         type: "template",
         template: {
           name: templateName,
@@ -274,7 +353,8 @@ export class WhatsAppBusinessAdapter implements NotificationProvider {
     if (!statusUrl || !accessToken) {
       return { status: "PENDING", lastError: "WhatsApp status reconciliation URL not configured" };
     }
-    const url = new URL(statusUrl);
+    // Meta Cloud API delivers statuses via webhooks; polling applies only when a proxy status URL is configured.
+    const url = new URL(assertSafeGatewayUrl(statusUrl));
     url.searchParams.set("messageId", externalMessageId);
     const res = await fetch(url.toString(), {
       method: "GET",
@@ -314,23 +394,52 @@ export class CompositeNotificationProvider implements NotificationProvider {
   }
 
   public async enqueue(msg: NotificationMessage): Promise<NotificationResult> {
-    if (msg.channel === "SMS" && process.env.SMS_DLT_API_URL?.trim()) {
-      return this.sms.enqueue(msg);
+    if (msg.channel === "SMS") {
+      if (process.env.SMS_DLT_API_URL?.trim()) {
+        return this.sms.enqueue(msg);
+      }
+      if (process.env.NODE_ENV === "production") {
+        return {
+          queued: false,
+          provider: this.name,
+          isDemoStub: false,
+          providerStatus: "REJECTED",
+          error: "SMS provider is not configured for production",
+        };
+      }
     }
-    if (msg.channel === "WHATSAPP" && process.env.WHATSAPP_API_URL?.trim()) {
-      return this.whatsapp.enqueue(msg);
+    if (msg.channel === "WHATSAPP") {
+      if (process.env.WHATSAPP_API_URL?.trim()) {
+        return this.whatsapp.enqueue(msg);
+      }
+      if (process.env.NODE_ENV === "production") {
+        return {
+          queued: false,
+          provider: this.name,
+          isDemoStub: false,
+          providerStatus: "REJECTED",
+          error: "WhatsApp provider is not configured for production",
+        };
+      }
     }
     return this.fallback.enqueue(msg);
   }
 
-  public async reconcileStatus(externalMessageId: string): Promise<NotificationReconciliationResult> {
-    if (process.env.SMS_DLT_STATUS_URL?.trim() && this.sms.reconcileStatus) {
-      return this.sms.reconcileStatus(externalMessageId);
+  public async reconcileStatus(
+    externalMessageId: string,
+    channel?: NotificationChannel
+  ): Promise<NotificationReconciliationResult> {
+    if (channel === "SMS") {
+      return this.sms.reconcileStatus
+        ? this.sms.reconcileStatus(externalMessageId, "SMS")
+        : { status: "PENDING", lastError: "SMS reconciliation adapter unavailable" };
     }
-    if (process.env.WHATSAPP_STATUS_URL?.trim() && this.whatsapp.reconcileStatus) {
-      return this.whatsapp.reconcileStatus(externalMessageId);
+    if (channel === "WHATSAPP") {
+      return this.whatsapp.reconcileStatus
+        ? this.whatsapp.reconcileStatus(externalMessageId, "WHATSAPP")
+        : { status: "PENDING", lastError: "WhatsApp reconciliation adapter unavailable" };
     }
-    return { status: "PENDING", lastError: "No external reconciliation endpoint configured" };
+    return { status: "PENDING", lastError: "Explicit channel required for status reconciliation" };
   }
 }
 

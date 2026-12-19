@@ -5,6 +5,7 @@ const { mockTx, withTenantReadMock, withTenantTransactionMock } = vi.hoisted(() 
   const mockTx = {
     $queryRaw: vi.fn(),
     waitlistEntry: {
+      count: vi.fn(async () => 0),
       findFirst: vi.fn(),
       findFirstOrThrow: vi.fn(),
       update: vi.fn(),

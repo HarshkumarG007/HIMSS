@@ -77,6 +77,7 @@ describe("Phase 17.3-D — DB-Backed OTP Binding, Replay/Race Safety, Cross-Tena
     try {
       await ownerPrisma.$transaction(async (tx) => {
         await tx.$executeRaw`SET LOCAL hims.allow_audit_purge = 'on'`;
+        await tx.auditLog.deleteMany({ where: { organizationId: { in: [orgAId, orgBId] } } });
         await tx.notificationConsent.deleteMany({ where: { organizationId: { in: [orgAId, orgBId] } } });
         await tx.otpChallenge.deleteMany({ where: { organizationId: { in: [orgAId, orgBId] } } });
         await tx.facilityMembership.deleteMany({ where: { organizationId: { in: [orgAId, orgBId] } } });
