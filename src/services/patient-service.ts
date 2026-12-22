@@ -45,7 +45,7 @@ export async function listPatients(
   const doctorFilter = isDoctor
     ? {
         OR: [
-          { appointments: { some: { doctorId } } },
+          { appointments: { some: { doctorId, status: { not: "CANCELLED" as const } } } },
           { consultations: { some: { doctorId } } },
           { admissions: { some: { attendingDoctorId: doctorId } } },
         ],

@@ -111,21 +111,45 @@ describe("Batch E3-C — E-M06 Facility-Scoped updateUser & E-M13 Clinical Care 
     });
   });
 
-  it("E-M06: enforces facility-scoped last-Admin floor even for single-org users", async () => {
+  it("E-M06: enforces facility-scoped last-Admin floor inside lock before RPC", async () => {
     mockTx.user.findUnique
       .mockResolvedValueOnce({ id: "u_adm_2", name: "Adm 2", email: "adm2@hims.test", role: "ADMIN", active: true })
       .mockResolvedValueOnce({ id: "u_adm_2", name: "Adm 2", email: "adm2@hims.test", role: "ADMIN", active: true });
-    mockTx.facilityMembership.findFirst.mockResolvedValueOnce({ role: "ADMIN", active: true });
-    mockTx.user.count.mockResolvedValueOnce(2); // global admins = 2
+    mockTx.facilityMembership.findFirst
+      .mockResolvedValueOnce({ role: "ADMIN", active: true })
+      .mockResolvedValueOnce({ role: "ADMIN", active: true });
     mockTx.$queryRaw
       .mockResolvedValueOnce([]) // lockActiveAdminsForUpdate
-      .mockResolvedValueOnce([{ has_other_org: false }]);
+      .mockResolvedValueOnce([]); // lockActiveFacilityAdminsForUpdate
     mockTx.facilityMembership.count.mockResolvedValueOnce(1); // facility admins = 1
 
     await expect(
       updateUser("u_adm_2", { role: "DOCTOR" }, adminActor)
     ).rejects.toMatchObject({ statusCode: 422, code: "CANNOT_REMOVE_LAST_ADMIN" });
+    expect(mockTx.user.count).not.toHaveBeenCalled();
+    expect(mockTx.$queryRaw).toHaveBeenCalledTimes(2); // RPC NOT called before floor check
     expect(mockTx.user.update).not.toHaveBeenCalled();
+  });
+
+  it("E-M06: does not trigger false-positive global last-Admin block on multi-org DOCTOR membership", async () => {
+    mockTx.user.findUnique
+      .mockResolvedValueOnce({ id: "u_multi_doc", name: "Multi Doc", email: "mdoc@hims.test", role: "ADMIN", active: true })
+      .mockResolvedValueOnce({ id: "u_multi_doc", name: "Multi Doc", email: "mdoc@hims.test", role: "ADMIN", active: true });
+    mockTx.facilityMembership.findFirst
+      .mockResolvedValueOnce({ role: "DOCTOR", active: true })
+      .mockResolvedValueOnce({ role: "DOCTOR", active: true });
+    mockTx.$queryRaw
+      .mockResolvedValueOnce([]) // lockActiveAdminsForUpdate
+      .mockResolvedValueOnce([]) // lockActiveFacilityAdminsForUpdate
+      .mockResolvedValueOnce([{ has_other_org: true }]);
+    mockTx.facilityMembership.updateMany.mockResolvedValueOnce({ count: 1 });
+    mockTx.auditLog.create.mockResolvedValueOnce({ id: "aud_2" });
+
+    const res = await updateUser("u_multi_doc", { active: false }, adminActor);
+    expect(res.role).toBe("DOCTOR");
+    expect(res.active).toBe(false);
+    expect(mockTx.user.count).not.toHaveBeenCalled();
+    expect(mockTx.facilityMembership.count).not.toHaveBeenCalled();
   });
 
   it("E-M13: rejects DOCTOR getPatientProfile when only appointment is CANCELLED", async () => {

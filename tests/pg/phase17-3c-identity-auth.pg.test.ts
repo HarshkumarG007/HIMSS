@@ -372,4 +372,59 @@ describe("Phase 17.3-C — Identity Merge Locking, Cross-Org Auth & Appointment 
     expect((await ownerPrisma.appointment.findUniqueOrThrow({ where: { id: t4.appointment.id } })).status).toBe("CHECKED_IN");
     expect((await ownerPrisma.queueToken.findUniqueOrThrow({ where: { id: t4.token.id } })).status).toBe("IN_CONSULTATION");
   });
+
+  it("4. E-M06: prevents concurrent demotion of the last two non-global-ADMIN facility ADMINs", async () => {
+    const orgR = `org_fm_race_${tag}`;
+    const facR = `fac_fm_race_${tag}`;
+    const pwHash = await hashPassword("FmRaceTest@123");
+    let u1Id = "";
+    let u2Id = "";
+    let actor1!: AuthenticatedUser;
+    let actor2!: AuthenticatedUser;
+
+    try {
+      await ownerPrisma.$transaction(async (tx) => {
+        await tx.organization.create({ data: { id: orgR, slug: `fmr-${tag}`, name: "FM Race Org" } });
+        await tx.facility.create({ data: { id: facR, organizationId: orgR, code: `FMR${tag.slice(0, 4).toUpperCase()}`, name: "FM Race Fac", timezone: "Asia/Kolkata" } });
+        const u1 = await tx.user.create({ data: { name: "FM Adm 1", email: `fmr.a1.${tag}@hims.test`, passwordHash: pwHash, role: "DOCTOR" } });
+        const u2 = await tx.user.create({ data: { name: "FM Adm 2", email: `fmr.a2.${tag}@hims.test`, passwordHash: pwHash, role: "RECEPTION" } });
+        u1Id = u1.id;
+        u2Id = u2.id;
+        await tx.facilityMembership.createMany({
+          data: [
+            { userId: u1.id, organizationId: orgR, facilityId: facR, role: "ADMIN" },
+            { userId: u2.id, organizationId: orgR, facilityId: facR, role: "ADMIN" },
+          ],
+        });
+        actor1 = { id: u1.id, name: u1.name, email: u1.email, role: "ADMIN", active: true, organizationId: orgR, facilityId: facR };
+        actor2 = { id: u2.id, name: u2.name, email: u2.email, role: "ADMIN", active: true, organizationId: orgR, facilityId: facR };
+      });
+
+      const race = await runWithBarrier<unknown>([
+        () => updateUser(u2Id, { role: "RECEPTION" }, actor1),
+        () => updateUser(u1Id, { role: "DOCTOR" }, actor2),
+      ]);
+      const wins = race.filter((r) => r.status === "fulfilled");
+      const fails = race.filter((r) => r.status === "rejected");
+      expect(wins).toHaveLength(1);
+      expect(fails).toHaveLength(1);
+      expect((fails[0] as PromiseRejectedResult).reason).toMatchObject({
+        statusCode: 422,
+        code: "CANNOT_REMOVE_LAST_ADMIN",
+      });
+      const remaining = await ownerPrisma.facilityMembership.count({
+        where: { organizationId: orgR, facilityId: facR, role: "ADMIN", active: true },
+      });
+      expect(remaining).toBe(1);
+    } finally {
+      await ownerPrisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SET LOCAL hims.allow_audit_purge = 'on'`;
+        await tx.auditLog.deleteMany({ where: { organizationId: orgR } });
+        await tx.facilityMembership.deleteMany({ where: { organizationId: orgR } });
+        await tx.user.deleteMany({ where: { email: { contains: `.${tag}@hims.test` }, id: { in: [u1Id, u2Id].filter(Boolean) } } });
+        await tx.facility.deleteMany({ where: { organizationId: orgR } });
+        await tx.organization.deleteMany({ where: { id: orgR } });
+      });
+    }
+  });
 });

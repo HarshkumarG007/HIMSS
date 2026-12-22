@@ -161,6 +161,28 @@ export async function lockActiveAdminsForUpdate(
 }
 
 /**
+ * Locks active ADMIN FacilityMembership rows for the active tenant deterministically
+ * (sorted id ASC) so concurrent demotions/deactivations of facility admins whose global
+ * User.role is non-ADMIN cannot leave a facility with zero active administrators.
+ */
+export async function lockActiveFacilityAdminsForUpdate(
+  tx: Prisma.TransactionClient,
+  tenant: { organizationId: string; facilityId: string }
+): Promise<void> {
+  const client = getRawClient(tx);
+  if (!client) return;
+  await client.$queryRaw!`
+    SELECT "id" FROM "FacilityMembership"
+    WHERE "organizationId" = ${tenant.organizationId}
+      AND "facilityId" = ${tenant.facilityId}
+      AND "role" = 'ADMIN'
+      AND "active" = true
+    ORDER BY "id" ASC
+    FOR UPDATE
+  `;
+}
+
+/**
  * Attempts a non-blocking NOWAIT row lock on a Bed so concurrent admission bursts
  * fail fast cleanly instead of queuing until interactive transaction timeout.
  */

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma, type UserRole } from "@/generated/prisma/client";
 import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
-import { lockActiveAdminsForUpdate } from "@/lib/db-locks";
+import { lockActiveAdminsForUpdate, lockActiveFacilityAdminsForUpdate } from "@/lib/db-locks";
 import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 import { requireTenantContext } from "@/lib/tenant";
@@ -184,7 +184,7 @@ export async function updateUser(
 
     const canQueryMembership =
       typeof (tx as { facilityMembership?: { findFirst?: unknown; count?: unknown; updateMany?: unknown } }).facilityMembership?.findFirst === "function";
-    const targetFm = canQueryMembership
+    let targetFm = canQueryMembership
       ? await tx.facilityMembership.findFirst({
           where: {
             userId: id,
@@ -199,16 +199,22 @@ export async function updateUser(
       throw notFound("User not found");
     }
 
-    const effectiveRole = targetFm?.role ?? existing.role;
-    const effectiveActive = targetFm?.active ?? existing.active;
+    let effectiveRole = targetFm?.role ?? existing.role;
+    let effectiveActive = targetFm?.active ?? existing.active;
 
+    const wantsAdminRemoval =
+      input.active === false ||
+      (input.role !== undefined && input.role !== "ADMIN");
     const intendsAdminRemoval =
-      (existing.role === "ADMIN" && existing.active || (effectiveRole === "ADMIN" && effectiveActive)) &&
-      (input.active === false ||
-        (input.role !== undefined && input.role !== "ADMIN"));
+      ((existing.role === "ADMIN" && existing.active) ||
+        (effectiveRole === "ADMIN" && effectiveActive)) &&
+      wantsAdminRemoval;
 
     if (intendsAdminRemoval) {
       await lockActiveAdminsForUpdate(tx);
+      if (canQueryMembership) {
+        await lockActiveFacilityAdminsForUpdate(tx, tenant);
+      }
       const refreshed = await tx.user.findUnique({
         where: { id },
         select: { id: true, name: true, role: true, active: true, email: true },
@@ -218,12 +224,44 @@ export async function updateUser(
       }
       existing = refreshed;
 
-      if (
-        existing.role === "ADMIN" &&
-        existing.active &&
-        (input.active === false ||
-          (input.role !== undefined && input.role !== "ADMIN"))
-      ) {
+      if (canQueryMembership) {
+        const refreshedFm = await tx.facilityMembership.findFirst({
+          where: {
+            userId: id,
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+          },
+          select: { role: true, active: true },
+        });
+        if (!refreshedFm) {
+          throw notFound("User not found");
+        }
+        targetFm = refreshedFm;
+      }
+      effectiveRole = targetFm?.role ?? existing.role;
+      effectiveActive = targetFm?.active ?? existing.active;
+
+      // Enforce facility-scoped last-Admin floor inside the lock BEFORE calling the SECURITY DEFINER
+      // RPC (so a losing concurrent admin-vs-admin race returns 422 CANNOT_REMOVE_LAST_ADMIN rather
+      // than 42501 after the caller itself was just demoted/deactivated). Applies to both single-org
+      // and multi-org users since neither may leave the active facility with zero active ADMINs.
+      if (canQueryMembership && effectiveRole === "ADMIN" && effectiveActive) {
+        const fmAdmins = await tx.facilityMembership.count({
+          where: {
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            role: "ADMIN",
+            active: true,
+            user: { active: true },
+          },
+        });
+        if (fmAdmins <= 1) {
+          throw unprocessable(
+            "At least one active Admin must remain enabled",
+            "CANNOT_REMOVE_LAST_ADMIN"
+          );
+        }
+      } else if (!canQueryMembership && existing.role === "ADMIN" && existing.active) {
         const activeAdmins = await tx.user.count({
           where: { role: "ADMIN", active: true },
         });
@@ -272,25 +310,6 @@ export async function updateUser(
         const ignoredGlobalNameChange =
           input.name !== undefined && input.name !== existing.name;
         // Scope role/active changes strictly to this facility's FacilityMembership; never mutate global User row.
-        if (
-          input.active === false ||
-          (input.role !== undefined && input.role !== "ADMIN")
-        ) {
-          const fmAdmins = await tx.facilityMembership.count({
-            where: {
-              organizationId: tenant.organizationId,
-              facilityId: tenant.facilityId,
-              role: "ADMIN",
-              active: true,
-            },
-          });
-          if (effectiveRole === "ADMIN" && effectiveActive && fmAdmins <= 1) {
-            throw unprocessable(
-              "At least one active Admin must remain enabled",
-              "CANNOT_REMOVE_LAST_ADMIN"
-            );
-          }
-        }
         if (input.role !== undefined || input.active !== undefined) {
           await tx.facilityMembership.updateMany({
             where: {
@@ -339,22 +358,17 @@ export async function updateUser(
       }
     }
 
-    // E-M06: Enforce facility-scoped last-Admin floor even for single-org users
+    // E-M06: Single-org global last-Admin floor (evaluated strictly after multi-org early return)
     if (
       canQueryMembership &&
-      effectiveRole === "ADMIN" &&
-      effectiveActive &&
-      (input.active === false || (input.role !== undefined && input.role !== "ADMIN"))
+      existing.role === "ADMIN" &&
+      existing.active &&
+      wantsAdminRemoval
     ) {
-      const fmAdmins = await tx.facilityMembership.count({
-        where: {
-          organizationId: tenant.organizationId,
-          facilityId: tenant.facilityId,
-          role: "ADMIN",
-          active: true,
-        },
+      const activeAdmins = await tx.user.count({
+        where: { role: "ADMIN", active: true },
       });
-      if (fmAdmins <= 1) {
+      if (activeAdmins <= 1) {
         throw unprocessable(
           "At least one active Admin must remain enabled",
           "CANNOT_REMOVE_LAST_ADMIN"
@@ -365,7 +379,8 @@ export async function updateUser(
     const shouldRevokeSessions =
       input.password !== undefined ||
       input.active === false ||
-      (input.role !== undefined && input.role !== existing.role);
+      (input.role !== undefined &&
+        (input.role !== existing.role || input.role !== effectiveRole));
 
     const updated = await tx.user.update({
       where: { id },
