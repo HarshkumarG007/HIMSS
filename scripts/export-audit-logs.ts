@@ -6,7 +6,7 @@
  *   npm run audit:export -- --out-dir ./audit-exports/latest --generate-ephemeral-key
  *   AUDIT_EXPORT_DATABASE_URL="..." AUDIT_SIGNING_PRIVATE_KEY_PEM="..." npm run audit:export -- --out-dir ./exports
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { createPgPrismaClient } from "../src/lib/prisma-factory";
@@ -69,6 +69,7 @@ async function main() {
     let chainStartAnchor = AUDIT_GENESIS_PREV_HASH;
     let startSeq = 0;
     let sinceIso: string | null = null;
+    let prevManifestLastRecordId: string | null = null;
 
     if (prevCheckpointPath) {
       const prevManifest = JSON.parse(
@@ -80,51 +81,57 @@ async function main() {
       if (prevManifest.integrity.lastSeq !== null) {
         startSeq = prevManifest.integrity.lastSeq + 1;
       }
+      prevManifestLastRecordId = prevManifest.integrity.lastRecordId ?? null;
       sinceIso = prevManifest.metadata.exportedAt;
     }
 
-    const rows = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`
-        SELECT
-          set_config('app.current_org_id', ${orgId}, true),
-          set_config('app.current_facility_id', ${facilityId}, true)
-      `;
-      return tx.$queryRaw<
-        Array<{
-          id: string;
-          seq: bigint | number;
-          organizationId: string | null;
-          facilityId: string | null;
-          hashVersion: number;
-          actorUserId: string | null;
-          action: string;
-          entityType: string;
-          entityId: string;
-          details: unknown;
-          createdAt: Date;
-        }>
-      >`
-        SELECT "id", "seq", "organizationId", "facilityId", "hashVersion", "actorUserId", "action", "entityType", "entityId", "details", "createdAt"
-        FROM "AuditLog"
-        ORDER BY "seq" ASC
-      `;
-    });
+    // E-M04: Keyset-paginated read in bounded batches (never loads an unbounded single SELECT)
+    const BATCH_SIZE = 2000;
+    const rows: Array<{
+      id: string;
+      seq: bigint | number;
+      organizationId: string | null;
+      facilityId: string | null;
+      hashVersion: number;
+      actorUserId: string | null;
+      action: string;
+      entityType: string;
+      entityId: string;
+      details: unknown;
+      createdAt: Date;
+    }> = [];
+    let lastFetchedSeq = BigInt(0);
+    while (true) {
+      const batch = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`
+          SELECT
+            set_config('app.current_org_id', ${orgId}, true),
+            set_config('app.current_facility_id', ${facilityId}, true)
+        `;
+        return tx.$queryRaw<typeof rows>`
+          SELECT "id", "seq", "organizationId", "facilityId", "hashVersion", "actorUserId", "action", "entityType", "entityId", "details", "createdAt"
+          FROM "AuditLog"
+          WHERE "seq" > ${lastFetchedSeq}
+          ORDER BY "seq" ASC
+          LIMIT ${BATCH_SIZE}
+        `;
+      });
+      if (batch.length === 0) break;
+      rows.push(...batch);
+      lastFetchedSeq = BigInt(batch[batch.length - 1].seq);
+      if (batch.length < BATCH_SIZE) break;
+    }
 
-    // Note: if incremental checkpoint provided and you prefer incremental slice, filter after lastRecordId cleanly
+    // Note: if incremental checkpoint provided, slice strictly after lastRecordId cleanly
     let filteredRows = rows;
-    if (prevCheckpointPath) {
-      const prevManifest = JSON.parse(
-        readFileSync(path.resolve(process.cwd(), prevCheckpointPath), "utf8")
-      ) as AuditExportManifest;
-      if (prevManifest.integrity.lastRecordId) {
-        const lastIdx = rows.findIndex((r) => r.id === prevManifest.integrity.lastRecordId);
-        if (lastIdx >= 0) {
-          filteredRows = rows.slice(lastIdx + 1);
-        } else if (sinceIso) {
-          throw new Error(
-            `CHECKPOINT_MISSING_IN_DB: prior lastRecordId '${prevManifest.integrity.lastRecordId}' no longer exists in AuditLog`
-          );
-        }
+    if (prevManifestLastRecordId) {
+      const lastIdx = rows.findIndex((r) => r.id === prevManifestLastRecordId);
+      if (lastIdx >= 0) {
+        filteredRows = rows.slice(lastIdx + 1);
+      } else if (sinceIso) {
+        throw new Error(
+          `CHECKPOINT_MISSING_IN_DB: prior lastRecordId '${prevManifestLastRecordId}' no longer exists in AuditLog`
+        );
       }
     }
 
@@ -174,15 +181,29 @@ async function main() {
       }
     );
 
+    const writeAtomic = (targetPath: string, contents: string) => {
+      const tmpPath = `${targetPath}.tmp-${process.pid}-${randomUUID().slice(0, 8)}`;
+      try {
+        writeFileSync(tmpPath, contents, "utf8");
+        renameSync(tmpPath, targetPath);
+      } catch (err) {
+        try {
+          unlinkSync(tmpPath);
+        } catch {
+          // ignore cleanup failure
+        }
+        throw err;
+      }
+    };
+
     mkdirSync(outDir, { recursive: true });
-    writeFileSync(path.join(outDir, "records.jsonl"), bundle.jsonlContent, "utf8");
-    writeFileSync(
+    writeAtomic(path.join(outDir, "records.jsonl"), bundle.jsonlContent);
+    writeAtomic(
       path.join(outDir, "manifest.json"),
-      JSON.stringify(bundle.manifest, null, 2) + "\n",
-      "utf8"
+      JSON.stringify(bundle.manifest, null, 2) + "\n"
     );
     if (ephemeralPublicKeyPem) {
-      writeFileSync(path.join(outDir, "public-key.pem"), ephemeralPublicKeyPem, "utf8");
+      writeAtomic(path.join(outDir, "public-key.pem"), ephemeralPublicKeyPem);
     }
 
     console.log(

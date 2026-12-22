@@ -429,7 +429,6 @@ export async function exportAuditLogsSnapshot(
       exportId,
       filePrefix: `audit-export-${exportId}`,
       jsonlContent: bundle.jsonlContent,
-      records: bundle.records,
       manifest: bundle.manifest,
       publicKeyPem,
       keyCustody: {

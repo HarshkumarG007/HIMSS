@@ -49,6 +49,41 @@ export function createTestPrismaClient(
 }
 
 /**
+ * Returns YYYY-MM-DD for `daysAhead` days after today in the given IANA timezone (default Asia/Kolkata).
+ * Keeps real PostgreSQL test fixtures permanently in the future and free of calendar-expiry failures.
+ */
+export function futureLocalDate(
+  daysAhead: number,
+  timeZone = "Asia/Kolkata"
+): string {
+  const target = new Date(Date.now() + daysAhead * 24 * 60 * 60_000);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(target);
+}
+
+/**
+ * Builds a future IST-aligned slot window whose `serviceDateLocal` matches `startAt` and `endAt`
+ * in Asia/Kolkata (+05:30), preventing both calendar expiry and midnight-IST date mismatch.
+ */
+export function futureSlotWindow(
+  daysAhead: number,
+  istHour: number,
+  istMinute = 0,
+  durationMinutes = 30
+): { serviceDateLocal: string; startAt: Date; endAt: Date } {
+  const serviceDateLocal = futureLocalDate(daysAhead, "Asia/Kolkata");
+  const hh = String(istHour).padStart(2, "0");
+  const mm = String(istMinute).padStart(2, "0");
+  const startAt = new Date(`${serviceDateLocal}T${hh}:${mm}:00+05:30`);
+  const endAt = new Date(startAt.getTime() + durationMinutes * 60_000);
+  return { serviceDateLocal, startAt, endAt };
+}
+
+/**
  * Deterministic concurrency barrier: waits until all N tasks reach the ready point
  * before releasing them simultaneously on the next microtask tick.
  */

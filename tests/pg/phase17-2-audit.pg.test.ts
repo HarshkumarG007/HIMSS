@@ -15,7 +15,7 @@ import {
   offerWaitlistVacancy,
   recoverAndRetryNotifications,
 } from "@/services/waitlist-service";
-import { assertSafePgTestDatabaseUrl, createTestPrismaClient } from "./pg-test-helper";
+import { assertSafePgTestDatabaseUrl, createTestPrismaClient, futureSlotWindow } from "./pg-test-helper";
 
 assertSafePgTestDatabaseUrl();
 
@@ -61,12 +61,8 @@ describe("Phase 17.2 — Adversarial Audit Remediation Verification", () => {
     if (!explicitApp) throw new Error("Set PG_APP_TEST_DATABASE_URL");
     appPrisma = createPgPrismaClient(explicitApp, { max: 3, connectionTimeoutMillis: 5_000 });
     const pwHash = await hashPassword("P172Test@123");
-    todayLocal = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Kolkata",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
+    const w = futureSlotWindow(4, 9, 30, 30);
+    todayLocal = w.serviceDateLocal;
 
     await ownerPrisma.$transaction(async (tx) => {
       await tx.organization.createMany({
@@ -131,11 +127,12 @@ describe("Phase 17.2 — Adversarial Audit Remediation Verification", () => {
       await tx.priorityPolicy.create({
         data: { organizationId: orgAId, facilityId: facAId, departmentId: depAId, maxConsecutiveOnsite: 2 },
       });
+      const wBill = futureSlotWindow(4, 9, 30, 30);
       const slot = await tx.slotInstance.create({
         data: {
           organizationId: orgAId, facilityId: facAId, departmentId: depAId, doctorId: d.id,
           serviceDateLocal: todayLocal, timezone: "Asia/Kolkata",
-          startAt: new Date("2026-12-26T04:00:00.000Z"), endAt: new Date("2026-12-26T04:30:00.000Z"),
+          startAt: wBill.startAt, endAt: wBill.endAt,
           effectiveCapacity: 1, onsiteQuota: 0, followupQuota: 0, remoteQuota: 0,
           releaseAt: new Date("2020-01-01T00:00:00.000Z"), status: "OPEN",
         },

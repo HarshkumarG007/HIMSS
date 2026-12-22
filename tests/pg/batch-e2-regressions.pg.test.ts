@@ -28,7 +28,9 @@ import {
   recoverAndRetryNotifications,
 } from "@/services/waitlist-service";
 import { vi } from "vitest";
-import { assertSafePgTestDatabaseUrl, createTestPrismaClient } from "./pg-test-helper";
+import { assertSafePgTestDatabaseUrl, createTestPrismaClient, futureLocalDate, futureSlotWindow } from "./pg-test-helper";
+
+const e2WlDate = futureLocalDate(4);
 
 assertSafePgTestDatabaseUrl();
 const ownerPrisma = createTestPrismaClient({ max: 4 });
@@ -110,13 +112,16 @@ describe("Batch E2 — Real PostgreSQL Regressions (E-H05..E-H12a, E-M05, E-L01)
         releaseAt: new Date("2020-01-01T00:00:00.000Z"),
         status: "OPEN" as const,
       };
+      const wComplete = futureSlotWindow(3, 8, 30, 30);
+      const wWaitlist = futureSlotWindow(4, 9, 30, 30);
+      const wGuest = futureSlotWindow(5, 10, 30, 30);
       slotCompleteId = (
         await tx.slotInstance.create({
           data: {
             ...base,
-            serviceDateLocal: "2026-12-25",
-            startAt: new Date("2026-12-25T03:00:00.000Z"),
-            endAt: new Date("2026-12-25T03:30:00.000Z"),
+            serviceDateLocal: wComplete.serviceDateLocal,
+            startAt: wComplete.startAt,
+            endAt: wComplete.endAt,
             effectiveCapacity: 3,
             onsiteQuota: 3,
             followupQuota: 0,
@@ -128,9 +133,9 @@ describe("Batch E2 — Real PostgreSQL Regressions (E-H05..E-H12a, E-M05, E-L01)
         await tx.slotInstance.create({
           data: {
             ...base,
-            serviceDateLocal: "2026-12-26",
-            startAt: new Date("2026-12-26T04:00:00.000Z"),
-            endAt: new Date("2026-12-26T04:30:00.000Z"),
+            serviceDateLocal: wWaitlist.serviceDateLocal,
+            startAt: wWaitlist.startAt,
+            endAt: wWaitlist.endAt,
             effectiveCapacity: 1,
             onsiteQuota: 1,
             followupQuota: 0,
@@ -142,9 +147,9 @@ describe("Batch E2 — Real PostgreSQL Regressions (E-H05..E-H12a, E-M05, E-L01)
         await tx.slotInstance.create({
           data: {
             ...base,
-            serviceDateLocal: "2026-12-27",
-            startAt: new Date("2026-12-27T05:00:00.000Z"),
-            endAt: new Date("2026-12-27T05:30:00.000Z"),
+            serviceDateLocal: wGuest.serviceDateLocal,
+            startAt: wGuest.startAt,
+            endAt: wGuest.endAt,
             effectiveCapacity: 3,
             onsiteQuota: 1,
             followupQuota: 0,
@@ -322,7 +327,7 @@ describe("Batch E2 — Real PostgreSQL Regressions (E-H05..E-H12a, E-M05, E-L01)
     );
 
     const wl = await createWaitlistEntry(
-      { departmentId: depId, doctorId, patientId: pWl.id, visitType: "NEW", preferredDateLocal: "2026-12-26" },
+      { departmentId: depId, doctorId, patientId: pWl.id, visitType: "NEW", preferredDateLocal: e2WlDate },
       adminUser
     );
     const offered = await offerWaitlistVacancy(slotWaitlistId, 30, adminUser);
@@ -351,7 +356,7 @@ describe("Batch E2 — Real PostgreSQL Regressions (E-H05..E-H12a, E-M05, E-L01)
     // Public availability MUST subtract active waitlist holds from remainingSeats (E2.1 / E-H06)
     const avail = await listPublicAvailableSlots({
       facilityCode: facCode,
-      date: "2026-12-26",
+      date: e2WlDate,
     });
     expect(avail.slots.find((s) => s.id === slotWaitlistId)).toBeUndefined();
 

@@ -432,7 +432,7 @@ export async function mergeDuplicatePatients(
       );
     }
 
-    const [{ db_now: mergedNow }] = await tx.$queryRaw<Array<{ db_now: Date }>>`SELECT CURRENT_TIMESTAMP AS db_now`;
+    const [{ db_now: mergedNow }] = await tx.$queryRaw<Array<{ db_now: Date }>>`SELECT date_trunc('milliseconds', CURRENT_TIMESTAMP) AS db_now`;
     const updatedSource = await tx.patient.update({
       where: { id: source.id },
       data: {

@@ -13,7 +13,7 @@ import {
   transitionQueueToken,
 } from "@/services/queue-service";
 import { updateUser } from "@/services/user-service";
-import { assertSafePgTestDatabaseUrl, createTestPrismaClient, runWithBarrier } from "./pg-test-helper";
+import { assertSafePgTestDatabaseUrl, createTestPrismaClient, futureSlotWindow, runWithBarrier } from "./pg-test-helper";
 
 assertSafePgTestDatabaseUrl();
 
@@ -68,12 +68,8 @@ describe("Phase 17.3-C — Identity Merge Locking, Cross-Org Auth & Appointment 
     auditReaderPrisma = createPgPrismaClient(explicitReader, { max: 2, connectionTimeoutMillis: 5_000 });
     const pwHash = await hashPassword("P173CTest@123");
     originalMultiPwHash = pwHash;
-    todayLocal = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Kolkata",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
+    const wSlot = futureSlotWindow(7, 9, 30, 30);
+    todayLocal = wSlot.serviceDateLocal;
 
     await ownerPrisma.$transaction(async (tx) => {
       await tx.organization.createMany({
@@ -143,7 +139,7 @@ describe("Phase 17.3-C — Identity Merge Locking, Cross-Org Auth & Appointment 
         data: {
           organizationId: orgAId, facilityId: facAId, departmentId: depAId, doctorId: docA.id,
           serviceDateLocal: todayLocal, timezone: "Asia/Kolkata",
-          startAt: new Date("2026-12-29T04:00:00.000Z"), endAt: new Date("2026-12-29T04:30:00.000Z"),
+          startAt: wSlot.startAt, endAt: wSlot.endAt,
           effectiveCapacity: 10, onsiteQuota: 0, followupQuota: 0, remoteQuota: 0,
           releaseAt: new Date("2020-01-01T00:00:00.000Z"), status: "OPEN",
         },

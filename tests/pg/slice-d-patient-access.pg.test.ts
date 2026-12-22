@@ -18,7 +18,7 @@ import {
   getPublicFacilityDisplayBoard,
   getPublicTokenTrackerByCode,
 } from "@/services/queue-service";
-import { assertSafePgTestDatabaseUrl, createTestPrismaClient } from "./pg-test-helper";
+import { assertSafePgTestDatabaseUrl, createTestPrismaClient, futureSlotWindow } from "./pg-test-helper";
 
 assertSafePgTestDatabaseUrl();
 
@@ -61,12 +61,6 @@ describe("Phase 17 Slice D — Patient Access, Guest OTP Cap, Safe Matching, Kio
     appPrisma = createPgPrismaClient(explicitApp, { max: 2, connectionTimeoutMillis: 5_000 });
 
     const pwHash = await hashPassword("SliceDTest@123");
-    const todayLocal = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Kolkata",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
 
     await ownerPrisma.$transaction(async (tx) => {
       await tx.organization.createMany({
@@ -124,16 +118,17 @@ describe("Phase 17 Slice D — Patient Access, Guest OTP Cap, Safe Matching, Kio
         },
       });
 
+      const w = futureSlotWindow(1, 9, 0, 30);
       const slot = await tx.slotInstance.create({
         data: {
           organizationId: orgAId,
           facilityId: facAId,
           departmentId: depAId,
           doctorId: doc.id,
-          serviceDateLocal: todayLocal,
+          serviceDateLocal: w.serviceDateLocal,
           timezone: "Asia/Kolkata",
-          startAt: new Date("2026-12-22T03:30:00.000Z"),
-          endAt: new Date("2026-12-22T04:00:00.000Z"),
+          startAt: w.startAt,
+          endAt: w.endAt,
           effectiveCapacity: 10,
           onsiteQuota: 4,
           followupQuota: 2,

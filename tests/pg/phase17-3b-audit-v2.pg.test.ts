@@ -9,7 +9,7 @@ import {
 } from "@/lib/audit-export";
 import { hashPassword } from "@/lib/password";
 import { createPgPrismaClient } from "@/lib/prisma-factory";
-import { assertSafePgTestDatabaseUrl, createTestPrismaClient, runWithBarrier } from "./pg-test-helper";
+import { assertSafePgTestDatabaseUrl, createTestPrismaClient, futureSlotWindow, runWithBarrier } from "./pg-test-helper";
 
 assertSafePgTestDatabaseUrl();
 
@@ -83,12 +83,8 @@ describe("Phase 17.3-B — Audit Integrity v2, Sequence Rewind Guard & Append-On
     auditReaderPrisma = createPgPrismaClient(explicitReader, { max: 2, connectionTimeoutMillis: 5_000 });
 
     const pwHash = await hashPassword("P173BTest@123");
-    const todayLocal = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Kolkata",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
+    const wSlot = futureSlotWindow(6, 9, 30, 30);
+    const todayLocal = wSlot.serviceDateLocal;
 
     await ownerPrisma.$transaction(async (tx) => {
       await tx.organization.create({ data: { id: orgId, slug: `p173b-${tag}`, name: "P17.3-B Audit Org" } });
@@ -163,7 +159,7 @@ describe("Phase 17.3-B — Audit Integrity v2, Sequence Rewind Guard & Append-On
         data: {
           organizationId: orgId, facilityId: facId, departmentId: depId, doctorId: doc.id,
           serviceDateLocal: todayLocal, timezone: "Asia/Kolkata",
-          startAt: new Date("2026-12-28T04:00:00.000Z"), endAt: new Date("2026-12-28T04:30:00.000Z"),
+          startAt: wSlot.startAt, endAt: wSlot.endAt,
           effectiveCapacity: 2, onsiteQuota: 2, followupQuota: 0, remoteQuota: 0, onsiteBooked: 1,
           releaseAt: new Date("2020-01-01T00:00:00.000Z"), status: "OPEN",
         },

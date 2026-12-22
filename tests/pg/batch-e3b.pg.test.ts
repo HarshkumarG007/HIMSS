@@ -14,7 +14,9 @@ import {
   createWaitlistEntry,
   offerWaitlistVacancy,
 } from "@/services/waitlist-service";
-import { assertSafePgTestDatabaseUrl, createTestPrismaClient } from "./pg-test-helper";
+import { assertSafePgTestDatabaseUrl, createTestPrismaClient, futureLocalDate, futureSlotWindow } from "./pg-test-helper";
+
+const e3bWlDate = futureLocalDate(6);
 
 assertSafePgTestDatabaseUrl();
 const ownerPrisma = createTestPrismaClient({ max: 4 });
@@ -104,13 +106,16 @@ describe("Batch E3-B — Real PostgreSQL 18 Regressions (#15, #16, #24 under him
         releaseAt: new Date("2020-01-01T00:00:00.000Z"),
         status: "OPEN" as const,
       };
+      const wCalled = futureSlotWindow(5, 8, 30, 30);
+      const wWl1 = futureSlotWindow(6, 9, 30, 30);
+      const wWl2 = futureSlotWindow(6, 10, 30, 30);
       slotCalledId = (
         await tx.slotInstance.create({
           data: {
             ...base,
-            serviceDateLocal: "2026-12-28",
-            startAt: new Date("2026-12-28T03:00:00.000Z"),
-            endAt: new Date("2026-12-28T03:30:00.000Z"),
+            serviceDateLocal: wCalled.serviceDateLocal,
+            startAt: wCalled.startAt,
+            endAt: wCalled.endAt,
             effectiveCapacity: 2,
             onsiteQuota: 2,
             followupQuota: 0,
@@ -122,9 +127,9 @@ describe("Batch E3-B — Real PostgreSQL 18 Regressions (#15, #16, #24 under him
         await tx.slotInstance.create({
           data: {
             ...base,
-            serviceDateLocal: "2026-12-29",
-            startAt: new Date("2026-12-29T04:00:00.000Z"),
-            endAt: new Date("2026-12-29T04:30:00.000Z"),
+            serviceDateLocal: wWl1.serviceDateLocal,
+            startAt: wWl1.startAt,
+            endAt: wWl1.endAt,
             effectiveCapacity: 1,
             onsiteQuota: 1,
             followupQuota: 0,
@@ -136,9 +141,9 @@ describe("Batch E3-B — Real PostgreSQL 18 Regressions (#15, #16, #24 under him
         await tx.slotInstance.create({
           data: {
             ...base,
-            serviceDateLocal: "2026-12-29",
-            startAt: new Date("2026-12-29T05:00:00.000Z"),
-            endAt: new Date("2026-12-29T05:30:00.000Z"),
+            serviceDateLocal: wWl2.serviceDateLocal,
+            startAt: wWl2.startAt,
+            endAt: wWl2.endAt,
             effectiveCapacity: 1,
             onsiteQuota: 1,
             followupQuota: 0,
@@ -275,11 +280,11 @@ describe("Batch E3-B — Real PostgreSQL 18 Regressions (#15, #16, #24 under him
 
   it("#16: prevents double-offering same patient in same dept/date under concurrency, rejects whitespace/wrong offerCode, and clears offerTokenHash on accept", async () => {
     const wl1 = await createWaitlistEntry(
-      { departmentId: depId, doctorId, patientId: p1Id, visitType: "FOLLOW_UP", preferredDateLocal: "2026-12-29" },
+      { departmentId: depId, doctorId, patientId: p1Id, visitType: "FOLLOW_UP", preferredDateLocal: e3bWlDate },
       adminUser
     );
     await createWaitlistEntry(
-      { departmentId: depId, doctorId, patientId: p1Id, visitType: "NEW", preferredDateLocal: "2026-12-29" },
+      { departmentId: depId, doctorId, patientId: p1Id, visitType: "NEW", preferredDateLocal: e3bWlDate },
       adminUser
     );
 

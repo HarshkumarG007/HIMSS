@@ -25,6 +25,7 @@ import {
 import {
   assertSafePgTestDatabaseUrl,
   createTestPrismaClient,
+  futureSlotWindow,
   runWithBarrier,
 } from "./pg-test-helper";
 
@@ -87,12 +88,8 @@ describe("Phase 17.1 — Care-Relationship Auth, Replay-Proof Allergy Ack, Unmer
     }
 
     const pwHash = await hashPassword("P171Test@123");
-    todayLocal = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Kolkata",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
+    const w = futureSlotWindow(3, 9, 30, 30);
+    todayLocal = w.serviceDateLocal;
 
     await ownerPrisma.$transaction(async (tx) => {
       await tx.organization.createMany({
@@ -187,6 +184,7 @@ describe("Phase 17.1 — Care-Relationship Auth, Replay-Proof Allergy Ack, Unmer
       await tx.priorityPolicy.create({
         data: { organizationId: orgAId, facilityId: facAId, departmentId: depAId, maxConsecutiveOnsite: 2 },
       });
+      const w = futureSlotWindow(3, 9, 30, 30);
       const slot = await tx.slotInstance.create({
         data: {
           organizationId: orgAId,
@@ -195,8 +193,8 @@ describe("Phase 17.1 — Care-Relationship Auth, Replay-Proof Allergy Ack, Unmer
           doctorId: d1.id,
           serviceDateLocal: todayLocal,
           timezone: "Asia/Kolkata",
-          startAt: new Date("2026-12-25T04:00:00.000Z"),
-          endAt: new Date("2026-12-25T04:30:00.000Z"),
+          startAt: w.startAt,
+          endAt: w.endAt,
           effectiveCapacity: 3,
           onsiteQuota: 0,
           followupQuota: 0,

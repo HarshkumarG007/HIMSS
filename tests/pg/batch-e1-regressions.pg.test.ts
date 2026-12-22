@@ -23,7 +23,7 @@ import {
   issueTokenForSlot,
   transitionQueueToken,
 } from "@/services/queue-service";
-import { assertSafePgTestDatabaseUrl, createTestPrismaClient, runWithBarrier } from "./pg-test-helper";
+import { assertSafePgTestDatabaseUrl, createTestPrismaClient, futureSlotWindow, runWithBarrier } from "./pg-test-helper";
 
 assertSafePgTestDatabaseUrl();
 
@@ -122,11 +122,17 @@ describe("Batch E1 — Real PostgreSQL Regressions (E-H02, E-H03, E-H12b, E-M01)
         status: "OPEN" as const,
       };
 
+      const wCap1 = futureSlotWindow(2, 8, 30, 30);
+      const wA = futureSlotWindow(2, 9, 30, 30);
+      const wB = futureSlotWindow(2, 10, 30, 30);
+      const wQ = futureSlotWindow(3, 11, 30, 30);
+
       const sCap1 = await tx.slotInstance.create({
         data: {
           ...baseSlot,
-          startAt: new Date("2026-12-23T03:00:00.000Z"),
-          endAt: new Date("2026-12-23T03:30:00.000Z"),
+          serviceDateLocal: wCap1.serviceDateLocal,
+          startAt: wCap1.startAt,
+          endAt: wCap1.endAt,
           effectiveCapacity: 1,
           onsiteQuota: 1,
           followupQuota: 0,
@@ -138,8 +144,9 @@ describe("Batch E1 — Real PostgreSQL Regressions (E-H02, E-H03, E-H12b, E-M01)
       const sA = await tx.slotInstance.create({
         data: {
           ...baseSlot,
-          startAt: new Date("2026-12-23T04:00:00.000Z"),
-          endAt: new Date("2026-12-23T04:30:00.000Z"),
+          serviceDateLocal: wA.serviceDateLocal,
+          startAt: wA.startAt,
+          endAt: wA.endAt,
           effectiveCapacity: 5,
           onsiteQuota: 2,
           followupQuota: 0,
@@ -151,8 +158,9 @@ describe("Batch E1 — Real PostgreSQL Regressions (E-H02, E-H03, E-H12b, E-M01)
       const sB = await tx.slotInstance.create({
         data: {
           ...baseSlot,
-          startAt: new Date("2026-12-23T05:00:00.000Z"),
-          endAt: new Date("2026-12-23T05:30:00.000Z"),
+          serviceDateLocal: wB.serviceDateLocal,
+          startAt: wB.startAt,
+          endAt: wB.endAt,
           effectiveCapacity: 5,
           onsiteQuota: 2,
           followupQuota: 0,
@@ -164,9 +172,9 @@ describe("Batch E1 — Real PostgreSQL Regressions (E-H02, E-H03, E-H12b, E-M01)
       const sQ = await tx.slotInstance.create({
         data: {
           ...baseSlot,
-          serviceDateLocal: "2026-12-24",
-          startAt: new Date("2026-12-24T06:00:00.000Z"),
-          endAt: new Date("2026-12-24T06:30:00.000Z"),
+          serviceDateLocal: wQ.serviceDateLocal,
+          startAt: wQ.startAt,
+          endAt: wQ.endAt,
           effectiveCapacity: 5,
           onsiteQuota: 5,
           followupQuota: 0,
@@ -628,7 +636,7 @@ describe("Batch E1 — Real PostgreSQL Regressions (E-H02, E-H03, E-H12b, E-M01)
         patientId: src.id,
         doctorId,
         department: "General Medicine",
-        scheduledAt: new Date("2026-12-20T05:00:00.000Z"),
+        scheduledAt: new Date(Date.now() + 2 * 60 * 60_000),
         reason: "Historical visit",
         status: "COMPLETED",
         createdById: adminUser.id,

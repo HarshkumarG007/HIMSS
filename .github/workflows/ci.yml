@@ -111,12 +111,12 @@ jobs:
       - name: Run unmocked PostgreSQL concurrency and security suite (Pass 1 of 2)
         run: |
           npx vitest run --config vitest.pg.config.ts --exclude tests/pg/e3a1-invariants.pg.test.ts --exclude tests/pg/batch-e3b.pg.test.ts
-          DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PG_APP_TEST_DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PHONE_HASH_SECRET="ci-only-phone-hmac-secret-at-least-32-chars" OTP_HASH_SECRET="ci-only-otp-hmac-secret-at-least-32-chars" npx vitest run --config vitest.pg.config.ts tests/pg/e3a1-invariants.pg.test.ts tests/pg/batch-e3b.pg.test.ts
+          DATABASE_URL="$PG_APP_TEST_DATABASE_URL" npx vitest run --config vitest.pg.config.ts tests/pg/e3a1-invariants.pg.test.ts tests/pg/batch-e3b.pg.test.ts
 
       - name: Run unmocked PostgreSQL concurrency and security suite (Pass 2 of 2)
         run: |
           npx vitest run --config vitest.pg.config.ts --exclude tests/pg/e3a1-invariants.pg.test.ts --exclude tests/pg/batch-e3b.pg.test.ts
-          DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PG_APP_TEST_DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PHONE_HASH_SECRET="ci-only-phone-hmac-secret-at-least-32-chars" OTP_HASH_SECRET="ci-only-otp-hmac-secret-at-least-32-chars" npx vitest run --config vitest.pg.config.ts tests/pg/e3a1-invariants.pg.test.ts tests/pg/batch-e3b.pg.test.ts
+          DATABASE_URL="$PG_APP_TEST_DATABASE_URL" npx vitest run --config vitest.pg.config.ts tests/pg/e3a1-invariants.pg.test.ts tests/pg/batch-e3b.pg.test.ts
 
       - name: Reconcile AuditExport checkpoints & verify database/billing invariants
         run: |
@@ -159,7 +159,10 @@ jobs:
       - name: Run Neon staging compatibility & scale checks (when secret is configured)
         env:
           PG_TEST_DATABASE_URL: ${{ secrets.PG_STAGING_TEST_DATABASE_URL }}
+          PG_APP_TEST_DATABASE_URL: ${{ secrets.PG_STAGING_APP_TEST_URL }}
           PG_AUDIT_READER_TEST_DATABASE_URL: ${{ secrets.PG_STAGING_AUDIT_READER_URL }}
+          PHONE_HASH_SECRET: ci-only-phone-hmac-secret-at-least-32-chars
+          OTP_HASH_SECRET: ci-only-otp-hmac-secret-at-least-32-chars
         run: |
           if [ -z "$PG_TEST_DATABASE_URL" ]; then
             echo "::notice::PG_STAGING_TEST_DATABASE_URL not configured; skipping nightly Neon compatibility run."
@@ -167,7 +170,12 @@ jobs:
           fi
           DATABASE_URL="$PG_TEST_DATABASE_URL" npm run verify:pg-objects
           DATABASE_URL="$PG_TEST_DATABASE_URL" npm run verify:privileges
-          npx vitest run --config vitest.pg.config.ts
+          npx vitest run --config vitest.pg.config.ts --exclude tests/pg/e3a1-invariants.pg.test.ts --exclude tests/pg/batch-e3b.pg.test.ts
+          if [ -n "$PG_APP_TEST_DATABASE_URL" ]; then
+            DATABASE_URL="$PG_APP_TEST_DATABASE_URL" npx vitest run --config vitest.pg.config.ts tests/pg/e3a1-invariants.pg.test.ts tests/pg/batch-e3b.pg.test.ts
+          else
+            echo "::notice::PG_STAGING_APP_TEST_URL not configured; skipping hims_app-only PG suites on staging."
+          fi
           npm run verify:audit-scale
           DATABASE_URL="$PG_TEST_DATABASE_URL" npm run verify:invariants
 

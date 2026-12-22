@@ -90,6 +90,7 @@ describe("UI-triggered audit export snapshot service (exportAuditLogsSnapshot)",
     expect(snap.keyCustody.runtimeSigned).toBe(false);
     expect(snap.keyCustody.algorithm).toBe("unsigned");
     expect(snap.publicKeyPem).toBeNull();
+    expect("records" in snap).toBe(false);
     expect(snap.totalRecords).toBe(2);
     expect(snap.truncated).toBe(false);
 

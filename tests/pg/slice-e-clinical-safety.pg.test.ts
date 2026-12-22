@@ -24,6 +24,7 @@ import {
 import {
   assertSafePgTestDatabaseUrl,
   createTestPrismaClient,
+  futureSlotWindow,
   runWithBarrier,
 } from "./pg-test-helper";
 
@@ -88,12 +89,9 @@ describe("Phase 17 Slice E — Patient 360, Clinical Safety, Amendments, Merge &
     }
 
     const pwHash = await hashPassword("SliceETest@123");
-    todayLocal = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Kolkata",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
+    const w1 = futureSlotWindow(2, 9, 30, 30);
+    const w2 = futureSlotWindow(2, 10, 30, 30);
+    todayLocal = w1.serviceDateLocal;
 
     await ownerPrisma.$transaction(async (tx) => {
       await tx.organization.createMany({
@@ -215,7 +213,7 @@ describe("Phase 17 Slice E — Patient 360, Clinical Safety, Amendments, Merge &
         data: {
           organizationId: orgAId, facilityId: facAId, departmentId: depAId, doctorId: d1.id,
           serviceDateLocal: todayLocal, timezone: "Asia/Kolkata",
-          startAt: new Date("2026-12-24T04:00:00.000Z"), endAt: new Date("2026-12-24T04:30:00.000Z"),
+          startAt: w1.startAt, endAt: w1.endAt,
           effectiveCapacity: 2, onsiteQuota: 0, followupQuota: 0, remoteQuota: 0,
           releaseAt: new Date("2020-01-01T00:00:00.000Z"), status: "OPEN",
         },
@@ -224,7 +222,7 @@ describe("Phase 17 Slice E — Patient 360, Clinical Safety, Amendments, Merge &
         data: {
           organizationId: orgAId, facilityId: facAId, departmentId: depAId, doctorId: d1.id,
           serviceDateLocal: todayLocal, timezone: "Asia/Kolkata",
-          startAt: new Date("2026-12-24T05:00:00.000Z"), endAt: new Date("2026-12-24T05:30:00.000Z"),
+          startAt: w2.startAt, endAt: w2.endAt,
           effectiveCapacity: 1, onsiteQuota: 0, followupQuota: 0, remoteQuota: 0,
           releaseAt: new Date("2020-01-01T00:00:00.000Z"), status: "OPEN",
         },

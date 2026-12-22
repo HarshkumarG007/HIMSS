@@ -16,7 +16,7 @@ import {
   cancelWaitlistEntry,
   createWaitlistEntry,
 } from "@/services/waitlist-service";
-import { assertSafePgTestDatabaseUrl, createTestPrismaClient, runWithBarrier } from "./pg-test-helper";
+import { assertSafePgTestDatabaseUrl, createTestPrismaClient, futureSlotWindow, runWithBarrier } from "./pg-test-helper";
 
 assertSafePgTestDatabaseUrl();
 
@@ -46,12 +46,7 @@ describe("Phase 17.3-A — Transactional Integrity (Real PostgreSQL)", () => {
     if (!explicitApp) throw new Error("Set PG_APP_TEST_DATABASE_URL");
     appPrisma = createPgPrismaClient(explicitApp, { max: 4, connectionTimeoutMillis: 5_000 });
     const pwHash = await hashPassword("P173ATest@123");
-    todayLocal = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Kolkata",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
+    todayLocal = futureSlotWindow(5, 9, 30, 30).serviceDateLocal;
 
     await ownerPrisma.$transaction(async (tx) => {
       await tx.organization.create({
@@ -101,21 +96,23 @@ describe("Phase 17.3-A — Transactional Integrity (Real PostgreSQL)", () => {
       }
       patIds = createdPats;
 
-      const mkSlot = (startIso: string, endIso: string, cap: number) =>
-        tx.slotInstance.create({
+      const mkSlot = (hourIst: number, minuteIst: number, cap: number) => {
+        const w = futureSlotWindow(5, hourIst, minuteIst, 30);
+        return tx.slotInstance.create({
           data: {
             organizationId: orgId, facilityId: facId, departmentId: depId, doctorId: doc.id,
             serviceDateLocal: todayLocal, timezone: "Asia/Kolkata",
-            startAt: new Date(startIso), endAt: new Date(endIso),
+            startAt: w.startAt, endAt: w.endAt,
             effectiveCapacity: cap, onsiteQuota: 0, followupQuota: 0, remoteQuota: 0,
             releaseAt: new Date("2020-01-01T00:00:00.000Z"), status: "OPEN",
           },
         });
-      slotSingleId = (await mkSlot("2026-12-27T04:00:00.000Z", "2026-12-27T04:30:00.000Z", 1)).id;
-      slotCancelRaceId = (await mkSlot("2026-12-27T04:30:00.000Z", "2026-12-27T05:00:00.000Z", 1)).id;
-      slotExpiredId = (await mkSlot("2026-12-27T05:00:00.000Z", "2026-12-27T05:30:00.000Z", 1)).id;
-      slotConsultId = (await mkSlot("2026-12-27T05:30:00.000Z", "2026-12-27T06:00:00.000Z", 5)).id;
-      slotDupLinkId = (await mkSlot("2026-12-27T06:00:00.000Z", "2026-12-27T06:30:00.000Z", 2)).id;
+      };
+      slotSingleId = (await mkSlot(9, 30, 1)).id;
+      slotCancelRaceId = (await mkSlot(10, 0, 1)).id;
+      slotExpiredId = (await mkSlot(10, 30, 1)).id;
+      slotConsultId = (await mkSlot(11, 0, 5)).id;
+      slotDupLinkId = (await mkSlot(11, 30, 2)).id;
 
       admin = { id: uAdm.id, name: uAdm.name, email: uAdm.email, role: "ADMIN", active: true, organizationId: orgId, facilityId: facId };
       reception = { id: uRec.id, name: uRec.name, email: uRec.email, role: "RECEPTION", active: true, organizationId: orgId, facilityId: facId };
