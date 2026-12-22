@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Activity,
   BedDouble,
@@ -54,6 +54,53 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/audit-logs", label: "Audit Logs", roles: ["ADMIN"], icon: ShieldAlert },
 ];
 
+const FACILITY_BROADCAST_CHANNEL = "himss-facility-context";
+const MUTATING_HTTP_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const CLIENT_FACILITY_HEADER_EXEMPT = new Set([
+  "/api/auth/login",
+  "/api/auth/logout",
+  "/api/auth/switch-facility",
+  "/api/auth/facilities",
+]);
+
+function resolveApiMutationTarget(
+  input: RequestInfo | URL,
+  init?: RequestInit
+): { isTarget: boolean; method: string } {
+  const rawMethod =
+    init?.method ?? (input instanceof Request ? input.method : "GET");
+  const method = rawMethod.toUpperCase();
+  if (!MUTATING_HTTP_METHODS.has(method)) {
+    return { isTarget: false, method };
+  }
+  const rawUrl =
+    typeof input === "string"
+      ? input
+      : input instanceof URL
+        ? input.toString()
+        : input.url;
+  try {
+    const parsed = new URL(rawUrl, window.location.origin);
+    if (parsed.origin !== window.location.origin) {
+      return { isTarget: false, method };
+    }
+    if (!parsed.pathname.startsWith("/api/")) {
+      return { isTarget: false, method };
+    }
+    if (
+      CLIENT_FACILITY_HEADER_EXEMPT.has(parsed.pathname) ||
+      parsed.pathname.startsWith("/api/public/") ||
+      parsed.pathname.startsWith("/api/kiosk/") ||
+      parsed.pathname.startsWith("/api/cron/")
+    ) {
+      return { isTarget: false, method };
+    }
+    return { isTarget: true, method };
+  } catch {
+    return { isTarget: false, method };
+  }
+}
+
 export function AppShell({
   user,
   facilities = [],
@@ -67,8 +114,70 @@ export function AppShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [switchingFacility, setSwitchingFacility] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
+  const [staleFacilityBanner, setStaleFacilityBanner] = useState<string | null>(null);
 
   const activeFacility = facilities.find((f) => f.facilityId === user.facilityId);
+  const tabFacilityId = user.facilityId ?? "";
+
+  useEffect(() => {
+    if (!tabFacilityId) return;
+
+    // BroadcastChannel is strictly a UX notification for sibling tabs — NEVER an authorization boundary.
+    // Authoritative enforcement happens server-side in src/proxy.ts via X-Expected-Facility-Id.
+    const channel =
+      typeof BroadcastChannel !== "undefined"
+        ? new BroadcastChannel(FACILITY_BROADCAST_CHANNEL)
+        : null;
+    if (channel) {
+      channel.onmessage = (event: MessageEvent<unknown>) => {
+        const msg = event.data as { type?: string; facilityId?: string; facilityLabel?: string } | null;
+        if (
+          msg?.type === "FACILITY_CHANGED" &&
+          typeof msg.facilityId === "string" &&
+          msg.facilityId !== tabFacilityId
+        ) {
+          setStaleFacilityBanner(
+            msg.facilityLabel
+              ? `Active facility was switched to ${msg.facilityLabel} in another tab.`
+              : "Active facility was changed in another tab."
+          );
+        }
+      };
+    }
+
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const target = resolveApiMutationTarget(input, init);
+      if (!target.isTarget) {
+        return originalFetch(input, init);
+      }
+      const headers = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined)
+      );
+      if (!headers.has("x-expected-facility-id")) {
+        headers.set("X-Expected-Facility-Id", tabFacilityId);
+      }
+      const response = await originalFetch(input, { ...init, headers });
+      if (response.status === 409) {
+        const payload = await response
+          .clone()
+          .json()
+          .catch(() => null) as { error?: { code?: string; message?: string } } | null;
+        if (payload?.error?.code === "FACILITY_CONTEXT_CHANGED") {
+          setStaleFacilityBanner(
+            payload.error.message ??
+              "Active facility changed in another tab or session. Reload this page and retry."
+          );
+        }
+      }
+      return response;
+    };
+
+    return () => {
+      window.fetch = originalFetch;
+      channel?.close();
+    };
+  }, [tabFacilityId]);
 
   async function handleFacilityChange(nextFacilityId: string) {
     if (!nextFacilityId || nextFacilityId === user.facilityId) return;
@@ -83,6 +192,18 @@ export function AppShell({
       if (!res.ok) {
         const body = await res.json().catch(() => null);
         throw new Error(body?.error?.message ?? "Failed to switch facility");
+      }
+      if (typeof BroadcastChannel !== "undefined") {
+        const targetMeta = facilities.find((f) => f.facilityId === nextFacilityId);
+        const bc = new BroadcastChannel(FACILITY_BROADCAST_CHANNEL);
+        bc.postMessage({
+          type: "FACILITY_CHANGED",
+          facilityId: nextFacilityId,
+          facilityLabel: targetMeta
+            ? `${targetMeta.facilityCode} · ${targetMeta.facilityName}`
+            : undefined,
+        });
+        bc.close();
       }
       // Hard navigation intentionally clears all client memory/caches across the tenant boundary.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
@@ -270,6 +391,24 @@ export function AppShell({
           tabIndex={-1}
           className="mx-auto w-full max-w-7xl flex-1 p-4 focus:outline-none sm:p-6"
         >
+          {staleFacilityBanner && (
+            <div
+              role="alert"
+              className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+            >
+              <span>
+                {staleFacilityBanner} Reload before making edits to prevent updating the wrong
+                facility.
+              </span>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="shrink-0 rounded-md bg-amber-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-900"
+              >
+                Reload Page
+              </button>
+            </div>
+          )}
           {children}
         </main>
       </div>

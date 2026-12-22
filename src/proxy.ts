@@ -23,6 +23,25 @@ const PROTECTED_EXACT = new Set(["/queue"]);
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+const FACILITY_ASSERTION_EXEMPT_EXACT = new Set([
+  "/api/auth/login",
+  "/api/auth/logout",
+  "/api/auth/switch-facility",
+  "/api/auth/facilities",
+  "/api/health",
+]);
+
+const FACILITY_ASSERTION_EXEMPT_PREFIXES = [
+  "/api/public/",
+  "/api/kiosk/",
+  "/api/cron/",
+];
+
+function isFacilityAssertionExempt(pathname: string): boolean {
+  if (FACILITY_ASSERTION_EXEMPT_EXACT.has(pathname)) return true;
+  return FACILITY_ASSERTION_EXEMPT_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}
+
 export const API_CONTENT_SECURITY_POLICY = [
   "default-src 'none'",
   "frame-ancestors 'none'",
@@ -159,6 +178,39 @@ export async function proxy(request: NextRequest) {
           headers: { "Content-Security-Policy": API_CONTENT_SECURITY_POLICY },
         }
       );
+    }
+
+    // E3-A.1: Centralized cross-tab facility assertion on all mutating session-bound API routes.
+    // Client-supplied X-Expected-Facility-Id is NEVER used for authorization; it is strictly
+    // asserted against the authenticated cookie JWT's active facility claim (`facId`).
+    if (
+      MUTATING_METHODS.has(request.method) &&
+      !isFacilityAssertionExempt(pathname) &&
+      request.headers.has("x-expected-facility-id")
+    ) {
+      const apiToken = readSessionCookieToken(request.cookies);
+      const apiSession = apiToken ? await verifySessionToken(apiToken) : null;
+      if (apiSession) {
+        const expectedFacilityId = request.headers.get("x-expected-facility-id")?.trim() ?? "";
+        if (!expectedFacilityId || expectedFacilityId !== apiSession.facId) {
+          return NextResponse.json(
+            {
+              error: {
+                code: "FACILITY_CONTEXT_CHANGED",
+                message:
+                  "Active facility changed in another tab or session. Reload this page and retry.",
+              },
+            },
+            {
+              status: 409,
+              headers: {
+                "Content-Security-Policy": API_CONTENT_SECURITY_POLICY,
+                "Cache-Control": "no-store",
+              },
+            }
+          );
+        }
+      }
     }
     const apiRes = NextResponse.next();
     apiRes.headers.set("Content-Security-Policy", API_CONTENT_SECURITY_POLICY);

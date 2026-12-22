@@ -133,6 +133,23 @@ export async function POST(request: NextRequest) {
 
     await reserveLoginAttempt(clientIp, email);
 
+    // E3-A.1 (#40): Block synthetic @hims.demo authentication in production unless explicitly opted in.
+    if (
+      process.env.NODE_ENV === "production" &&
+      process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN !== "true" &&
+      email.toLowerCase().endsWith("@hims.demo")
+    ) {
+      await verifyPassword(password, DUMMY_PASSWORD_HASH);
+      await recordAnonLoginFailure(
+        email,
+        clientIp,
+        "DEMO_LOGIN_DISABLED",
+        "LOGIN_FAILED_DISABLED",
+        null
+      );
+      throw unauthorized("Invalid email or password");
+    }
+
     const user = await lookupUserForLogin(email);
 
     if (!user || !user.active) {

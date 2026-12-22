@@ -1,18 +1,27 @@
 import type { NextRequest } from "next/server";
 import {
   listUserFacilities,
+  readSessionCookieToken,
   requireAuth,
   setSessionCookie,
   signSessionToken,
+  verifySessionToken,
 } from "@/lib/auth";
 import { prisma, withTenantTransaction } from "@/lib/prisma";
 import { AUTH_MAX_JSON_BYTES, handleApiError, ok, readJsonBody } from "@/lib/api-response";
-import { forbidden } from "@/lib/errors";
+import { forbidden, unauthorized } from "@/lib/errors";
 import { switchFacilitySchema } from "@/validators/scheduling";
 
 export async function POST(request: NextRequest) {
   try {
     const user = await requireAuth();
+    const rawCookieToken = readSessionCookieToken(request.cookies);
+    const callerPayload = rawCookieToken ? await verifySessionToken(rawCookieToken) : null;
+    if (!callerPayload || callerPayload.sub !== user.id) {
+      throw unauthorized("Authentication required");
+    }
+    const callerVer = callerPayload.ver ?? 1;
+
     const body = await readJsonBody(request, AUTH_MAX_JSON_BYTES);
     const { facilityId } = switchFacilitySchema.parse(body);
 
@@ -22,7 +31,7 @@ export async function POST(request: NextRequest) {
       throw forbidden("Account has no active membership for the selected facility");
     }
 
-    const dbUser =
+    const switchResult =
       typeof (prisma as unknown as { $queryRaw?: unknown }).$queryRaw === "function"
         ? await withTenantTransaction(
             {
@@ -35,6 +44,27 @@ export async function POST(request: NextRequest) {
                 where: { id: user.id },
                 select: { sessionVersion: true, active: true },
               });
+              if (!row || !row.active) {
+                throw forbidden("Account is inactive");
+              }
+              // E3-A.1 / E-L02: Reject stale sessionVersion inside tx so a concurrently revoked
+              // token can never mint a refreshed cookie under the bumped version.
+              if ((row.sessionVersion ?? 1) !== callerVer) {
+                throw unauthorized("Session has been revoked");
+              }
+              // Re-verify active target membership inside the transaction boundary.
+              const liveMembership = await tx.facilityMembership.findFirst({
+                where: {
+                  userId: user.id,
+                  organizationId: target.organizationId,
+                  facilityId: target.facilityId,
+                  active: true,
+                },
+                select: { role: true, departmentId: true },
+              });
+              if (!liveMembership) {
+                throw forbidden("Account has no active membership for the selected facility");
+              }
               await tx.auditLog.create({
                 data: {
                   organizationId: target.organizationId,
@@ -47,24 +77,28 @@ export async function POST(request: NextRequest) {
                     fromFacilityId: user.facilityId ?? null,
                     toFacilityId: target.facilityId,
                     facilityCode: target.facilityCode,
-                    role: target.role,
+                    role: liveMembership.role,
                   },
                 },
               });
-              return row;
+              return {
+                sessionVersion: row.sessionVersion ?? 1,
+                role: liveMembership.role,
+                departmentId: liveMembership.departmentId,
+              };
             }
           )
-        : { sessionVersion: 1, active: true };
-
-    if (!dbUser || !dbUser.active) {
-      throw forbidden("Account is inactive");
-    }
+        : {
+            sessionVersion: callerVer,
+            role: target.role,
+            departmentId: target.departmentId,
+          };
 
     const token = await signSessionToken({
       sub: user.id,
-      role: target.role,
+      role: switchResult.role,
       name: user.name,
-      ver: dbUser.sessionVersion ?? 1,
+      ver: switchResult.sessionVersion,
       orgId: target.organizationId,
       facId: target.facilityId,
     });
@@ -75,14 +109,18 @@ export async function POST(request: NextRequest) {
         id: user.id,
         name: user.name,
         email: user.email,
-        role: target.role,
+        role: switchResult.role,
         active: true,
-        doctorId: target.role === "DOCTOR" ? target.doctorId : null,
+        doctorId: switchResult.role === "DOCTOR" ? target.doctorId : null,
         organizationId: target.organizationId,
         facilityId: target.facilityId,
-        departmentId: target.departmentId,
+        departmentId: switchResult.departmentId,
       },
-      facility: target,
+      facility: {
+        ...target,
+        role: switchResult.role,
+        departmentId: switchResult.departmentId,
+      },
     });
   } catch (error) {
     return handleApiError(error);

@@ -43,6 +43,19 @@ vi.mock("@/lib/auth", async (importOriginal) => {
     ...actual,
     setSessionCookie: vi.fn(async () => {}),
     clearSessionCookie: vi.fn(async () => {}),
+    readSessionCookieToken: vi.fn(() => (mockState.currentUser ? "mock-session-token" : null)),
+    verifySessionToken: vi.fn(async () =>
+      mockState.currentUser
+        ? {
+            sub: mockState.currentUser.id,
+            role: mockState.currentUser.role,
+            name: mockState.currentUser.name,
+            ver: 1,
+            orgId: mockState.currentUser.organizationId ?? "org_default",
+            facId: mockState.currentUser.facilityId ?? "fac_default",
+          }
+        : null
+    ),
     getCurrentUser: vi.fn(async () => mockState.currentUser),
     requireAuth: vi.fn(async () => assertAuthenticated(mockState.currentUser)),
     requireRole: vi.fn(async (roles) => assertRole(mockState.currentUser, roles)),
