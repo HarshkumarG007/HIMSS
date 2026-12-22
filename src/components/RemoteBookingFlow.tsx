@@ -72,8 +72,8 @@ function makeIdemKey(): string {
   return `guest-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
-export function RemoteBookingFlow() {
-  const [locale, setLocale] = useState<PatientLocale>("en");
+export function RemoteBookingFlow({ initialLocale = "en" }: { initialLocale?: PatientLocale }) {
+  const [locale, setLocale] = useState<PatientLocale>(initialLocale);
   const t = getPatientStrings(locale);
 
   const [facilityCode, setFacilityCode] = useState("MAIN");

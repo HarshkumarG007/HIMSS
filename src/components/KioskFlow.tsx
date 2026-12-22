@@ -72,8 +72,8 @@ function makeKey(): string {
   return `kiosk-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
-export function KioskFlow() {
-  const [locale, setLocale] = useState<PatientLocale>("en");
+export function KioskFlow({ initialLocale = "en" }: { initialLocale?: PatientLocale }) {
+  const [locale, setLocale] = useState<PatientLocale>(initialLocale);
   const t = getPatientStrings(locale);
 
   const [deviceToken, setDeviceToken] = useState<string>("");

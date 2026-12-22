@@ -33,14 +33,23 @@ export async function POST(
 
     if (result.replayed) {
       return ok(
-        { bill: result.bill, idempotentReplay: true },
+        {
+          bill: result.bill,
+          payment: result.payment,
+          replaySemantics: result.replaySemantics,
+          idempotentReplay: true,
+        },
         200,
         undefined,
         { "Idempotency-Replayed": "true" }
       );
     }
 
-    return created({ bill: result.bill });
+    return created({
+      bill: result.bill,
+      payment: result.payment,
+      replaySemantics: result.replaySemantics,
+    });
   } catch (error) {
     return handleApiError(error);
   }

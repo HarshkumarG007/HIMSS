@@ -33,8 +33,14 @@ function formatTime(iso: string): string {
   });
 }
 
-export function LiveTokenTracker({ code }: { code: string }) {
-  const [locale, setLocale] = useState<PatientLocale>("en");
+export function LiveTokenTracker({
+  code,
+  initialLocale = "en",
+}: {
+  code: string;
+  initialLocale?: PatientLocale;
+}) {
+  const [locale, setLocale] = useState<PatientLocale>(initialLocale);
   const t = getPatientStrings(locale);
 
   const [data, setData] = useState<TrackerData | null>(null);

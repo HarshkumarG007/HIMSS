@@ -113,5 +113,6 @@ export const offerWaitlistSchema = z
 export const acceptWaitlistSchema = z
   .object({
     idempotencyKey: z.string().trim().min(8).max(128).optional(),
+    offerCode: z.string().trim().min(16).max(128).optional(),
   })
   .strict();

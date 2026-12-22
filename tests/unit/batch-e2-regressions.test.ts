@@ -171,6 +171,7 @@ describe("Batch E2 — Queue Reservation, Notification Adapters, Cron & Hygiene 
       failedCount: 0,
       deadLetteredCount: 0,
       skippedLocked: 0,
+      calledTokensHeld: 0,
       notificationsProcessed: 0,
       notificationsReconciled: 0,
     });
@@ -184,6 +185,7 @@ describe("Batch E2 — Queue Reservation, Notification Adapters, Cron & Hygiene 
       failedCount: 0,
       deadLetteredCount: 0,
       skippedLocked: 0,
+      calledTokensHeld: 0,
       notificationsProcessed: 0,
       notificationsReconciled: 0,
     });

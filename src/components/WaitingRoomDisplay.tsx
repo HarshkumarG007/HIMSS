@@ -25,8 +25,14 @@ interface DisplayPayload {
   boards: BoardRow[];
 }
 
-export function WaitingRoomDisplay({ facilityCode }: { facilityCode: string }) {
-  const [locale, setLocale] = useState<PatientLocale>("en");
+export function WaitingRoomDisplay({
+  facilityCode,
+  initialLocale = "en",
+}: {
+  facilityCode: string;
+  initialLocale?: PatientLocale;
+}) {
+  const [locale, setLocale] = useState<PatientLocale>(initialLocale);
   const t = getPatientStrings(locale);
 
   const [board, setBoard] = useState<DisplayPayload | null>(null);

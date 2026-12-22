@@ -691,9 +691,13 @@ export async function recordPaymentWithStatus(
     : null;
   if (preExisting) {
     assertMatchingRequestHash(preExisting.requestHash, requestHash);
+    const immutablePayment =
+      preExisting.bill.payments.find((p) => p.id === preExisting.id) ?? null;
     return {
       bill: preExisting.bill,
-      replayed: true,
+      payment: immutablePayment,
+      replaySemantics: "IMMUTABLE_PAYMENT_LIVE_BILL" as const,
+      replayed: true as const,
     };
   }
 
@@ -713,7 +717,12 @@ export async function recordPaymentWithStatus(
             existingIdempotent.requestHash ?? null,
             requestHash
           );
-          return { replayed: true as const, bill };
+          return {
+            replayed: true as const,
+            bill,
+            payment: existingIdempotent,
+            replaySemantics: "IMMUTABLE_PAYMENT_LIVE_BILL" as const,
+          };
         }
       }
 
@@ -750,6 +759,7 @@ export async function recordPaymentWithStatus(
       }
 
       const cleanReference = input.reference?.trim() || null;
+      let createdPaymentId: string | null = null;
 
       if (cleanIdempotencyKey) {
         const paymentId = `c${randomUUID().replace(/-/g, "").slice(0, 24)}`;
@@ -799,15 +809,23 @@ export async function recordPaymentWithStatus(
           if (racedExisting) {
             assertMatchingRequestHash(racedExisting.requestHash, requestHash);
             const replayBill = await fetchFullBill(tx, billId);
-            return { replayed: true as const, bill: replayBill };
+            const replayPayment =
+              replayBill.payments.find((p) => p.id === racedExisting.id) ?? null;
+            return {
+              replayed: true as const,
+              bill: replayBill,
+              payment: replayPayment,
+              replaySemantics: "IMMUTABLE_PAYMENT_LIVE_BILL" as const,
+            };
           }
           throw conflict(
             "Duplicate payment idempotency key conflict occurred",
             "IDEMPOTENCY_CONFLICT"
           );
         }
+        createdPaymentId = inserted[0]?.id ?? paymentId;
       } else {
-        await tx.payment.create({
+        const createdPay = await tx.payment.create({
           data: {
             organizationId: tenant.organizationId,
             facilityId: tenant.facilityId,
@@ -820,7 +838,9 @@ export async function recordPaymentWithStatus(
             paidAt,
             recordedById: actorUserId,
           },
+          select: { id: true },
         });
+        createdPaymentId = createdPay.id;
       }
 
       const computed = calculateBillTotals({
@@ -869,7 +889,16 @@ export async function recordPaymentWithStatus(
 
       // Read full bill inside the same TX connection to avoid post-commit pool contention bursts
       const updatedBill = await fetchFullBill(tx, billId);
-      return { replayed: false as const, bill: updatedBill };
+      const createdPayment =
+        (createdPaymentId
+          ? updatedBill.payments.find((p) => p.id === createdPaymentId)
+          : undefined) ?? null;
+      return {
+        replayed: false as const,
+        bill: updatedBill,
+        payment: createdPayment,
+        replaySemantics: "IMMUTABLE_PAYMENT_LIVE_BILL" as const,
+      };
     });
   } catch (error) {
     if (cleanIdempotencyKey && isTxTimeoutError(error)) {
@@ -881,8 +910,13 @@ export async function recordPaymentWithStatus(
         );
         if (!committedDuringWait) return null;
         assertMatchingRequestHash(committedDuringWait.requestHash, requestHash);
+        const recoveredBill = await fetchFullBill(tx, billId);
+        const recoveredPayment =
+          recoveredBill.payments.find((p) => p.id === committedDuringWait.id) ?? null;
         return {
-          bill: await fetchFullBill(tx, billId),
+          bill: recoveredBill,
+          payment: recoveredPayment,
+          replaySemantics: "IMMUTABLE_PAYMENT_LIVE_BILL" as const,
           replayed: true as const,
         };
       });

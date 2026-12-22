@@ -145,6 +145,9 @@ describe("Phase 17.3-A — Single-Tx Atomicity & Queue Sync Unit Verification", 
           },
         ];
       }
+      if (sql.includes("CURRENT_TIMESTAMP AS db_now")) {
+        return [{ db_now: new Date() }];
+      }
       if (sql.includes('FROM "QueueSession"')) {
         return [{ id: "qs_1", status: "OPEN", tokenPrefix: "GEN", lastTokenSeq: 0 }];
       }

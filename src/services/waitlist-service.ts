@@ -1,8 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { Prisma, type VisitType, type WaitlistStatus } from "@/generated/prisma/client";
 import { prisma, withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { lockPatientForShare, lockSlotInstanceForUpdate } from "@/lib/db-locks";
-import { conflict, notFound } from "@/lib/errors";
+import { AppError, conflict, notFound } from "@/lib/errors";
 import {
   getNotificationProvider,
   type NotificationChannel,
@@ -10,11 +10,11 @@ import {
 } from "@/lib/notification-provider";
 import { hashPhoneHmac, maskPhoneNumber } from "@/lib/otp-crypto";
 import { normalizeCanonicalPhone } from "@/lib/patient-identity";
-import { generateOpaqueTokenAndHash } from "@/lib/queue-policy";
+import { generateOpaqueTokenAndHash, hashOpaqueToken } from "@/lib/queue-policy";
 import { enqueueWithConsent } from "@/services/notification-consent-service";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 import { requireTenantContext, type TenantContext } from "@/lib/tenant";
-import { issueTokenForSlotInTx, withRetryableQueueTx } from "./queue-service";
+import { issueTokenForSlotInTx, sweepStaleCalledTokens, withRetryableQueueTx } from "./queue-service";
 
 export const WAITLIST_MAX_EXPIRE_ATTEMPTS = 5;
 const WAITLIST_RETRY_BASE_MS = 30_000;
@@ -183,6 +183,16 @@ export async function offerWaitlistVacancy(
         AND w."departmentId" = ${slot.departmentId}
         AND w."preferredDateLocal" = ${slot.serviceDateLocal}
         AND (w."doctorId" IS NULL OR w."doctorId" = ${slot.doctorId})
+        AND NOT EXISTS (
+          SELECT 1 FROM "WaitlistEntry" w2
+          WHERE w2."organizationId" = w."organizationId"
+            AND w2."facilityId" = w."facilityId"
+            AND w2."patientId" = w."patientId"
+            AND w2."departmentId" = w."departmentId"
+            AND w2."preferredDateLocal" = w."preferredDateLocal"
+            AND w2."status" = 'OFFERED'
+            AND w2."offerExpiresAt" > ${now}
+        )
       ORDER BY w."visitType" DESC, w."createdAt" ASC
       LIMIT 1
       FOR UPDATE OF w SKIP LOCKED
@@ -766,7 +776,8 @@ export async function dispatchIdempotentWaitlistNotification(
 export async function acceptWaitlistOffer(
   entryId: string,
   idempotencyKey: string | undefined,
-  actor: AuthenticatedUser
+  actor: AuthenticatedUser,
+  offerCode?: string
 ) {
   const verified = assertPermission(actor, "waitlist:manage");
   const tenant = requireTenantContext(verified);
@@ -844,7 +855,10 @@ export async function acceptWaitlistOffer(
             return { kind: "SLOT_CHANGED" as const, nextSlotId: entry.offeredSlotId };
           }
 
-          if (entry.offerExpiresAt.getTime() <= Date.now()) {
+          const [{ db_now: dbNow }] = await tx.$queryRaw<Array<{ db_now: Date }>>`
+            SELECT CURRENT_TIMESTAMP AS db_now
+          `;
+          if (entry.offerExpiresAt.getTime() <= dbNow.getTime()) {
             const expiredSlotId = entry.offeredSlotId;
             await tx.waitlistEntry.update({
               where: { id: entry.id },
@@ -862,6 +876,23 @@ export async function acceptWaitlistOffer(
               },
             });
             return { kind: "EXPIRED" as const };
+          }
+
+          // E3-B (#16): Verify opaque offerCode when provided (timing-safe SHA-256 digest match).
+          // Reception/Admin desk acceptance without offerCode remains allowed but explicitly audited.
+          const trimmedOfferCode = offerCode?.trim();
+          if (trimmedOfferCode) {
+            if (!entry.offerTokenHash) {
+              throw new AppError(403, "INVALID_OFFER_TOKEN", "Waitlist offer token is no longer valid");
+            }
+            const providedBuf = Buffer.from(hashOpaqueToken(trimmedOfferCode), "hex");
+            const storedBuf = Buffer.from(entry.offerTokenHash, "hex");
+            if (
+              providedBuf.length !== storedBuf.length ||
+              !timingSafeEqual(providedBuf, storedBuf)
+            ) {
+              throw new AppError(403, "INVALID_OFFER_TOKEN", "Invalid waitlist offer verification code");
+            }
           }
 
           // Canonical Lock Order #3+: QueueSession -> Appointment & QueueToken (same tx!)
@@ -898,6 +929,7 @@ export async function acceptWaitlistOffer(
             data: {
               status: "ACCEPTED",
               acceptedAppointmentId: issued.appointment.id,
+              offerTokenHash: null,
               nextRetryAt: null,
             },
           });
@@ -924,6 +956,7 @@ export async function acceptWaitlistOffer(
                 slotId: entry.offeredSlotId,
                 appointmentId: issued.appointment.id,
                 tokenDisplay: issued.token.tokenDisplay,
+                acceptedWithoutOfferCode: !trimmedOfferCode,
               },
             },
           });
@@ -1133,6 +1166,7 @@ export async function runScheduledWaitlistExpiryAllFacilities(maxDurationMs = 40
   let facilitiesFailed = 0;
   let notificationsProcessed = 0;
   let notificationsReconciled = 0;
+  let calledTokensHeld = 0;
   let deadlineExceeded = false;
 
   for (const ctx of contexts) {
@@ -1147,6 +1181,12 @@ export async function runScheduledWaitlistExpiryAllFacilities(maxDurationMs = 40
       totalFailed += res.failedCount;
       totalDeadLettered += res.deadLetteredCount;
       totalSkippedLocked += res.skippedLocked;
+      if (Date.now() >= deadlineAt) {
+        deadlineExceeded = true;
+        break;
+      }
+      const calledRes = await sweepStaleCalledTokens(tenant, null, undefined, 50, deadlineAt);
+      calledTokensHeld += calledRes.heldCount;
       if (Date.now() >= deadlineAt) {
         deadlineExceeded = true;
         break;
@@ -1184,6 +1224,7 @@ export async function runScheduledWaitlistExpiryAllFacilities(maxDurationMs = 40
     failedCount: totalFailed,
     deadLetteredCount: totalDeadLettered,
     skippedLocked: totalSkippedLocked,
+    calledTokensHeld,
     notificationsProcessed,
     notificationsReconciled,
   };

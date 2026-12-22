@@ -1811,3 +1811,132 @@ export async function getPublicFacilityDisplayBoard(facilityCode: string) {
     };
   });
 }
+
+export const DEFAULT_CALLED_AUTO_HOLD_MINUTES = 10;
+
+export function resolveCalledAutoHoldMinutes(): number {
+  const raw = Number(process.env.QUEUE_CALLED_HOLD_MINUTES);
+  if (!Number.isFinite(raw) || raw < 2) return DEFAULT_CALLED_AUTO_HOLD_MINUTES;
+  return Math.min(120, Math.floor(raw));
+}
+
+/**
+ * Escalates unattended `CALLED` queue tokens past `timeoutMinutes` to `ON_HOLD` (E3-B #15)
+ * so an abandoned call cannot permanently stall a doctor's queue session.
+ * Uses `ON_HOLD` (never destructive `NO_SHOW`) to preserve slot capacity and patient safety.
+ * Strict canonical lock order: QueueSession -> Appointment -> QueueToken.
+ */
+export async function sweepStaleCalledTokens(
+  tenant: { organizationId: string; facilityId: string },
+  actorUserId: string | null,
+  timeoutMinutes = resolveCalledAutoHoldMinutes(),
+  batchSize = 50,
+  deadlineAt?: number
+): Promise<{ heldCount: number; skipped: number }> {
+  const safeMinutes = Math.max(2, Math.min(120, Math.floor(timeoutMinutes)));
+  const safeLimit = Math.max(1, Math.min(200, Math.floor(batchSize)));
+  let heldCount = 0;
+  let skipped = 0;
+  const seenIds = new Set<string>();
+
+  for (let i = 0; i < safeLimit; i++) {
+    if (deadlineAt !== undefined && Date.now() >= deadlineAt) break;
+
+    const candidate = await withTenantRead(tenant, async (tx) => {
+      const rows = await tx.$queryRaw<
+        Array<{ id: string; queueSessionId: string; appointmentId: string }>
+      >`
+        SELECT qt."id", qt."queueSessionId", qt."appointmentId"
+        FROM "QueueToken" qt
+        WHERE qt."organizationId" = ${tenant.organizationId}
+          AND qt."facilityId" = ${tenant.facilityId}
+          AND qt."status" = 'CALLED'
+          AND qt."calledAt" IS NOT NULL
+          AND qt."calledAt" <= CURRENT_TIMESTAMP - make_interval(mins => ${safeMinutes})
+        ORDER BY qt."calledAt" ASC
+        LIMIT 25
+      `;
+      return rows.find((r) => !seenIds.has(r.id)) ?? null;
+    });
+    if (!candidate) break;
+    seenIds.add(candidate.id);
+
+    try {
+      const transitioned = await withTenantTransaction(tenant, async (tx) => {
+        await lockQueueSessionForUpdate(tx, candidate.queueSessionId);
+        await lockAppointmentForUpdate(tx, candidate.appointmentId);
+        await lockQueueTokenForUpdate(tx, candidate.id);
+
+        const fresh = await tx.$queryRaw<
+          Array<{ id: string; status: string; tokenDisplay: string; calledAt: Date | null; stale: boolean }>
+        >`
+          SELECT qt."id", qt."status"::text AS "status", qt."tokenDisplay", qt."calledAt",
+                 (qt."calledAt" <= CURRENT_TIMESTAMP - make_interval(mins => ${safeMinutes})) AS "stale"
+          FROM "QueueToken" qt
+          WHERE qt."id" = ${candidate.id}
+            AND qt."organizationId" = ${tenant.organizationId}
+            AND qt."facilityId" = ${tenant.facilityId}
+        `;
+        const tok = fresh[0];
+        if (!tok || tok.status !== "CALLED" || !tok.calledAt || !tok.stale) {
+          return false;
+        }
+
+        const session = await tx.queueSession.findUniqueOrThrow({
+          where: { id: candidate.queueSessionId },
+          select: { id: true, currentTokenId: true },
+        });
+        const reason = `Auto-held: unattended call exceeded ${safeMinutes}m`;
+
+        await tx.queueToken.update({
+          where: { id: tok.id },
+          data: { status: "ON_HOLD" },
+        });
+        await tx.queueSession.update({
+          where: { id: session.id },
+          data: {
+            ...(session.currentTokenId === tok.id ? { currentTokenId: null } : {}),
+            version: { increment: 1 },
+          },
+        });
+        await tx.queueEvent.create({
+          data: {
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            queueSessionId: session.id,
+            tokenId: tok.id,
+            eventType: "HELD",
+            fromStatus: "CALLED",
+            toStatus: "ON_HOLD",
+            actorUserId,
+            reason,
+            metadata: { source: "CALLED_AUTO_HOLD", timeoutMinutes: safeMinutes },
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            actorUserId,
+            action: "QUEUE_TOKEN_AUTO_HELD",
+            entityType: "QueueToken",
+            entityId: tok.id,
+            details: {
+              queueSessionId: session.id,
+              tokenDisplay: tok.tokenDisplay,
+              timeoutMinutes: safeMinutes,
+              source: "CALLED_AUTO_HOLD",
+            },
+          },
+        });
+        return true;
+      });
+      if (transitioned) heldCount += 1;
+      else skipped += 1;
+    } catch {
+      skipped += 1;
+    }
+  }
+
+  return { heldCount, skipped };
+}
