@@ -6,7 +6,7 @@
  *   npm run audit:export -- --out-dir ./audit-exports/latest --generate-ephemeral-key
  *   AUDIT_EXPORT_DATABASE_URL="..." AUDIT_SIGNING_PRIVATE_KEY_PEM="..." npm run audit:export -- --out-dir ./exports
  */
-import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { createPgPrismaClient } from "../src/lib/prisma-factory";
@@ -68,8 +68,8 @@ async function main() {
 
     let chainStartAnchor = AUDIT_GENESIS_PREV_HASH;
     let startSeq = 0;
-    let sinceIso: string | null = null;
     let prevManifestLastRecordId: string | null = null;
+    let prevManifestLastDbSeq: bigint | null = null;
 
     if (prevCheckpointPath) {
       const prevManifest = JSON.parse(
@@ -82,10 +82,13 @@ async function main() {
         startSeq = prevManifest.integrity.lastSeq + 1;
       }
       prevManifestLastRecordId = prevManifest.integrity.lastRecordId ?? null;
-      sinceIso = prevManifest.metadata.exportedAt;
+      const rawLastDbSeq = (prevManifest.integrity as { lastDbSeq?: string | number | null }).lastDbSeq;
+      if (rawLastDbSeq !== undefined && rawLastDbSeq !== null && /^\d+$/.test(String(rawLastDbSeq))) {
+        prevManifestLastDbSeq = BigInt(rawLastDbSeq);
+      }
     }
 
-    // E-M04: Keyset-paginated read in bounded batches (never loads an unbounded single SELECT)
+    // E-M04: Keyset-paginated read in bounded batches (starts directly at prior checkpoint seq when present)
     const BATCH_SIZE = 2000;
     const rows: Array<{
       id: string;
@@ -101,6 +104,27 @@ async function main() {
       createdAt: Date;
     }> = [];
     let lastFetchedSeq = BigInt(0);
+    let checkpointVerifiedBySeq = false;
+    if (prevManifestLastDbSeq !== null && prevManifestLastRecordId) {
+      const anchorRows = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`
+          SELECT
+            set_config('app.current_org_id', ${orgId}, true),
+            set_config('app.current_facility_id', ${facilityId}, true)
+        `;
+        return tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "AuditLog" WHERE "seq" = ${prevManifestLastDbSeq} LIMIT 1
+        `;
+      });
+      if (anchorRows[0]?.id !== prevManifestLastRecordId) {
+        throw new Error(
+          `CHECKPOINT_MISSING_IN_DB: prior lastRecordId '${prevManifestLastRecordId}' does not match seq=${prevManifestLastDbSeq.toString()} in AuditLog`
+        );
+      }
+      lastFetchedSeq = prevManifestLastDbSeq;
+      checkpointVerifiedBySeq = true;
+    }
+
     while (true) {
       const batch = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`
@@ -122,13 +146,13 @@ async function main() {
       if (batch.length < BATCH_SIZE) break;
     }
 
-    // Note: if incremental checkpoint provided, slice strictly after lastRecordId cleanly
+    // Note: if incremental checkpoint had no lastDbSeq, verify & slice strictly after lastRecordId (fail closed if missing)
     let filteredRows = rows;
-    if (prevManifestLastRecordId) {
+    if (prevManifestLastRecordId && !checkpointVerifiedBySeq) {
       const lastIdx = rows.findIndex((r) => r.id === prevManifestLastRecordId);
       if (lastIdx >= 0) {
         filteredRows = rows.slice(lastIdx + 1);
-      } else if (sinceIso) {
+      } else {
         throw new Error(
           `CHECKPOINT_MISSING_IN_DB: prior lastRecordId '${prevManifestLastRecordId}' no longer exists in AuditLog`
         );
@@ -183,10 +207,22 @@ async function main() {
 
     const writeAtomic = (targetPath: string, contents: string) => {
       const tmpPath = `${targetPath}.tmp-${process.pid}-${randomUUID().slice(0, 8)}`;
+      const fd = openSync(tmpPath, "w");
+      let closed = false;
       try {
-        writeFileSync(tmpPath, contents, "utf8");
+        writeSync(fd, contents, 0, "utf8");
+        fsyncSync(fd);
+        closeSync(fd);
+        closed = true;
         renameSync(tmpPath, targetPath);
       } catch (err) {
+        if (!closed) {
+          try {
+            closeSync(fd);
+          } catch {
+            // ignore close failure
+          }
+        }
         try {
           unlinkSync(tmpPath);
         } catch {
