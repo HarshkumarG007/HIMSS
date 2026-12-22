@@ -182,9 +182,28 @@ export async function updateUser(
       throw notFound("User not found");
     }
 
+    const canQueryMembership =
+      typeof (tx as { facilityMembership?: { findFirst?: unknown; count?: unknown; updateMany?: unknown } }).facilityMembership?.findFirst === "function";
+    const targetFm = canQueryMembership
+      ? await tx.facilityMembership.findFirst({
+          where: {
+            userId: id,
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+          },
+          select: { role: true, active: true },
+        })
+      : null;
+
+    if (canQueryMembership && !targetFm) {
+      throw notFound("User not found");
+    }
+
+    const effectiveRole = targetFm?.role ?? existing.role;
+    const effectiveActive = targetFm?.active ?? existing.active;
+
     const intendsAdminRemoval =
-      existing.role === "ADMIN" &&
-      existing.active &&
+      (existing.role === "ADMIN" && existing.active || (effectiveRole === "ADMIN" && effectiveActive)) &&
       (input.active === false ||
         (input.role !== undefined && input.role !== "ADMIN"));
 
@@ -250,6 +269,8 @@ export async function updateUser(
         );
       }
       if (hasOtherOrgMemberships) {
+        const ignoredGlobalNameChange =
+          input.name !== undefined && input.name !== existing.name;
         // Scope role/active changes strictly to this facility's FacilityMembership; never mutate global User row.
         if (
           input.active === false ||
@@ -263,15 +284,7 @@ export async function updateUser(
               active: true,
             },
           });
-          const targetFm = await tx.facilityMembership.findFirst({
-            where: {
-              userId: id,
-              organizationId: tenant.organizationId,
-              facilityId: tenant.facilityId,
-            },
-            select: { role: true, active: true },
-          });
-          if (targetFm?.role === "ADMIN" && targetFm.active && fmAdmins <= 1) {
+          if (effectiveRole === "ADMIN" && effectiveActive && fmAdmins <= 1) {
             throw unprocessable(
               "At least one active Admin must remain enabled",
               "CANNOT_REMOVE_LAST_ADMIN"
@@ -291,13 +304,15 @@ export async function updateUser(
             },
           });
         }
+        const nextRole = input.role ?? effectiveRole;
+        const nextActive = input.active ?? effectiveActive;
         await tx.auditLog.create({
           data: {
             organizationId: tenant.organizationId,
             facilityId: tenant.facilityId,
             actorUserId,
             action:
-              input.active !== undefined && input.active !== existing.active
+              input.active !== undefined && input.active !== effectiveActive
                 ? "USER_STATUS_CHANGED"
                 : "USER_UPDATED",
             entityType: "User",
@@ -305,8 +320,11 @@ export async function updateUser(
             details: {
               email: existing.email,
               scopedToFacilityOnly: true,
-              newRole: input.role ?? existing.role,
-              active: input.active ?? existing.active,
+              ...(ignoredGlobalNameChange ? { ignoredGlobalNameChange: true } : {}),
+              previousRole: effectiveRole,
+              newRole: nextRole,
+              previousActive: effectiveActive,
+              active: nextActive,
             },
           },
         });
@@ -314,10 +332,33 @@ export async function updateUser(
           id: existing.id,
           name: existing.name,
           email: existing.email,
-          role: input.role ?? existing.role,
-          active: input.active ?? existing.active,
+          role: nextRole,
+          active: nextActive,
           updatedAt: new Date(),
         };
+      }
+    }
+
+    // E-M06: Enforce facility-scoped last-Admin floor even for single-org users
+    if (
+      canQueryMembership &&
+      effectiveRole === "ADMIN" &&
+      effectiveActive &&
+      (input.active === false || (input.role !== undefined && input.role !== "ADMIN"))
+    ) {
+      const fmAdmins = await tx.facilityMembership.count({
+        where: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+          role: "ADMIN",
+          active: true,
+        },
+      });
+      if (fmAdmins <= 1) {
+        throw unprocessable(
+          "At least one active Admin must remain enabled",
+          "CANNOT_REMOVE_LAST_ADMIN"
+        );
       }
     }
 

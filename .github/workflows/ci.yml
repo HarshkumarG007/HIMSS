@@ -66,8 +66,12 @@ jobs:
           --health-retries=10
     env:
       AUTH_SECRET: ci-only-placeholder-secret-at-least-32-chars-long
+      PHONE_HASH_SECRET: ci-only-phone-hmac-secret-at-least-32-chars
+      OTP_HASH_SECRET: ci-only-otp-hmac-secret-at-least-32-chars
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/himss_ci
       PG_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/himss_ci
+      PG_APP_TEST_DATABASE_URL: postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci
+      PG_AUDIT_READER_TEST_DATABASE_URL: postgresql://hims_audit_reader:hims_audit_ci_pass@localhost:5432/himss_ci
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -105,10 +109,14 @@ jobs:
         run: npx prisma db seed
 
       - name: Run unmocked PostgreSQL concurrency and security suite (Pass 1 of 2)
-        run: npx vitest run --config vitest.pg.config.ts
+        run: |
+          npx vitest run --config vitest.pg.config.ts --exclude tests/pg/e3a1-invariants.pg.test.ts --exclude tests/pg/batch-e3b.pg.test.ts
+          DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PG_APP_TEST_DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PHONE_HASH_SECRET="ci-only-phone-hmac-secret-at-least-32-chars" OTP_HASH_SECRET="ci-only-otp-hmac-secret-at-least-32-chars" npx vitest run --config vitest.pg.config.ts tests/pg/e3a1-invariants.pg.test.ts tests/pg/batch-e3b.pg.test.ts
 
       - name: Run unmocked PostgreSQL concurrency and security suite (Pass 2 of 2)
-        run: npx vitest run --config vitest.pg.config.ts
+        run: |
+          npx vitest run --config vitest.pg.config.ts --exclude tests/pg/e3a1-invariants.pg.test.ts --exclude tests/pg/batch-e3b.pg.test.ts
+          DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PG_APP_TEST_DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PHONE_HASH_SECRET="ci-only-phone-hmac-secret-at-least-32-chars" OTP_HASH_SECRET="ci-only-otp-hmac-secret-at-least-32-chars" npx vitest run --config vitest.pg.config.ts tests/pg/e3a1-invariants.pg.test.ts tests/pg/batch-e3b.pg.test.ts
 
       - name: Reconcile AuditExport checkpoints & verify database/billing invariants
         run: |
@@ -217,7 +225,7 @@ jobs:
 
       - name: Run Playwright browser E2E, responsive (375/768/1280) & WCAG suite against hims_app
         run: |
-          DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" NEXT_PUBLIC_ENABLE_DEMO_LOGIN="true" nohup npx next start -H 127.0.0.1 -p 3100 > /tmp/next-browser-e2e.log 2>&1 &
+          DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PHONE_HASH_SECRET="ci-only-phone-hmac-secret-at-least-32-chars" OTP_HASH_SECRET="ci-only-otp-hmac-secret-at-least-32-chars" APP_ORIGIN="http://127.0.0.1:3100" TRUSTED_IP_HEADER="x-real-ip" NEXT_PUBLIC_ENABLE_DEMO_LOGIN="true" nohup npx next start -H 127.0.0.1 -p 3100 > /tmp/next-browser-e2e.log 2>&1 &
           NEXT_PID=$!
           trap "kill $NEXT_PID || true" EXIT
           for i in $(seq 1 40); do
@@ -227,7 +235,8 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:3100/api/health
-          BASE_URL=http://127.0.0.1:3100 python tests/e2e/verify_browser_e2e.py
+          BASE_URL=http://127.0.0.1:3100 BROWSER_E2E_CLIENT_IP=127.0.0.1 python tests/e2e/verify_browser_e2e.py
+          BASE_URL=http://127.0.0.1:3100 FACILITY_CODE=MAIN python tests/e2e/verify_hindi_responsive.py
 
       - name: Verify database invariants & least-privilege grants post-browser-E2E
         run: |

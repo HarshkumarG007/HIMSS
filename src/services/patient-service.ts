@@ -251,7 +251,9 @@ export async function getPatientProfile(
     }
 
     const hasCareRelation =
-      scopedPatient.appointments.some((a) => a.doctor.id === actorDoctorId) ||
+      scopedPatient.appointments.some(
+        (a) => a.doctor.id === actorDoctorId && a.status !== "CANCELLED"
+      ) ||
       scopedPatient.consultations.some((c) => c.doctor.id === actorDoctorId) ||
       scopedPatient.admissions.some((adm) => adm.attendingDoctor.id === actorDoctorId);
 

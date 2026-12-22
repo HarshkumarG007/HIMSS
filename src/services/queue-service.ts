@@ -1945,12 +1945,13 @@ export async function sweepStaleCalledTokens(
       else skipped += 1;
     } catch (error) {
       skipped += 1;
-      const errCode =
+      const rawCode =
         error && typeof error === "object" && "code" in error && typeof error.code === "string"
           ? error.code
           : error instanceof Error
             ? error.name
             : "UNKNOWN";
+      const errCode = /^[A-Z0-9_.-]{1,40}$/i.test(rawCode) ? rawCode : "UNKNOWN";
       console.warn(
         "[CALLED_AUTO_HOLD_SKIPPED]",
         JSON.stringify({

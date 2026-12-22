@@ -158,6 +158,11 @@ describe("Phase 17 Slice B — 16-Way Atomic Token Burst, Anti-Starvation Queue,
       });
       queueSessionId = qs.id;
 
+      const raceStartAt = new Date(Date.now() + 2 * 60 * 60_000);
+      const raceEndAt = new Date(raceStartAt.getTime() + 30 * 60_000);
+      const fairStartAt = raceEndAt;
+      const fairEndAt = new Date(fairStartAt.getTime() + 30 * 60_000);
+
       // Slot 1: 16-way race for last 3 seats (already released to shared so all 16 contend directly on capacity=3)
       const sRace = await tx.slotInstance.create({
         data: {
@@ -167,8 +172,8 @@ describe("Phase 17 Slice B — 16-Way Atomic Token Burst, Anti-Starvation Queue,
           doctorId: doc.id,
           serviceDateLocal: todayLocal,
           timezone: "Asia/Kolkata",
-          startAt: new Date("2026-12-21T03:30:00.000Z"),
-          endAt: new Date("2026-12-21T04:00:00.000Z"),
+          startAt: raceStartAt,
+          endAt: raceEndAt,
           effectiveCapacity: 3,
           onsiteQuota: 3,
           followupQuota: 0,
@@ -188,8 +193,8 @@ describe("Phase 17 Slice B — 16-Way Atomic Token Burst, Anti-Starvation Queue,
           doctorId: doc.id,
           serviceDateLocal: todayLocal,
           timezone: "Asia/Kolkata",
-          startAt: new Date("2026-12-21T04:00:00.000Z"),
-          endAt: new Date("2026-12-21T04:30:00.000Z"),
+          startAt: fairStartAt,
+          endAt: fairEndAt,
           effectiveCapacity: 10,
           onsiteQuota: 5,
           followupQuota: 2,

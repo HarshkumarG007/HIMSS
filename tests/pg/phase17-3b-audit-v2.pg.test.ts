@@ -379,30 +379,54 @@ describe("Phase 17.3-B — Audit Integrity v2, Sequence Rewind Guard & Append-On
     );
 
     // 2b. Owner cannot DELETE exported row (seq <= max exported) or non-tail middle row even with allow_audit_purge = 'on'
-    await expectSqlReject(
-      () =>
-        ownerPrisma.$transaction(async (tx) => {
-          await tx.$executeRaw`SET LOCAL hims.allow_audit_purge = 'on'`;
-          await tx.$executeRaw`DELETE FROM public."AuditLog" WHERE "seq" = 1`;
-        }),
-      /42501|AuditExport checkpoint|non-tail/i
-    );
     const maxExported = await ownerPrisma.auditExport.aggregate({
       where: { status: "COMPLETE" },
       _max: { lastSeq: true },
     });
-    const middleSeq = (maxExported._max.lastSeq ?? 1n) + 1n;
-    const liveMax = await ownerPrisma.auditLog.aggregate({ _max: { seq: true } });
-    if (middleSeq < (liveMax._max.seq ?? 0n)) {
+    const seq1Row = await ownerPrisma.auditLog.findUnique({
+      where: { seq: 1n },
+      select: { seq: true },
+    });
+    if (seq1Row && (maxExported._max.lastSeq ?? 0n) >= 1n) {
       await expectSqlReject(
         () =>
           ownerPrisma.$transaction(async (tx) => {
             await tx.$executeRaw`SET LOCAL hims.allow_audit_purge = 'on'`;
-            await tx.$executeRaw`DELETE FROM public."AuditLog" WHERE "seq" = ${middleSeq}`;
+            await tx.$executeRaw`DELETE FROM public."AuditLog" WHERE "seq" = 1`;
           }),
-        /42501|non-tail deletion/i
+        /42501|AuditExport checkpoint|non-tail/i
       );
     }
+
+    // Always test non-tail deletion rejection deterministically (works on both fresh CI DBs and retained dev DBs)
+    const mid1Id = `aud_v2_mid1_${tag}`;
+    const mid2Id = `aud_v2_mid2_${tag}`;
+    await withTenant(appPrisma, async (tx) => {
+      await tx.auditLog.create({
+        data: {
+          id: mid1Id, organizationId: orgId, facilityId: facId, actorUserId: adminId,
+          action: "AUDIT_TEMP_MID1", entityType: "Patient", entityId: pat1Id, details: { temp: 1 },
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          id: mid2Id, organizationId: orgId, facilityId: facId, actorUserId: adminId,
+          action: "AUDIT_TEMP_MID2", entityType: "Patient", entityId: pat1Id, details: { temp: 2 },
+        },
+      });
+    });
+    await expectSqlReject(
+      () =>
+        ownerPrisma.$transaction(async (tx) => {
+          await tx.$executeRaw`SET LOCAL hims.allow_audit_purge = 'on'`;
+          await tx.$executeRaw`DELETE FROM public."AuditLog" WHERE "id" = ${mid1Id}`;
+        }),
+      /42501|non-tail deletion/i
+    );
+    await ownerPrisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL hims.allow_audit_purge = 'on'`;
+      await tx.$executeRaw`DELETE FROM public."AuditLog" WHERE "id" IN (${mid1Id}, ${mid2Id})`;
+    });
 
     // 2c. Tail purge keeps highWaterSeq monotonic — next insert MUST NOT reuse deleted seq!
     const tempId = `aud_v2_tail_${tag}`;

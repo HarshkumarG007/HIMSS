@@ -25,6 +25,10 @@ BEGIN
       EXECUTE 'REVOKE ALL ON TABLE public."AuditChainState" FROM "hims_app"';
     END IF;
     EXECUTE 'GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO "hims_app"';
+    IF to_regclass('public."AuditLog_seq_seq"') IS NOT NULL THEN
+      EXECUTE 'REVOKE UPDATE ON SEQUENCE public."AuditLog_seq_seq" FROM "hims_app"';
+      EXECUTE 'GRANT USAGE, SELECT ON SEQUENCE public."AuditLog_seq_seq" TO "hims_app"';
+    END IF;
   END IF;
 
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hims_audit_reader') THEN

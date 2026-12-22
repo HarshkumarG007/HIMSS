@@ -39,37 +39,46 @@ export async function assertDoctorPatientCareRelationship(
 
   const cared = await tx.patient.findFirst({
     where: {
-      id: patientId,
       organizationId: tenant.organizationId,
       facilityId: tenant.facilityId,
-      OR: [
+      AND: [
         {
-          appointments: {
-            some: {
-              doctorId: actor.doctorId,
-              organizationId: tenant.organizationId,
-              facilityId: tenant.facilityId,
-              status: { not: "CANCELLED" },
-            },
-          },
+          OR: [
+            { id: patientId },
+            { mergedIntoPatientId: patientId },
+          ],
         },
         {
-          consultations: {
-            some: {
-              doctorId: actor.doctorId,
-              organizationId: tenant.organizationId,
-              facilityId: tenant.facilityId,
+          OR: [
+            {
+              appointments: {
+                some: {
+                  doctorId: actor.doctorId,
+                  organizationId: tenant.organizationId,
+                  facilityId: tenant.facilityId,
+                  status: { not: "CANCELLED" },
+                },
+              },
             },
-          },
-        },
-        {
-          admissions: {
-            some: {
-              attendingDoctorId: actor.doctorId,
-              organizationId: tenant.organizationId,
-              facilityId: tenant.facilityId,
+            {
+              consultations: {
+                some: {
+                  doctorId: actor.doctorId,
+                  organizationId: tenant.organizationId,
+                  facilityId: tenant.facilityId,
+                },
+              },
             },
-          },
+            {
+              admissions: {
+                some: {
+                  attendingDoctorId: actor.doctorId,
+                  organizationId: tenant.organizationId,
+                  facilityId: tenant.facilityId,
+                },
+              },
+            },
+          ],
         },
       ],
     },
