@@ -18,7 +18,8 @@ export const API_SECURITY_HEADERS = {
  */
 export async function readJsonBody(
   request: Request,
-  maxBytes = DEFAULT_MAX_JSON_BYTES
+  maxBytes = DEFAULT_MAX_JSON_BYTES,
+  allowEmpty = false
 ): Promise<unknown> {
   const contentLengthHeader = request.headers?.get("content-length");
   if (contentLengthHeader !== null && contentLengthHeader !== undefined) {
@@ -74,6 +75,9 @@ export async function readJsonBody(
     }
   }
 
+  if (allowEmpty && rawText.trim().length === 0) {
+    return {};
+  }
   return JSON.parse(rawText);
 }
 

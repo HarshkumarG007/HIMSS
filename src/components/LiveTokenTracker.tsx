@@ -49,8 +49,10 @@ export function LiveTokenTracker({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const etagRef = useRef<string | null>(null);
+  const terminalRef = useRef(false);
 
   const poll = useCallback(async (force = false) => {
+    if (terminalRef.current && !force) return;
     const headers: HeadersInit = {};
     if (!force && etagRef.current) headers["If-None-Match"] = etagRef.current;
     const res = await fetch(`/api/public/queue/${encodeURIComponent(code)}`, {
@@ -59,24 +61,27 @@ export function LiveTokenTracker({
     });
     if (res.status === 304) return;
     if (res.status === 404) {
+      terminalRef.current = true;
       setNotFoundErr(true);
       setData(null);
       return;
     }
     if (!res.ok) return;
     const json = (await res.json()) as { data: TrackerData };
+    terminalRef.current = false;
     etagRef.current = res.headers.get("ETag") ?? json.data.etag;
     setNotFoundErr(false);
     setData(json.data);
   }, [code]);
 
   useEffect(() => {
+    terminalRef.current = false;
     let active = true;
     const initTimer = window.setTimeout(() => {
       if (active) void poll(true);
     }, 0);
     const tick = () => {
-      if (!active || document.hidden) return;
+      if (!active || document.hidden || terminalRef.current) return;
       void poll(false);
     };
     const timer = window.setInterval(tick, 4000);

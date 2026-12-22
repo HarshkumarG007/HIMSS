@@ -1833,14 +1833,23 @@ export async function sweepStaleCalledTokens(
   batchSize = 50,
   deadlineAt?: number
 ): Promise<{ heldCount: number; skipped: number }> {
-  const safeMinutes = Math.max(2, Math.min(120, Math.floor(timeoutMinutes)));
-  const safeLimit = Math.max(1, Math.min(200, Math.floor(batchSize)));
+  const safeTimeoutRaw = Number.isFinite(timeoutMinutes)
+    ? timeoutMinutes
+    : resolveCalledAutoHoldMinutes();
+  const safeBatchRaw = Number.isFinite(batchSize) ? batchSize : 50;
+  const safeMinutes = Math.max(2, Math.min(120, Math.floor(safeTimeoutRaw)));
+  const safeLimit = Math.max(1, Math.min(200, Math.floor(safeBatchRaw)));
   let heldCount = 0;
   let skipped = 0;
-  const seenIds = new Set<string>();
+  const seenIds: string[] = [];
 
   for (let i = 0; i < safeLimit; i++) {
     if (deadlineAt !== undefined && Date.now() >= deadlineAt) break;
+
+    const excludeClause =
+      seenIds.length > 0
+        ? Prisma.sql`AND NOT (qt."id" = ANY(${seenIds}::text[]))`
+        : Prisma.empty;
 
     const candidate = await withTenantRead(tenant, async (tx) => {
       const rows = await tx.$queryRaw<
@@ -1852,14 +1861,15 @@ export async function sweepStaleCalledTokens(
           AND qt."facilityId" = ${tenant.facilityId}
           AND qt."status" = 'CALLED'
           AND qt."calledAt" IS NOT NULL
-          AND qt."calledAt" <= CURRENT_TIMESTAMP - make_interval(mins => ${safeMinutes})
+          AND qt."calledAt" <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - make_interval(mins => ${safeMinutes})
+          ${excludeClause}
         ORDER BY qt."calledAt" ASC
-        LIMIT 25
+        LIMIT 1
       `;
-      return rows.find((r) => !seenIds.has(r.id)) ?? null;
+      return rows[0] ?? null;
     });
     if (!candidate) break;
-    seenIds.add(candidate.id);
+    seenIds.push(candidate.id);
 
     try {
       const transitioned = await withTenantTransaction(tenant, async (tx) => {
@@ -1871,7 +1881,7 @@ export async function sweepStaleCalledTokens(
           Array<{ id: string; status: string; tokenDisplay: string; calledAt: Date | null; stale: boolean }>
         >`
           SELECT qt."id", qt."status"::text AS "status", qt."tokenDisplay", qt."calledAt",
-                 (qt."calledAt" <= CURRENT_TIMESTAMP - make_interval(mins => ${safeMinutes})) AS "stale"
+                 (qt."calledAt" <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - make_interval(mins => ${safeMinutes})) AS "stale"
           FROM "QueueToken" qt
           WHERE qt."id" = ${candidate.id}
             AND qt."organizationId" = ${tenant.organizationId}
@@ -1933,8 +1943,23 @@ export async function sweepStaleCalledTokens(
       });
       if (transitioned) heldCount += 1;
       else skipped += 1;
-    } catch {
+    } catch (error) {
       skipped += 1;
+      const errCode =
+        error && typeof error === "object" && "code" in error && typeof error.code === "string"
+          ? error.code
+          : error instanceof Error
+            ? error.name
+            : "UNKNOWN";
+      console.warn(
+        "[CALLED_AUTO_HOLD_SKIPPED]",
+        JSON.stringify({
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+          tokenId: candidate.id,
+          code: errCode,
+        })
+      );
     }
   }
 

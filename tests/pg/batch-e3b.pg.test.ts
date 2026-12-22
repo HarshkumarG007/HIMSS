@@ -243,6 +243,10 @@ describe("Batch E3-B — Real PostgreSQL 18 Regressions (#15, #16, #24 under him
     const staleSweep = await sweepStaleCalledTokens({ organizationId: orgId, facilityId: facId }, null, 10);
     expect(staleSweep.heldCount).toBe(1);
 
+    // E3-B.1 (#15): Guard direct NaN args and verify UTC comparison inside a non-UTC (Asia/Kolkata) PG session
+    const nanSweep = await sweepStaleCalledTokens({ organizationId: orgId, facilityId: facId }, null, Number.NaN, Number.NaN);
+    expect(nanSweep.heldCount).toBe(0);
+
     const tok1After = await ownerPrisma.queueToken.findUniqueOrThrow({ where: { id: t1.token.id } });
     expect(tok1After.status).toBe("ON_HOLD");
     const sessAfter = await ownerPrisma.queueSession.findUniqueOrThrow({ where: { id: t1.token.queueSessionId } });
@@ -256,9 +260,20 @@ describe("Batch E3-B — Real PostgreSQL 18 Regressions (#15, #16, #24 under him
     // Doctor can immediately call the next patient!
     const called2 = await callNextToken(t2.token.queueSessionId, doctorUser);
     expect(called2.called?.id).toBe(t2.token.id);
+
+    // Non-UTC PG session check: a freshly called token MUST NOT appear stale under Asia/Kolkata (+05:30)
+    const tzCheck = await ownerPrisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL TimeZone = 'Asia/Kolkata'`;
+      return tx.$queryRaw<Array<{ stale_utc: boolean }>>`
+        SELECT (qt."calledAt" <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - make_interval(mins => 10)) AS stale_utc
+        FROM "QueueToken" qt
+        WHERE qt."id" = ${t2.token.id}
+      `;
+    });
+    expect(tzCheck[0]?.stale_utc).toBe(false);
   });
 
-  it("#16: prevents double-offering same patient in same dept/date, validates offerCode via timingSafeEqual, and clears offerTokenHash on accept", async () => {
+  it("#16: prevents double-offering same patient in same dept/date under concurrency, rejects whitespace/wrong offerCode, and clears offerTokenHash on accept", async () => {
     const wl1 = await createWaitlistEntry(
       { departmentId: depId, doctorId, patientId: p1Id, visitType: "FOLLOW_UP", preferredDateLocal: "2026-12-29" },
       adminUser
@@ -268,21 +283,27 @@ describe("Batch E3-B — Real PostgreSQL 18 Regressions (#15, #16, #24 under him
       adminUser
     );
 
-    const offered1 = await offerWaitlistVacancy(slotWl1Id, 30, adminUser);
-    expect(offered1?.entry.id).toBe(wl1.id);
-    expect(offered1?.offerCodeOnce).toBeTruthy();
+    // E3-B.1 (#16): Concurrent cross-slot offers for the same patient/dept/date MUST yield at most 1 offer
+    const [raceA, raceB] = await Promise.all([
+      offerWaitlistVacancy(slotWl1Id, 30, adminUser),
+      offerWaitlistVacancy(slotWl2Id, 30, adminUser),
+    ]);
+    const winners = [raceA, raceB].filter((r): r is NonNullable<typeof r> => r !== null);
+    expect(winners.length).toBe(1);
+    const offered1 = winners[0];
+    expect(offered1.entry.id).toBe(wl1.id);
+    expect(offered1.offerCodeOnce).toBeTruthy();
 
-    // Second vacancy offer MUST skip p1Id (already holds an unexpired OFFERED entry for dept/day)
-    const offered2 = await offerWaitlistVacancy(slotWl2Id, 30, adminUser);
-    expect(offered2).toBeNull();
-
-    // Wrong offerCode MUST fail 403 INVALID_OFFER_TOKEN
+    // Whitespace-only or wrong offerCode MUST fail 403 INVALID_OFFER_TOKEN
+    await expect(
+      acceptWaitlistOffer(wl1.id, `wl-ws-${tag}`, adminUser, "   ")
+    ).rejects.toMatchObject({ statusCode: 403, code: "INVALID_OFFER_TOKEN" });
     await expect(
       acceptWaitlistOffer(wl1.id, `wl-bad-${tag}`, adminUser, "WRONG_OFFER_CODE_1234567890")
     ).rejects.toMatchObject({ statusCode: 403, code: "INVALID_OFFER_TOKEN" });
 
     // Valid offerCode succeeds, clears offerTokenHash, and records acceptedWithoutOfferCode=false
-    const accepted = await acceptWaitlistOffer(wl1.id, `wl-ok-${tag}`, adminUser, offered1!.offerCodeOnce);
+    const accepted = await acceptWaitlistOffer(wl1.id, `wl-ok-${tag}`, adminUser, offered1.offerCodeOnce);
     expect(accepted.token?.id).toBeTruthy();
     const wl1After = await ownerPrisma.waitlistEntry.findUniqueOrThrow({ where: { id: wl1.id } });
     expect(wl1After.status).toBe("ACCEPTED");

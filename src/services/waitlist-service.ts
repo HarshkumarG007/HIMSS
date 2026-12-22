@@ -152,7 +152,9 @@ export async function offerWaitlistVacancy(
     if (slot.status !== "OPEN") {
       throw conflict("Cannot offer vacancy for a non-OPEN slot", "SLOT_NOT_OPEN");
     }
-    const now = new Date();
+    const [{ db_now: now }] = await tx.$queryRaw<Array<{ db_now: Date }>>`
+      SELECT CURRENT_TIMESTAMP AS db_now
+    `;
     const used = slot.onsiteBooked + slot.followupBooked + slot.remoteBooked + slot.sharedBooked;
     const activeOffers = await tx.waitlistEntry.count({
       where: {
@@ -167,37 +169,74 @@ export async function offerWaitlistVacancy(
       throw conflict("Slot has no remaining vacancy to offer", "SLOT_FULL");
     }
 
-    // Atomically claim highest-priority ACTIVE candidate (FOLLOW_UP before NEW, FIFO) with SKIP LOCKED
-    const lockedWinners = await tx.$queryRaw<
-      Array<{ id: string; visitType: VisitType; patientId: string }>
-    >`
-      SELECT w."id", w."visitType"::text AS "visitType", w."patientId"
-      FROM "WaitlistEntry" w
-      JOIN "Patient" p ON p."id" = w."patientId"
-        AND p."organizationId" = w."organizationId"
-        AND p."facilityId" = w."facilityId"
-        AND p."mergedIntoPatientId" IS NULL
-      WHERE w."organizationId" = ${tenant.organizationId}
-        AND w."facilityId" = ${tenant.facilityId}
-        AND w."status" = 'ACTIVE'
-        AND w."departmentId" = ${slot.departmentId}
-        AND w."preferredDateLocal" = ${slot.serviceDateLocal}
-        AND (w."doctorId" IS NULL OR w."doctorId" = ${slot.doctorId})
-        AND NOT EXISTS (
-          SELECT 1 FROM "WaitlistEntry" w2
-          WHERE w2."organizationId" = w."organizationId"
-            AND w2."facilityId" = w."facilityId"
-            AND w2."patientId" = w."patientId"
-            AND w2."departmentId" = w."departmentId"
-            AND w2."preferredDateLocal" = w."preferredDateLocal"
-            AND w2."status" = 'OFFERED'
-            AND w2."offerExpiresAt" > ${now}
-        )
-      ORDER BY w."visitType" DESC, w."createdAt" ASC
-      LIMIT 1
-      FOR UPDATE OF w SKIP LOCKED
-    `;
-    const winner = lockedWinners[0];
+    // Atomically claim highest-priority ACTIVE candidate (FOLLOW_UP before NEW, FIFO) with SKIP LOCKED.
+    // Serialize per (org, fac, patient, dept, preferredDateLocal) via advisory xact lock and re-check
+    // under the lock to prevent READ COMMITTED cross-slot double-offering.
+    const skippedIds: string[] = [];
+    let winner: { id: string; visitType: VisitType; patientId: string } | null = null;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const excludeClause =
+        skippedIds.length > 0
+          ? Prisma.sql`AND NOT (w."id" = ANY(${skippedIds}::text[]))`
+          : Prisma.empty;
+      const lockedWinners = await tx.$queryRaw<
+        Array<{ id: string; visitType: VisitType; patientId: string }>
+      >`
+        SELECT w."id", w."visitType"::text AS "visitType", w."patientId"
+        FROM "WaitlistEntry" w
+        JOIN "Patient" p ON p."id" = w."patientId"
+          AND p."organizationId" = w."organizationId"
+          AND p."facilityId" = w."facilityId"
+          AND p."mergedIntoPatientId" IS NULL
+        WHERE w."organizationId" = ${tenant.organizationId}
+          AND w."facilityId" = ${tenant.facilityId}
+          AND w."status" = 'ACTIVE'
+          AND w."departmentId" = ${slot.departmentId}
+          AND w."preferredDateLocal" = ${slot.serviceDateLocal}
+          AND (w."doctorId" IS NULL OR w."doctorId" = ${slot.doctorId})
+          ${excludeClause}
+          AND NOT EXISTS (
+            SELECT 1 FROM "WaitlistEntry" w2
+            WHERE w2."organizationId" = w."organizationId"
+              AND w2."facilityId" = w."facilityId"
+              AND w2."patientId" = w."patientId"
+              AND w2."departmentId" = w."departmentId"
+              AND w2."preferredDateLocal" = w."preferredDateLocal"
+              AND w2."status" = 'OFFERED'
+              AND w2."offerExpiresAt" > (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+          )
+        ORDER BY w."visitType" DESC, w."createdAt" ASC
+        LIMIT 1
+        FOR UPDATE OF w SKIP LOCKED
+      `;
+      const candidate = lockedWinners[0];
+      if (!candidate) break;
+
+      const offerLockKey = `waitlist_offer:${tenant.organizationId}:${tenant.facilityId}:${candidate.patientId}:${slot.departmentId}:${slot.serviceDateLocal}`;
+      await tx.$queryRaw`
+        SELECT 1 AS locked
+        FROM (SELECT pg_advisory_xact_lock(hashtextextended(${offerLockKey}, 0))) AS _advisory_lock
+      `;
+
+      const existingOffer = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT w2."id"
+        FROM "WaitlistEntry" w2
+        WHERE w2."organizationId" = ${tenant.organizationId}
+          AND w2."facilityId" = ${tenant.facilityId}
+          AND w2."patientId" = ${candidate.patientId}
+          AND w2."departmentId" = ${slot.departmentId}
+          AND w2."preferredDateLocal" = ${slot.serviceDateLocal}
+          AND w2."status" = 'OFFERED'
+          AND w2."offerExpiresAt" > (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+        LIMIT 1
+      `;
+      if (existingOffer.length > 0) {
+        skippedIds.push(candidate.id);
+        continue;
+      }
+      winner = candidate;
+      break;
+    }
     if (!winner) return null;
 
     await lockPatientForShare(tx, tenant, winner.patientId);
@@ -880,9 +919,10 @@ export async function acceptWaitlistOffer(
 
           // E3-B (#16): Verify opaque offerCode when provided (timing-safe SHA-256 digest match).
           // Reception/Admin desk acceptance without offerCode remains allowed but explicitly audited.
+          // Reject explicit empty/whitespace offerCode instead of silently treating it as omitted.
           const trimmedOfferCode = offerCode?.trim();
-          if (trimmedOfferCode) {
-            if (!entry.offerTokenHash) {
+          if (offerCode !== undefined) {
+            if (!trimmedOfferCode || !entry.offerTokenHash) {
               throw new AppError(403, "INVALID_OFFER_TOKEN", "Waitlist offer token is no longer valid");
             }
             const providedBuf = Buffer.from(hashOpaqueToken(trimmedOfferCode), "hex");

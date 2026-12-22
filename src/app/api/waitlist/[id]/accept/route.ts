@@ -11,7 +11,7 @@ export async function POST(
   try {
     const actor = await requirePermission("waitlist:manage");
     const { id } = await context.params;
-    const body = await readJsonBody(request, DEFAULT_MAX_JSON_BYTES).catch(() => ({}));
+    const body = await readJsonBody(request, DEFAULT_MAX_JSON_BYTES, true);
     const input = acceptWaitlistSchema.parse(body);
     const result = await acceptWaitlistOffer(id, input.idempotencyKey, actor, input.offerCode);
     return ok(result);

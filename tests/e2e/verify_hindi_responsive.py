@@ -41,13 +41,17 @@ def main() -> int:
         for vp_name, width, height in VIEWPORTS:
             context = browser.new_context(viewport={"width": width, "height": height})
             page = context.new_page()
-            console_errors: list[str] = []
+            console_errors: list[tuple[str, str]] = []
             page_errors: list[str] = []
+            csp_violations: list[str] = []
             bad_responses: list[str] = []
+            page.add_init_script(
+                "window.__cspViolations = []; document.addEventListener('securitypolicyviolation', e => window.__cspViolations.push(e.violatedDirective + ' ' + e.blockedURI));"
+            )
 
             page.on(
                 "console",
-                lambda msg: console_errors.append(msg.text)
+                lambda msg: console_errors.append((msg.text, (msg.location or {}).get("url", "")))
                 if msg.type == "error"
                 else None,
             )
@@ -68,6 +72,7 @@ def main() -> int:
                 url = f"{BASE_URL}{route}"
                 page.goto(url, wait_until="load", timeout=30_000)
                 page.wait_for_timeout(1200)
+                csp_violations.extend(page.evaluate("() => window.__cspViolations || []"))
 
                 body_text = page.evaluate("() => document.body.innerText || ''")
                 has_hindi = bool(DEVANAGARI_RE.search(body_text))
@@ -86,14 +91,20 @@ def main() -> int:
                         f"{vp_name} {label}: horizontal overflow ({metrics['sw']} > {metrics['iw']})"
                     )
 
-            # Filter expected browser console message when testing fallback 404 tracker code
+            # Filter only the expected fallback tracker 404 console error (not unrelated asset/API 404s)
             filtered_console = [
-                e
-                for e in console_errors
-                if not (not TRACKER_CODE and "404 (Not Found)" in e)
+                f"{text} ({loc})"
+                for text, loc in console_errors
+                if not (
+                    not TRACKER_CODE
+                    and "404 (Not Found)" in text
+                    and ("INVALID-DEMO-CODE-CHECK" in text or "INVALID-DEMO-CODE-CHECK" in loc)
+                )
             ]
             if filtered_console:
                 failures.append(f"{vp_name}: console errors: {filtered_console}")
+            if csp_violations:
+                failures.append(f"{vp_name}: CSP violations: {csp_violations}")
             if page_errors:
                 failures.append(f"{vp_name}: page errors: {page_errors}")
             if bad_responses:
