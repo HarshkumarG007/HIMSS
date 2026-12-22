@@ -40,8 +40,9 @@ export default async function LoginPage({
     }
   }
 
-  // Disabled by default: demo quick-fill credentials never reach client HTML/JS unless explicitly enabled.
-  const demoLoginEnabled = process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === "true";
+  // Disabled by default: dynamic env key lookup prevents build-time bundler inlining under Turbopack/webpack.
+  const demoFlagKey = "NEXT_PUBLIC_ENABLE_DEMO_LOGIN";
+  const demoLoginEnabled = process.env[demoFlagKey] === "true";
 
   return (
     <main

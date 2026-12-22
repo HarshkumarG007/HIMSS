@@ -133,11 +133,16 @@ export async function POST(request: NextRequest) {
 
     await reserveLoginAttempt(clientIp, email);
 
-    // E3-A.1 (#40): Block synthetic @hims.demo authentication in production unless explicitly opted in.
+    // E3-A.1 (#40): Block synthetic @hims.demo (and subdomain) authentication in production unless opted in.
+    // Dynamic env key read prevents static compile-time replacement under Turbopack `next build`.
+    const demoFlagKey = "NEXT_PUBLIC_ENABLE_DEMO_LOGIN";
+    const normalizedEmail = email.toLowerCase();
+    const isDemoEmail =
+      normalizedEmail.endsWith("@hims.demo") || normalizedEmail.endsWith(".hims.demo");
     if (
       process.env.NODE_ENV === "production" &&
-      process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN !== "true" &&
-      email.toLowerCase().endsWith("@hims.demo")
+      process.env[demoFlagKey] !== "true" &&
+      isDemoEmail
     ) {
       await verifyPassword(password, DUMMY_PASSWORD_HASH);
       await recordAnonLoginFailure(

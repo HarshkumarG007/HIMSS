@@ -7,12 +7,13 @@ import {
   createBill,
   recordPaymentWithStatus,
 } from "@/services/billing-service";
+import { prisma } from "@/lib/prisma";
 import { createPgPrismaClient } from "@/lib/prisma-factory";
 import { assertSafePgTestDatabaseUrl, createTestPrismaClient, runWithBarrier } from "./pg-test-helper";
 
 assertSafePgTestDatabaseUrl();
 const ownerPrisma = createTestPrismaClient({ max: 4 });
-let appPrisma!: ReturnType<typeof createPgPrismaClient>;
+let appPrisma: ReturnType<typeof createPgPrismaClient> | undefined;
 
 const tag = randomUUID().slice(0, 8);
 const orgId = `org_e3a1_${tag}`;
@@ -30,6 +31,20 @@ describe("Batch E3-A.1 — Five Real PostgreSQL 18 Invariant Regression Tests (h
       throw new Error("Set PG_APP_TEST_DATABASE_URL to hims_app direct URL");
     }
     appPrisma = createPgPrismaClient(explicitApp, { max: 4, connectionTimeoutMillis: 15_000 });
+
+    // Verify singleton `prisma` used by billing-service truly connects as non-BYPASSRLS `hims_app`
+    const runtimeRole = await prisma.$queryRaw<
+      Array<{ current_user: string; rolbypassrls: boolean }>
+    >`
+      SELECT current_user, r.rolbypassrls
+      FROM pg_roles r
+      WHERE r.rolname = current_user
+    `;
+    if (runtimeRole[0]?.current_user !== "hims_app" || runtimeRole[0]?.rolbypassrls !== false) {
+      throw new Error(
+        `DATABASE_URL must point to least-privilege hims_app (got ${runtimeRole[0]?.current_user ?? "unknown"}, rolbypassrls=${String(runtimeRole[0]?.rolbypassrls)})`
+      );
+    }
 
     const pwHash = await hashPassword("E3a1Test@123");
     await ownerPrisma.$transaction(async (tx) => {
@@ -85,12 +100,14 @@ describe("Batch E3-A.1 — Five Real PostgreSQL 18 Invariant Regression Tests (h
         await tx.bill.deleteMany({ where: { organizationId: orgId } });
         await tx.patient.deleteMany({ where: { organizationId: orgId } });
         await tx.facilityMembership.deleteMany({ where: { organizationId: orgId } });
-        await tx.user.deleteMany({ where: { email: { contains: tag } } });
+        if (adminUserId) {
+          await tx.user.deleteMany({ where: { id: adminUserId } });
+        }
         await tx.facility.deleteMany({ where: { organizationId: orgId } });
         await tx.organization.deleteMany({ where: { id: orgId } });
       });
     } finally {
-      await appPrisma.$disconnect();
+      await appPrisma?.$disconnect();
       await ownerPrisma.$disconnect();
     }
   });
@@ -140,19 +157,19 @@ describe("Batch E3-A.1 — Five Real PostgreSQL 18 Invariant Regression Tests (h
   });
 
   it("2. public.next_uhid_seq(2036) dynamically provisions and succeeds under hims_app", async () => {
-    const rows = await appPrisma.$queryRaw<Array<{ seq: bigint }>>`
+    const rows = await appPrisma!.$queryRaw<Array<{ seq: bigint }>>`
       SELECT public.next_uhid_seq(2036)::bigint AS seq
     `;
     expect(Number(rows[0]?.seq ?? 0)).toBeGreaterThanOrEqual(1);
   });
 
   it("3. unset-GUC SELECT count(*) FROM Patient under hims_app fails closed to zero rows", async () => {
-    const unsetRows = await appPrisma.$queryRaw<Array<{ cnt: bigint }>>`
+    const unsetRows = await appPrisma!.$queryRaw<Array<{ cnt: bigint }>>`
       SELECT count(*)::bigint AS cnt FROM "Patient"
     `;
     expect(Number(unsetRows[0]?.cnt ?? -1)).toBe(0);
 
-    const scopedCount = await appPrisma.$transaction(async (tx) => {
+    const scopedCount = await appPrisma!.$transaction(async (tx) => {
       await tx.$queryRaw`
         SELECT set_config('app.current_org_id', ${orgId}, true),
                set_config('app.current_facility_id', ${facId}, true)
@@ -166,7 +183,7 @@ describe("Batch E3-A.1 — Five Real PostgreSQL 18 Invariant Regression Tests (h
   });
 
   it("4. revoked FacilityMembership causes load_session_user_context to return active=false under hims_app", async () => {
-    const before = await appPrisma.$queryRaw<Array<{ active: boolean }>>`
+    const before = await appPrisma!.$queryRaw<Array<{ active: boolean }>>`
       SELECT active FROM public.load_session_user_context(${adminUserId}, ${orgId}, ${facId})
     `;
     expect(before[0]?.active).toBe(true);
@@ -176,7 +193,7 @@ describe("Batch E3-A.1 — Five Real PostgreSQL 18 Invariant Regression Tests (h
       data: { active: false },
     });
     try {
-      const after = await appPrisma.$queryRaw<Array<{ active: boolean }>>`
+      const after = await appPrisma!.$queryRaw<Array<{ active: boolean }>>`
         SELECT active FROM public.load_session_user_context(${adminUserId}, ${orgId}, ${facId})
       `;
       expect(after[0]?.active).toBe(false);

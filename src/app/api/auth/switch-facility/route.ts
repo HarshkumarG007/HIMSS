@@ -52,7 +52,19 @@ export async function POST(request: NextRequest) {
               if ((row.sessionVersion ?? 1) !== callerVer) {
                 throw unauthorized("Session has been revoked");
               }
-              // Re-verify active target membership inside the transaction boundary.
+              // Re-verify active organization, facility, membership & Doctor profile inside the tx boundary.
+              const liveFacility = await tx.facility.findFirst({
+                where: {
+                  id: target.facilityId,
+                  organizationId: target.organizationId,
+                  active: true,
+                  organization: { active: true },
+                },
+                select: { id: true },
+              });
+              if (!liveFacility) {
+                throw forbidden("Selected facility or organization is inactive");
+              }
               const liveMembership = await tx.facilityMembership.findFirst({
                 where: {
                   userId: user.id,
@@ -65,6 +77,18 @@ export async function POST(request: NextRequest) {
               if (!liveMembership) {
                 throw forbidden("Account has no active membership for the selected facility");
               }
+              const liveDoctor =
+                liveMembership.role === "DOCTOR"
+                  ? await tx.doctor.findFirst({
+                      where: {
+                        userId: user.id,
+                        organizationId: target.organizationId,
+                        facilityId: target.facilityId,
+                        active: true,
+                      },
+                      select: { id: true },
+                    })
+                  : null;
               await tx.auditLog.create({
                 data: {
                   organizationId: target.organizationId,
@@ -85,6 +109,7 @@ export async function POST(request: NextRequest) {
                 sessionVersion: row.sessionVersion ?? 1,
                 role: liveMembership.role,
                 departmentId: liveMembership.departmentId,
+                doctorId: liveDoctor?.id ?? null,
               };
             }
           )
@@ -92,6 +117,7 @@ export async function POST(request: NextRequest) {
             sessionVersion: callerVer,
             role: target.role,
             departmentId: target.departmentId,
+            doctorId: target.role === "DOCTOR" ? target.doctorId : null,
           };
 
     const token = await signSessionToken({
@@ -111,7 +137,7 @@ export async function POST(request: NextRequest) {
         email: user.email,
         role: switchResult.role,
         active: true,
-        doctorId: switchResult.role === "DOCTOR" ? target.doctorId : null,
+        doctorId: switchResult.doctorId,
         organizationId: target.organizationId,
         facilityId: target.facilityId,
         departmentId: switchResult.departmentId,
@@ -120,6 +146,7 @@ export async function POST(request: NextRequest) {
         ...target,
         role: switchResult.role,
         departmentId: switchResult.departmentId,
+        doctorId: switchResult.doctorId,
       },
     });
   } catch (error) {

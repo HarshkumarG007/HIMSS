@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Activity,
   BedDouble,
@@ -118,9 +118,17 @@ export function AppShell({
 
   const activeFacility = facilities.find((f) => f.facilityId === user.facilityId);
   const tabFacilityId = user.facilityId ?? "";
+  const tabInstanceIdRef = useRef<string>("");
 
   useEffect(() => {
     if (!tabFacilityId) return;
+    if (!tabInstanceIdRef.current) {
+      tabInstanceIdRef.current =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `tab_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    }
+    const tabInstanceId = tabInstanceIdRef.current;
 
     // BroadcastChannel is strictly a UX notification for sibling tabs — NEVER an authorization boundary.
     // Authoritative enforcement happens server-side in src/proxy.ts via X-Expected-Facility-Id.
@@ -130,9 +138,15 @@ export function AppShell({
         : null;
     if (channel) {
       channel.onmessage = (event: MessageEvent<unknown>) => {
-        const msg = event.data as { type?: string; facilityId?: string; facilityLabel?: string } | null;
+        const msg = event.data as {
+          type?: string;
+          facilityId?: string;
+          facilityLabel?: string;
+          senderTabId?: string;
+        } | null;
         if (
           msg?.type === "FACILITY_CHANGED" &&
+          msg.senderTabId !== tabInstanceId &&
           typeof msg.facilityId === "string" &&
           msg.facilityId !== tabFacilityId
         ) {
@@ -198,6 +212,7 @@ export function AppShell({
         const bc = new BroadcastChannel(FACILITY_BROADCAST_CHANNEL);
         bc.postMessage({
           type: "FACILITY_CHANGED",
+          senderTabId: tabInstanceIdRef.current,
           facilityId: nextFacilityId,
           facilityLabel: targetMeta
             ? `${targetMeta.facilityCode} · ${targetMeta.facilityName}`

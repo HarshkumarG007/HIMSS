@@ -163,10 +163,16 @@ describe("Batch E3-A.1 — Cross-Tab Facility Assertion & Demo Login Gate", () =
               active: true,
             })),
           },
+          facility: {
+            findFirst: vi.fn(async () => ({ id: "fac_b" })),
+          },
           facilityMembership: {
             findFirst: vi.fn(async () =>
               txState.membershipActive ? { role: "ADMIN", departmentId: null } : null
             ),
+          },
+          doctor: {
+            findFirst: vi.fn(async () => null),
           },
           auditLog: { create: vi.fn(async () => ({})) },
         })
@@ -218,7 +224,7 @@ describe("Batch E3-A.1 — Cross-Tab Facility Assertion & Demo Login Gate", () =
       path.join(process.cwd(), "src/app/(auth)/login/page.tsx"),
       "utf8"
     );
-    expect(loginPageSrc).toContain('process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === "true"');
+    expect(loginPageSrc).toContain("NEXT_PUBLIC_ENABLE_DEMO_LOGIN");
 
     const appShellSrc = fs.readFileSync(
       path.join(process.cwd(), "src/components/AppShell.tsx"),
@@ -234,6 +240,7 @@ describe("Batch E3-A.1 — Cross-Tab Facility Assertion & Demo Login Gate", () =
     vi.stubEnv("AUTH_SECRET", testSecret);
 
     const mockLookup = vi.fn(async () => []);
+    const mockAuditExec = vi.fn(async () => 1);
     vi.doMock("@/lib/rate-limit", () => ({
       extractClientIp: vi.fn(() => "203.0.113.10"),
       reserveLoginAttempt: vi.fn(async () => undefined),
@@ -242,13 +249,13 @@ describe("Batch E3-A.1 — Cross-Tab Facility Assertion & Demo Login Gate", () =
     vi.doMock("@/lib/prisma", () => ({
       prisma: {
         $queryRaw: mockLookup,
-        $executeRaw: vi.fn(async () => 1),
+        $executeRaw: mockAuditExec,
       },
       withTenantTransaction: vi.fn(),
     }));
 
     const loginRoute = await import("@/app/api/auth/login/route");
-    const makeLoginReq = () =>
+    const makeLoginReq = (email = "admin@hims.demo") =>
       new NextRequest("http://localhost:3000/api/auth/login", {
         method: "POST",
         headers: {
@@ -257,17 +264,24 @@ describe("Batch E3-A.1 — Cross-Tab Facility Assertion & Demo Login Gate", () =
           "x-real-ip": "203.0.113.10",
         },
         body: JSON.stringify({
-          email: "admin@hims.demo",
+          email,
           password: "Admin@1234",
         }),
       });
-    const res = await loginRoute.POST(makeLoginReq());
+    const res = await loginRoute.POST(makeLoginReq("  ADMIN@HIMS.DEMO  "));
     expect(res.status).toBe(401);
     expect(mockLookup).not.toHaveBeenCalled();
+    expect(mockAuditExec).toHaveBeenCalledTimes(1);
+
+    // Subdomain bypass also blocked
+    const resSub = await loginRoute.POST(makeLoginReq("admin@sub.hims.demo"));
+    expect(resSub.status).toBe(401);
+    expect(mockLookup).not.toHaveBeenCalled();
+    expect(mockAuditExec).toHaveBeenCalledTimes(2);
 
     // When explicitly opted in, lookup proceeds past the demo gate
     vi.stubEnv("NEXT_PUBLIC_ENABLE_DEMO_LOGIN", "true");
-    const resOptIn = await loginRoute.POST(makeLoginReq());
+    const resOptIn = await loginRoute.POST(makeLoginReq("admin@hims.demo"));
     expect(resOptIn.status).toBe(401); // mockLookup returns [] (no DB row), proving gate opened
     expect(mockLookup).toHaveBeenCalledTimes(1);
   });
