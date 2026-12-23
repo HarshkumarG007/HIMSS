@@ -1,7 +1,7 @@
 # Batch E3 — External Release Gate & Hospital-Committee Sign-Off Packet
 
 **Repository:** `https://github.com/HarshkumarG007/HIMSS`  
-**Candidate Branch:** `feat/himss-2-clinical-foundation` (local, unpushed — see exact HEAD SHA & E3-E verification counts in [16_PHASE_17_3E_INDEPENDENT_RELEASE_VERIFICATION.md](../audit/16_PHASE_17_3E_INDEPENDENT_RELEASE_VERIFICATION.md) Section 14)  
+**Candidate Branch:** `feat/himss-2-clinical-foundation` (`20` commits already pushed through `8c8e719`; `14` commits `6bd94aa..93529e2` local unpushed prior to draft-PR push — see exact HEAD SHA & E3-E verification counts in [16_PHASE_17_3E_INDEPENDENT_RELEASE_VERIFICATION.md](../audit/16_PHASE_17_3E_INDEPENDENT_RELEASE_VERIFICATION.md) Section 14)
 **Immutable Baseline:** `main` = `06c03ca` · tag `v0.1.0-rc.1` = `083dea5` (peels to `06c03ca`)  
 **Current Overall Release Verdict:** **`FAIL`** *(Mandatory — do NOT onboard real patient PHI or deploy to production until all 6 external gates below pass with independent evidence.)*  
 **Clinical Hazard Status:** **`7 / 7 UNVALIDATED`** (`CH-01`–`CH-07` in [CLINICAL_HAZARD_REGISTER.md](../clinical/CLINICAL_HAZARD_REGISTER.md))  
@@ -14,13 +14,13 @@
 
 | Metric | Value | Notes |
 |---|---|---|
-| **Commits Ahead of `main`** | `32+` (local, unpushed; `33` including Batch E3-E) | Clean history; `main` and `v0.1.0-rc.1` untouched |
-| **Database Migrations** | `27` (additive `#17–#27` on feature branch) | Zero drift (`prisma migrate diff --exit-code`); `12/12` `rollback-*.sql` scripts rehearsed sequentially (`ON_ERROR_STOP=1`) |
+| **Commits Ahead of `main`** | `34` through `93529e2` (`20` pushed @ `8c8e719`, `14` local `6bd94aa..93529e2`) | Clean history (`0` behind `origin/main`); `main` and `v0.1.0-rc.1` untouched |
+| **Database Migrations** | `27` total (`16` already on Neon `production`; delta = **`11` migrations `#17–#27`**) | Zero drift (`prisma migrate diff --exit-code`); `12/12` `rollback-*.sql` scripts rehearsed sequentially (`ON_ERROR_STOP=1`) |
 | **Forced-RLS Tables** | `37` (`ENABLE` + `FORCE ROW LEVEL SECURITY`) | Fails closed when tenant GUCs unset; `3` intentional non-RLS tables (`AuditChainState`, `LoginAttempt`, `_prisma_migrations`) |
 | **PostgreSQL Triggers** | `13` enabled (`tgenabled='O'`) | Includes `trg_audit_log_seal_chain`, `trg_audit_log_immutable`, `trg_audit_log_purge_sync`, and append-only ledger guards |
 | **HTTP Route Handlers** | `103` across `76` `route.ts` files | Exhaustive RBAC matrix parity enforced by `tests/integration/authz-matrix.test.ts` |
-| **Diff Footprint (`main..253f195`)** | `226 files changed, +37,668 / -1,329` | Excludes Batch E3-E final docs/exporter commit |
-| **CI Test Coverage (Rehearsed Locally on PG 18.6 UTC)** | `43` Vitest suites (`207` tests) · `23` real PG suites (`110` tests: `21` owner + `2` `hims_app`-only) · `2` Playwright Chromium E2E suites (incl. `12/12` Hindi responsive sweep) | Verified offline against disposable PG 18.6 UTC cluster; GitHub Actions run pending safe branch push |
+| **Diff Footprint (`main..93529e2`)** | `229` changed files (per `git diff --name-only main..HEAD`) | Includes Batch E3-E exporter/disclosure/docs commits |
+| **CI Test Coverage (Rehearsed Locally on PG 18.6 UTC)** | `43` Vitest suites (`207` tests) · `23` real PG suites (`110` tests: `21` owner + `2` `hims_app`-only) · `2` Playwright Chromium E2E suites (incl. `12/12` Hindi responsive sweep) | Rehearsed cleanly at `93529e2` (`task-12988`, `3m19s`) + `mysql2@3.27.0` override (`AUDIT DEPS OK`) |
 
 ### Major Engineering Milestones Delivered on Branch
 1. **Multi-Tenant RLS & Role Isolation (`ADR-029`):** `Organization` → `Facility` → `Department` → `FacilityMembership`, `withTenantTransaction()`, fail-closed `ENABLE/FORCE ROW LEVEL SECURITY`, `NOBYPASSRLS` runtime role `hims_app`, read-only `hims_audit_reader`, and hardened `SECURITY DEFINER` RPCs (all pinning `search_path=public, pg_temp`).
@@ -47,27 +47,41 @@
 
 ---
 
-## 3. Safe Branch Push & Draft-PR CI Runbook (Zero Prod Risk)
+## 3. Safe Branch Push, Draft-PR CI & Decoupled Merge Runbook
 
-**Preconditions:** Verify GitHub Actions & Vercel branch/deployment settings **before** pushing so the feature branch **cannot** deploy to production or touch Neon `production`.
+**Critical Facts (Live-Verified):**
+- `main` **auto-deploys to Vercel Production** (`himss-portal.vercel.app`), while Neon `production` (`br-snowy-mountain-avv99u0g`) is at **`16` migrations** (`protected: false`, `schedule: []`).
+- **`.github/workflows/ci.yml`** runs **`3` PR jobs** (`verify` incl. `audit:deps`, `pg-verify`, `browser-verify`) on `pull_request: [main]` using disposable UTC `postgres:18` containers. The `release` job is gated strictly on `if: github.ref == 'refs/heads/main'` and does **not** run `scripts/apply-privilege-separation.ts`.
+- Pushing `feat/himss-2-clinical-foundation` triggers **no** GitHub Actions CI, **but DOES trigger a Vercel Preview deployment** (check Preview `DATABASE_URL` points to a non-production Neon branch before exercising Preview write routes).
 
+### A. Non-Production Push & Draft-PR CI Run
 1. **Confirm local clean refs (read-only):**
    - `git status --short` → empty
-   - `git rev-parse main` → `06c03ca...`
-   - `git rev-parse v0.1.0-rc.1^{commit}` → `06c03ca...`
-2. **Confirm Vercel Preview / Git protection:**
-   - Verify `vercel.json` / Vercel Project Settings do **not** promote `feat/himss-2-clinical-foundation` to Production.
-   - Verify `NEXT_PUBLIC_ENABLE_DEMO_LOGIN` is unset (`false`) on Production and Preview if real data is ever attached.
-3. **Confirm GitHub Actions secrets for `pg-staging` (optional nightly) & `verify`/`pg-verify`/`browser-verify`:**
-   - CI `pg-verify` and `browser-verify` spin up disposable `postgres:18` service containers (zero Neon production access).
-   - If enabling `pg-staging`, ensure `PG_STAGING_URL`, `PG_STAGING_APP_TEST_URL`, and `PG_STAGING_AUDIT_READER_URL` point strictly to isolated `himss2-dev` (never `production`).
-4. **Push ONLY the feature branch (never `--force`, never `main`):**
+   - `git merge-base --is-ancestor origin/main HEAD` → exit `0` (`0` behind)
+   - `git rev-parse main` → `06c03ca...` · `git rev-parse v0.1.0-rc.1^{commit}` → `06c03ca...`
+2. **Confirm GitHub Actions secrets for `pg-staging` (optional nightly):**
+   - If enabling `pg-staging`, ensure `PG_STAGING_TEST_DATABASE_URL`, `PG_STAGING_APP_TEST_URL`, and `PG_STAGING_AUDIT_READER_URL` point strictly to isolated `himss2-dev` (never `production`).
+3. **Push ONLY the feature branch (pure fast-forward from `8c8e719`, never `--force`, never `main`):**
    ```powershell
-   git push -u origin feat/himss-2-clinical-foundation
+   git push origin feat/himss-2-clinical-foundation
    ```
-5. **Open a Draft Pull Request** targeting `main` labeled `DO-NOT-MERGE: Batch E3 External Gates Pending`.
-6. **Wait for ALL 4 CI jobs green:** `verify`, `pg-verify` (Pass 1 owner + Pass 2 `hims_app`), `browser-verify` (English + `12/12` Hindi responsive), and `audit:deps`.
-7. **Archive CI Run URL + SHA** into Section 6 sign-off log below. **Do NOT merge to `main` or run production migrations until Gates 1–6 pass.**
+4. **Open a Draft Pull Request** targeting `main` labeled `DO-NOT-MERGE: Batch E3 External Gates Pending`.
+5. **Wait for ALL `3` PR CI jobs green:** `verify` (includes `audit:deps`), `pg-verify` (Pass 1 owner + Pass 2 `hims_app`), and `browser-verify` (English + `12/12` Hindi responsive).
+6. **Archive CI Run URL + SHA** into Section 6 sign-off log below.
+
+### B. Merging to `main` Without Affecting Production (Only After Decoupling BOTH Levers)
+1. **Check GitHub `Settings → Environments → production → Secrets`:** Confirm `MIGRATION_DATABASE_URL` is **unset** (if set to Neon `production`, merging `main` triggers migrations `#17–#27`). Do **not** push an empty commit to `main` before checking this secret.
+2. **Decouple Vercel Production Branch:** Create/push `release/production` at `06c03ca` (`git checkout -b release/production 06c03ca; git push -u origin release/production`), then set Vercel **Project → Settings → Git → Production Branch** to `release/production` and verify directly in Vercel settings (keeps live prod frozen at `06c03ca`; `release/**` runs CI without triggering `release`).
+3. **Enable `main` branch protection** requiring PR + `verify`, `pg-verify`, `browser-verify`.
+4. **Merge via "Create a merge commit" (`--no-ff`, preserving all 34 SHAs)** and tag `v0.2.0-rc.1` (leaving `v0.1.0-rc.1` untouched).
+
+### C. Production Go-Live Sequence (Only After All 6 External Gates Pass)
+1. Enable Neon `production` protection & automated snapshot schedule (`E-M18`) and take a fresh pre-migration snapshot.
+2. Complete Gate 3 (27-migration DR/PITR restore drill on a temporary branch).
+3. Run `npx prisma migrate deploy` with `MIGRATION_DATABASE_URL` (`11` migrations `#17–#27`).
+4. Run **`npx tsx scripts/apply-privilege-separation.ts`** with `MIGRATION_DATABASE_URL` (**without** `--create-local-roles`) — CI's `release` job omits this step.
+5. Run `npm run verify:privileges`, `npm run verify:pg-objects`, `npm run verify:invariants`, and `npm run audit:verify:exports`.
+6. Only then fast-forward `release/production` (or repoint Vercel Production Branch back to `main`) and verify live health/smoke checks.
 
 ---
 

@@ -62,5 +62,8 @@
     "tsx": "^4.23.16",
     "typescript": "^5.8.3",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "mysql2": "^3.27.0"
   }
 }
