@@ -240,6 +240,8 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
       "auth/login/route.ts",
       "auth/logout/route.ts",
       "auth/mfa/challenge/route.ts",
+      "auth/password-reset/request/route.ts",
+      "auth/password-reset/confirm/route.ts",
       "health/route.ts",
       "public/display/[facilityCode]/route.ts",
       "public/queue/[code]/route.ts",

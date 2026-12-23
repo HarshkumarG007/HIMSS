@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Activity, AlertCircle, CheckCircle2, KeyRound, Lock, Mail, ShieldCheck } from "lucide-react";
@@ -233,6 +234,12 @@ export function LoginForm({
             >
               {loading ? "Signing in..." : "Sign In"}
             </button>
+
+            <div className="text-right text-xs">
+              <Link href="/forgot-password" className="font-medium text-teal-700 hover:underline">
+                Forgot password?
+              </Link>
+            </div>
           </form>
         )}
 

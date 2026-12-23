@@ -370,6 +370,7 @@ model User {
   mfaFactor             UserMfaFactor?
   mfaRecoveryCodes      UserMfaRecoveryCode[]
   mfaChallenges         MfaChallenge[]
+  passwordResetTokens   PasswordResetToken[]
   doctorProfiles        Doctor[]
   createdAppointments   Appointment[]        @relation("AppointmentCreatedBy")
   createdAdmissions     Admission[]          @relation("AdmissionCreatedBy")
@@ -1391,4 +1392,22 @@ model MfaChallenge {
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   @@index([userId, purpose, expiresAt], map: "MfaChal_user_purp_exp_idx")
+}
+
+model PasswordResetToken {
+  id            String    @id @default(cuid())
+  userId        String
+  tokenHash     String    @unique(map: "PassReset_hash_key") @db.VarChar(64)
+  requestIp     String
+  attempts      Int       @default(0)
+  maxAttempts   Int       @default(5)
+  expiresAt     DateTime
+  consumedAt    DateTime?
+  invalidatedAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, expiresAt], map: "PassReset_user_exp_idx")
 }

@@ -17,6 +17,8 @@ const CLIENT_FACILITY_HEADER_EXEMPT = new Set([
   "/api/auth/switch-facility",
   "/api/auth/facilities",
   "/api/auth/mfa/challenge",
+  "/api/auth/password-reset/request",
+  "/api/auth/password-reset/confirm",
 ]);
 
 type StaleFacilityListener = (message: string) => void;

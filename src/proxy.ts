@@ -30,6 +30,8 @@ const FACILITY_ASSERTION_EXEMPT_EXACT = new Set([
   "/api/auth/switch-facility",
   "/api/auth/facilities",
   "/api/auth/mfa/challenge",
+  "/api/auth/password-reset/request",
+  "/api/auth/password-reset/confirm",
   "/api/health",
 ]);
 

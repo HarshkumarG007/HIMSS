@@ -90,6 +90,8 @@ const REQUIRED_TENANT_INDEXES = [
   "MfaRecov_user_state_idx",
   "MfaChal_hash_key",
   "MfaChal_user_purp_exp_idx",
+  "PassReset_hash_key",
+  "PassReset_user_exp_idx",
 ] as const;
 
 const REQUIRED_RLS_TABLES = [
@@ -133,6 +135,7 @@ const REQUIRED_RLS_TABLES = [
   "UserMfaFactor",
   "UserMfaRecoveryCode",
   "MfaChallenge",
+  "PasswordResetToken",
 ] as const;
 
 const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [
@@ -246,6 +249,10 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "MfaChal_attempts_bounds",
   "MfaChal_expiry_after_created",
   "MfaChal_single_terminal",
+  "PassReset_hash_hex",
+  "PassReset_attempts_bounds",
+  "PassReset_expiry_after_created",
+  "PassReset_single_terminal",
 ] as const;
 
 const REQUIRED_SEQUENCES = [
@@ -284,6 +291,8 @@ const REQUIRED_FUNCTIONS = [
   "complete_mfa_challenge_recovery",
   "get_user_mfa_secret_for_disable",
   "disable_user_mfa",
+  "request_password_reset_token",
+  "confirm_password_reset_token",
 ] as const;
 
 const REQUIRED_APPEND_ONLY_TRIGGERS = [
@@ -382,7 +391,9 @@ async function main() {
           'complete_mfa_challenge_totp',
           'complete_mfa_challenge_recovery',
           'get_user_mfa_secret_for_disable',
-          'disable_user_mfa'
+          'disable_user_mfa',
+          'request_password_reset_token',
+          'confirm_password_reset_token'
         )
     `,
     prisma.$queryRaw<Array<{ sequencename: string }>>`

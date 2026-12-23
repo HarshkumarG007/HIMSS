@@ -58,6 +58,7 @@ const REQUIRED_RLS_TABLES = [
   "UserMfaFactor",
   "UserMfaRecoveryCode",
   "MfaChallenge",
+  "PasswordResetToken",
 ] as const;
 
 const APPEND_ONLY_TRIGGERS = [

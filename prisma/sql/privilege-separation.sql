@@ -221,6 +221,16 @@ BEGIN
     END LOOP;
   END;
 
+  -- Track 3 / T3.2: Global PasswordResetToken SECURITY DEFINER helpers (0 direct table grants)
+  IF to_regprocedure('public.request_password_reset_token(text,text,text,text,timestamp)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.request_password_reset_token(text,text,text,text,timestamp) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.request_password_reset_token(text,text,text,text,timestamp) TO "hims_app"';
+  END IF;
+  IF to_regprocedure('public.confirm_password_reset_token(text,text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.confirm_password_reset_token(text,text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.confirm_password_reset_token(text,text) TO "hims_app"';
+  END IF;
+
   -- 5) hims_audit_reader: Read-only SELECT strictly on AuditLog & AuditExport (0 PII/PHI/credential tables, 0 sequences, 0 mutations)
   EXECUTE 'GRANT SELECT ON "AuditLog", "AuditExport" TO "hims_audit_reader"';
 END $$;
