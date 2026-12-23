@@ -1,4 +1,4 @@
-import type { NextRequest } from "next/server";
+import { after, type NextRequest } from "next/server";
 import { extractClientIp } from "@/lib/rate-limit";
 import { AUTH_MAX_JSON_BYTES, handleApiError, ok, readJsonBody } from "@/lib/api-response";
 import { requestPasswordReset } from "@/services/password-reset-service";
@@ -14,6 +14,7 @@ export async function POST(request: NextRequest) {
       email,
       clientIp,
       requestOrigin: request.nextUrl.origin,
+      scheduleDelivery: (task) => after(task),
     });
 
     return ok(result);

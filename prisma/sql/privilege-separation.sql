@@ -231,6 +231,16 @@ BEGIN
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.confirm_password_reset_token(text,text) TO "hims_app"';
   END IF;
 
+  -- Track 3.6: Atomic MFA attempt reservation & admin auth artifact invalidation helpers
+  IF to_regprocedure('public.reserve_mfa_challenge_attempt(text,text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.reserve_mfa_challenge_attempt(text,text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.reserve_mfa_challenge_attempt(text,text) TO "hims_app"';
+  END IF;
+  IF to_regprocedure('public.invalidate_user_auth_artifacts(text,boolean,boolean,boolean)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.invalidate_user_auth_artifacts(text,boolean,boolean,boolean) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.invalidate_user_auth_artifacts(text,boolean,boolean,boolean) TO "hims_app"';
+  END IF;
+
   -- 5) hims_audit_reader: Read-only SELECT strictly on AuditLog & AuditExport (0 PII/PHI/credential tables, 0 sequences, 0 mutations)
   EXECUTE 'GRANT SELECT ON "AuditLog", "AuditExport" TO "hims_audit_reader"';
 END $$;

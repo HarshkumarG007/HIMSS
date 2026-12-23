@@ -72,6 +72,7 @@ jobs:
       PHONE_HASH_SECRET: ci-only-phone-hmac-secret-at-least-32-chars
       OTP_HASH_SECRET: ci-only-otp-hmac-secret-at-least-32-chars
       MFA_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      MFA_HMAC_KEY: 11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/himss_ci
       PG_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/himss_ci
       PG_APP_TEST_DATABASE_URL: postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci
@@ -170,6 +171,7 @@ jobs:
           PHONE_HASH_SECRET: ci-only-phone-hmac-secret-at-least-32-chars
           OTP_HASH_SECRET: ci-only-otp-hmac-secret-at-least-32-chars
           MFA_ENCRYPTION_KEY: ${{ secrets.PG_STAGING_MFA_ENCRYPTION_KEY }}
+          MFA_HMAC_KEY: ${{ secrets.PG_STAGING_MFA_HMAC_KEY }}
         run: |
           if [ -z "$PG_TEST_DATABASE_URL" ]; then
             echo "::notice::PG_STAGING_TEST_DATABASE_URL not configured; skipping nightly Neon compatibility run."
@@ -240,7 +242,7 @@ jobs:
 
       - name: Run Playwright browser E2E, responsive (375/768/1280) & WCAG suite against hims_app
         run: |
-          DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PHONE_HASH_SECRET="ci-only-phone-hmac-secret-at-least-32-chars" OTP_HASH_SECRET="ci-only-otp-hmac-secret-at-least-32-chars" MFA_ENCRYPTION_KEY="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" APP_ORIGIN="http://127.0.0.1:3100" TRUSTED_IP_HEADER="x-real-ip" NEXT_PUBLIC_ENABLE_DEMO_LOGIN="true" nohup npx next start -H 127.0.0.1 -p 3100 > /tmp/next-browser-e2e.log 2>&1 &
+          DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PHONE_HASH_SECRET="ci-only-phone-hmac-secret-at-least-32-chars" OTP_HASH_SECRET="ci-only-otp-hmac-secret-at-least-32-chars" MFA_ENCRYPTION_KEY="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" MFA_HMAC_KEY="11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff" APP_ORIGIN="http://127.0.0.1:3100" TRUSTED_IP_HEADER="x-real-ip" COOKIE_SECURE="false" ALLOW_DEMO_PASSWORD_RESET="true" NEXT_PUBLIC_ENABLE_DEMO_LOGIN="true" nohup npx next start -H 127.0.0.1 -p 3100 > /tmp/next-browser-e2e.log 2>&1 &
           NEXT_PID=$!
           trap "kill $NEXT_PID || true" EXIT
           for i in $(seq 1 40); do
@@ -252,6 +254,7 @@ jobs:
           curl -fsS http://127.0.0.1:3100/api/health
           BASE_URL=http://127.0.0.1:3100 BROWSER_E2E_CLIENT_IP=127.0.0.1 python tests/e2e/verify_browser_e2e.py
           BASE_URL=http://127.0.0.1:3100 FACILITY_CODE=MAIN python tests/e2e/verify_hindi_responsive.py
+          BASE_URL=http://127.0.0.1:3100 BROWSER_E2E_CLIENT_IP=127.0.0.1 python tests/e2e/verify_track3_ui.py
 
       - name: Verify database invariants & least-privilege grants post-browser-E2E
         run: |

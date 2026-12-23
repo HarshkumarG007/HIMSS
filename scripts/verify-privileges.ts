@@ -139,7 +139,9 @@ async function main() {
               'get_user_mfa_secret_for_disable',
               'disable_user_mfa',
               'request_password_reset_token',
-              'confirm_password_reset_token'
+              'confirm_password_reset_token',
+              'reserve_mfa_challenge_attempt',
+              'invalidate_user_auth_artifacts'
             )
           ORDER BY routine_name
         `,
@@ -236,6 +238,7 @@ async function main() {
       "get_pending_mfa_secret",
       "get_user_mfa_secret_for_disable",
       "get_user_mfa_status",
+      "invalidate_user_auth_artifacts",
       "list_active_facility_contexts",
       "list_user_facilities",
       "load_session_user_context",
@@ -247,6 +250,7 @@ async function main() {
       "record_anonymous_login_failure",
       "record_mfa_challenge_failure",
       "request_password_reset_token",
+      "reserve_mfa_challenge_attempt",
       "resolve_active_facility_by_code",
       "resolve_kiosk_device",
       "resolve_queue_token_by_code",
@@ -255,7 +259,7 @@ async function main() {
     ].join(",");
     assert(
       appFuncs.map((f) => f.routine_name).join(",") === expectedAppFuncs,
-      `hims_app must hold EXECUTE on all 27 SECURITY DEFINER helpers, got ${JSON.stringify(appFuncs)}`
+      `hims_app must hold EXECUTE on all 29 SECURITY DEFINER helpers, got ${JSON.stringify(appFuncs)}`
     );
     assert(readerFuncs.length === 0, `hims_audit_reader must hold zero function grants: ${JSON.stringify(readerFuncs)}`);
     assert(publicSchema.length === 1, "Failed reading schema privileges");
@@ -306,7 +310,7 @@ async function main() {
     }
 
     console.log(
-      `PRIVILEGES OK: hims_app (38 operational/tenant tables; 10 append-only; 2 deletable; 4 zero-grant auth/MFA tables; ${sequencePrivs.length} USAGE-only sequences; 27 SECURITY DEFINER helpers; 0 _prisma_migrations) & hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
+      `PRIVILEGES OK: hims_app (38 operational/tenant tables; 10 append-only; 2 deletable; 4 zero-grant auth/MFA tables; ${sequencePrivs.length} USAGE-only sequences; 29 SECURITY DEFINER helpers; 0 _prisma_migrations) & hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
     );
   } finally {
     await prisma.$disconnect();

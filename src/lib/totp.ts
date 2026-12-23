@@ -1,4 +1,12 @@
-import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  hkdfSync,
+  randomBytes,
+  timingSafeEqual,
+} from "node:crypto";
 import { serviceUnavailable } from "./errors";
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -6,11 +14,84 @@ const RECOVERY_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"; // unambiguous (no
 const TOTP_PERIOD_SECONDS = 30;
 const TOTP_DIGITS = 6;
 const HEX_KEY_RE = /^[0-9a-fA-F]{64}$/;
-const ENCRYPTED_PAYLOAD_RE = /^v1:([0-9a-f]{24}):([0-9a-f]{32}):([0-9a-f]+)$/;
+const ENCRYPTED_V1_RE = /^v1:([0-9a-f]{24}):([0-9a-f]{32}):([0-9a-f]+)$/;
+const ENCRYPTED_V2_RE = /^v2:([0-9a-f]{24}):([0-9a-f]{32}):([0-9a-f]+)$/;
+
+const MFA_AES_HKDF_SALT = Buffer.from("himss-mfa-aes-salt-v2", "utf8");
+const MFA_HMAC_HKDF_SALT = Buffer.from("himss-mfa-hmac-salt-v1", "utf8");
 
 export const DEFAULT_ADMIN_MFA_GRACE_DAYS = 7;
 
-function getMfaMasterKey(): Buffer {
+export interface TotpAadContext {
+  userId: string;
+  factorId: string;
+  keyVersion?: number;
+}
+
+interface ParsedKeyring {
+  activeVersion: number;
+  keys: Map<number, Buffer>;
+}
+
+/**
+ * Resolves the MFA encryption keyring (F-05).
+ * - If `MFA_ENCRYPTION_KEYS` is set (format `"2:<64-hex>,1:<64-hex>"`), parses strictly,
+ *   rejects malformed/duplicate entries, and selects the highest version (or `MFA_ACTIVE_KEY_VERSION`).
+ * - Otherwise falls back cleanly to single-key `MFA_ENCRYPTION_KEY` as version `1`.
+ * - Never falls back silently to an insecure/hardcoded key.
+ */
+function loadMfaEncryptionKeyring(): ParsedKeyring {
+  const multiRaw = process.env.MFA_ENCRYPTION_KEYS?.trim();
+  const keys = new Map<number, Buffer>();
+
+  if (multiRaw) {
+    for (const entry of multiRaw.split(",")) {
+      const trimmed = entry.trim();
+      if (!trimmed) continue;
+      const sepIdx = trimmed.indexOf(":");
+      if (sepIdx <= 0) {
+        throw serviceUnavailable(
+          "MFA_ENCRYPTION_KEYS entries must follow '<version>:<64-hex-key>' format",
+          "MFA_KEY_NOT_CONFIGURED"
+        );
+      }
+      const verStr = trimmed.slice(0, sepIdx).trim();
+      const hex = trimmed.slice(sepIdx + 1).trim();
+      if (!/^[1-9]\d{0,5}$/.test(verStr) || !HEX_KEY_RE.test(hex)) {
+        throw serviceUnavailable(
+          "MFA_ENCRYPTION_KEYS contains an invalid version or non-64-hex key",
+          "MFA_KEY_NOT_CONFIGURED"
+        );
+      }
+      const version = Number.parseInt(verStr, 10);
+      if (keys.has(version)) {
+        throw serviceUnavailable(
+          `Duplicate key version ${version} in MFA_ENCRYPTION_KEYS`,
+          "MFA_KEY_NOT_CONFIGURED"
+        );
+      }
+      keys.set(version, Buffer.from(hex, "hex"));
+    }
+    if (keys.size === 0) {
+      throw serviceUnavailable(
+        "MFA encryption key is not configured (expected MFA_ENCRYPTION_KEYS or 64-char hex MFA_ENCRYPTION_KEY)",
+        "MFA_KEY_NOT_CONFIGURED"
+      );
+    }
+    const explicitActive = process.env.MFA_ACTIVE_KEY_VERSION?.trim();
+    if (explicitActive) {
+      const parsedActive = Number.parseInt(explicitActive, 10);
+      if (!/^[1-9]\d{0,5}$/.test(explicitActive) || !keys.has(parsedActive)) {
+        throw serviceUnavailable(
+          "MFA_ACTIVE_KEY_VERSION does not match a configured key version",
+          "MFA_KEY_NOT_CONFIGURED"
+        );
+      }
+      return { activeVersion: parsedActive, keys };
+    }
+    return { activeVersion: Math.max(...keys.keys()), keys };
+  }
+
   const raw = process.env.MFA_ENCRYPTION_KEY?.trim();
   if (!raw || !HEX_KEY_RE.test(raw)) {
     throw serviceUnavailable(
@@ -18,11 +99,46 @@ function getMfaMasterKey(): Buffer {
       "MFA_KEY_NOT_CONFIGURED"
     );
   }
+  keys.set(1, Buffer.from(raw, "hex"));
+  return { activeVersion: 1, keys };
+}
+
+function deriveV2AesKey(masterKey: Buffer, keyVersion: number): Buffer {
+  const info = Buffer.from(`himss:totp-aes-256-gcm:v2:${keyVersion}`, "utf8");
+  return Buffer.from(hkdfSync("sha256", masterKey, MFA_AES_HKDF_SALT, info, 32));
+}
+
+function buildV2Aad(userId: string, factorId: string, keyVersion: number): Buffer {
+  if (!userId || !factorId) {
+    throw new Error("userId and factorId are required for v2 MFA ciphertext AAD");
+  }
+  return Buffer.from(`v2|${keyVersion}|${userId}|${factorId}`, "utf8");
+}
+
+function loadMfaHmacKey(envName: "MFA_HMAC_KEY" | "MFA_HMAC_KEY_PREVIOUS"): Buffer | null {
+  const raw = process.env[envName]?.trim();
+  if (!raw) {
+    if (envName === "MFA_HMAC_KEY") {
+      throw serviceUnavailable(
+        "Dedicated MFA_HMAC_KEY is not configured (expected 64-char hex key; never falls back to MFA_ENCRYPTION_KEY)",
+        "MFA_HMAC_KEY_NOT_CONFIGURED"
+      );
+    }
+    return null;
+  }
+  if (!HEX_KEY_RE.test(raw)) {
+    throw serviceUnavailable(
+      `${envName} must be a 64-char hex (256-bit) key`,
+      "MFA_HMAC_KEY_NOT_CONFIGURED"
+    );
+  }
   return Buffer.from(raw, "hex");
 }
 
-function deriveMfaSubkey(domain: string): Buffer {
-  return createHmac("sha256", getMfaMasterKey()).update(domain, "utf8").digest();
+function deriveMfaHmacSubkey(domain: string, baseKey: Buffer): Buffer {
+  return Buffer.from(
+    hkdfSync("sha256", baseKey, MFA_HMAC_HKDF_SALT, Buffer.from(domain, "utf8"), 32)
+  );
 }
 
 export function base32Encode(input: Buffer): string {
@@ -68,33 +184,84 @@ export function generateTotpSecret(): string {
   return base32Encode(randomBytes(20));
 }
 
-/** Encrypts a Base32 TOTP secret using AES-256-GCM with a random 96-bit IV and versioned envelope. */
-export function encryptTotpSecret(base32Secret: string): { ciphertext: string; keyVersion: number } {
-  const key = getMfaMasterKey();
+/**
+ * Encrypts a Base32 TOTP secret using the `v2` AES-256-GCM envelope with:
+ * - HKDF-SHA256 derived per-version encryption key (separated from HMAC key material)
+ * - Random 96-bit IV
+ * - Authenticated Additional Data (AAD) binding `v2|keyVersion|userId|factorId`
+ */
+export function encryptTotpSecret(
+  base32Secret: string,
+  context: { userId: string; factorId: string }
+): { ciphertext: string; keyVersion: number } {
+  const keyring = loadMfaEncryptionKeyring();
+  const keyVersion = keyring.activeVersion;
+  const masterKey = keyring.keys.get(keyVersion)!;
+  const aesKey = deriveV2AesKey(masterKey, keyVersion);
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const cipher = createCipheriv("aes-256-gcm", aesKey, iv);
+  cipher.setAAD(buildV2Aad(context.userId, context.factorId, keyVersion));
   const encrypted = Buffer.concat([cipher.update(base32Secret, "utf8"), cipher.final()]);
   const authTag = cipher.getAuthTag();
   return {
-    ciphertext: `v1:${iv.toString("hex")}:${authTag.toString("hex")}:${encrypted.toString("hex")}`,
-    keyVersion: 1,
+    ciphertext: `v2:${iv.toString("hex")}:${authTag.toString("hex")}:${encrypted.toString("hex")}`,
+    keyVersion,
   };
 }
 
-/** Decrypts a versioned AES-256-GCM TOTP secret envelope; throws on tampering or wrong key. */
-export function decryptTotpSecret(payload: string): string {
-  const match = ENCRYPTED_PAYLOAD_RE.exec(payload);
-  if (!match) {
-    throw new Error("Malformed encrypted MFA secret envelope");
+/**
+ * Decrypts versioned AES-256-GCM TOTP envelopes:
+ * - `v2:` uses HKDF-derived key for `context.keyVersion` + mandatory AAD verification (`userId`, `factorId`, `keyVersion`).
+ * - `v1:` remains strictly read-compatible for legacy pre-Track-3.6 enrolled factors (no AAD, raw master key).
+ * Never silently retries with a different key or ignores AAD failures.
+ */
+export function decryptTotpSecret(payload: string, context: TotpAadContext): string {
+  const keyring = loadMfaEncryptionKeyring();
+  const keyVersion = context.keyVersion ?? 1;
+
+  const v2Match = ENCRYPTED_V2_RE.exec(payload);
+  if (v2Match) {
+    const masterKey = keyring.keys.get(keyVersion);
+    if (!masterKey) {
+      throw serviceUnavailable(
+        `MFA encryption key version ${keyVersion} is not present in keyring`,
+        "MFA_KEY_VERSION_MISSING"
+      );
+    }
+    const aesKey = deriveV2AesKey(masterKey, keyVersion);
+    const iv = Buffer.from(v2Match[1], "hex");
+    const authTag = Buffer.from(v2Match[2], "hex");
+    const ciphertext = Buffer.from(v2Match[3], "hex");
+    const decipher = createDecipheriv("aes-256-gcm", aesKey, iv);
+    decipher.setAAD(buildV2Aad(context.userId, context.factorId, keyVersion));
+    decipher.setAuthTag(authTag);
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
   }
-  const key = getMfaMasterKey();
-  const iv = Buffer.from(match[1], "hex");
-  const authTag = Buffer.from(match[2], "hex");
-  const ciphertext = Buffer.from(match[3], "hex");
-  const decipher = createDecipheriv("aes-256-gcm", key, iv);
-  decipher.setAuthTag(authTag);
-  const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-  return plaintext.toString("utf8");
+
+  const v1Match = ENCRYPTED_V1_RE.exec(payload);
+  if (v1Match) {
+    const legacyKey = keyring.keys.get(keyVersion);
+    if (!legacyKey) {
+      throw serviceUnavailable(
+        `Legacy MFA key version ${keyVersion} is not present in keyring`,
+        "MFA_KEY_VERSION_MISSING"
+      );
+    }
+    const iv = Buffer.from(v1Match[1], "hex");
+    const authTag = Buffer.from(v1Match[2], "hex");
+    const ciphertext = Buffer.from(v1Match[3], "hex");
+    const decipher = createDecipheriv("aes-256-gcm", legacyKey, iv);
+    decipher.setAuthTag(authTag);
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+  }
+
+  throw new Error("Malformed encrypted MFA secret envelope");
+}
+
+export function needsTotpReencryption(payload: string, keyVersion?: number): boolean {
+  const keyring = loadMfaEncryptionKeyring();
+  if (!ENCRYPTED_V2_RE.test(payload)) return true;
+  return (keyVersion ?? 0) !== keyring.activeVersion;
 }
 
 export function computeTotpStep(nowMs = Date.now(), periodSeconds = TOTP_PERIOD_SECONDS): bigint {
@@ -196,11 +363,24 @@ export function normalizeRecoveryCode(raw: string): string {
   return raw.toUpperCase().replace(/[\s-]+/g, "");
 }
 
+function hashWithDomain(domain: string, prefix: string, value: string, baseKey: Buffer): string {
+  const key = deriveMfaHmacSubkey(domain, baseKey);
+  return createHmac("sha256", key).update(`${prefix}:${value}`, "utf8").digest("hex");
+}
+
 export function hashRecoveryCode(raw: string): string {
-  const key = deriveMfaSubkey("himss:mfa-recovery-hmac:v1");
-  return createHmac("sha256", key)
-    .update(`recovery:${normalizeRecoveryCode(raw)}`, "utf8")
-    .digest("hex");
+  const baseKey = loadMfaHmacKey("MFA_HMAC_KEY")!;
+  return hashWithDomain("himss:mfa-recovery-hmac:v1", "recovery", normalizeRecoveryCode(raw), baseKey);
+}
+
+/** Returns active + optional previous HMAC digest candidates during `MFA_HMAC_KEY` rotation. */
+export function hashRecoveryCodeCandidates(raw: string): string[] {
+  const normalized = normalizeRecoveryCode(raw);
+  const current = hashWithDomain("himss:mfa-recovery-hmac:v1", "recovery", normalized, loadMfaHmacKey("MFA_HMAC_KEY")!);
+  const prevKey = loadMfaHmacKey("MFA_HMAC_KEY_PREVIOUS");
+  if (!prevKey) return [current];
+  const prev = hashWithDomain("himss:mfa-recovery-hmac:v1", "recovery", normalized, prevKey);
+  return prev === current ? [current] : [current, prev];
 }
 
 export function generateMfaChallengeToken(): { rawToken: string; tokenHash: string } {
@@ -209,14 +389,23 @@ export function generateMfaChallengeToken(): { rawToken: string; tokenHash: stri
 }
 
 export function hashMfaChallengeToken(rawToken: string): string {
-  const key = deriveMfaSubkey("himss:mfa-challenge-hmac:v1");
-  return createHmac("sha256", key)
-    .update(`challenge:${rawToken.trim()}`, "utf8")
-    .digest("hex");
+  const baseKey = loadMfaHmacKey("MFA_HMAC_KEY")!;
+  return hashWithDomain("himss:mfa-challenge-hmac:v1", "challenge", rawToken.trim(), baseKey);
+}
+
+export function hashMfaChallengeTokenCandidates(rawToken: string): string[] {
+  const trimmed = rawToken.trim();
+  const current = hashWithDomain("himss:mfa-challenge-hmac:v1", "challenge", trimmed, loadMfaHmacKey("MFA_HMAC_KEY")!);
+  const prevKey = loadMfaHmacKey("MFA_HMAC_KEY_PREVIOUS");
+  if (!prevKey) return [current];
+  const prev = hashWithDomain("himss:mfa-challenge-hmac:v1", "challenge", trimmed, prevKey);
+  return prev === current ? [current] : [current, prev];
 }
 
 export function fingerprintMfaKey(): string {
-  return createHash("sha256").update(getMfaMasterKey()).digest("hex").slice(0, 12);
+  const keyring = loadMfaEncryptionKeyring();
+  const active = keyring.keys.get(keyring.activeVersion)!;
+  return `v${keyring.activeVersion}:${createHash("sha256").update(active).digest("hex").slice(0, 12)}`;
 }
 
 export function getAdminMfaGraceDays(): number {

@@ -332,6 +332,14 @@ export async function updateUser(
         }
         const nextRole = input.role ?? effectiveRole;
         const nextActive = input.active ?? effectiveActive;
+        if (
+          (nextActive === false || nextRole !== effectiveRole) &&
+          typeof (tx as { $executeRaw?: unknown }).$executeRaw === "function"
+        ) {
+          await tx.$executeRaw`
+            SELECT public.invalidate_user_auth_artifacts(${id}, true, false, true)
+          `;
+        }
         await tx.auditLog.create({
           data: {
             organizationId: tenant.organizationId,
@@ -423,6 +431,16 @@ export async function updateUser(
           ...(input.active !== undefined ? { active: input.active } : {}),
         },
       });
+    }
+
+    if (
+      shouldRevokeSessions &&
+      typeof (tx as { $executeRaw?: unknown }).$executeRaw === "function"
+    ) {
+      const invalidateResets = input.password !== undefined || input.active === false;
+      await tx.$executeRaw`
+        SELECT public.invalidate_user_auth_artifacts(${id}, true, ${invalidateResets}, false)
+      `;
     }
 
     await tx.auditLog.create({

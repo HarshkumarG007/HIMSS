@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, hkdfSync, randomBytes } from "node:crypto";
 import { serviceUnavailable } from "./errors";
 
 export interface PasswordResetDispatchResult {
@@ -17,23 +17,44 @@ export interface PasswordResetDeliveryProvider {
   }): Promise<PasswordResetDispatchResult>;
 }
 
+const RESET_HMAC_SALT = Buffer.from("himss-password-reset-salt-v1", "utf8");
+const RESET_HMAC_INFO = Buffer.from("himss:password-reset-hmac:v1", "utf8");
+let warnedFallbackResetSecret = false;
+
 function getResetHmacKey(): Buffer {
   const dedicated = process.env.PASSWORD_RESET_HMAC_SECRET?.trim();
-  if (dedicated && dedicated.length >= 32) {
-    return createHmac("sha256", dedicated).update("himss:password-reset-hmac:v1", "utf8").digest();
+  if (dedicated) {
+    // F-06: NEVER silently fall back when a dedicated secret is set too short.
+    if (dedicated.length < 32) {
+      throw serviceUnavailable(
+        "PASSWORD_RESET_HMAC_SECRET must be at least 32 characters long",
+        "PASSWORD_RESET_SECRET_INVALID"
+      );
+    }
+    return Buffer.from(hkdfSync("sha256", Buffer.from(dedicated, "utf8"), RESET_HMAC_SALT, RESET_HMAC_INFO, 32));
   }
+
   const authSecret = process.env.AUTH_SECRET?.trim();
-  if (authSecret && authSecret.length >= 16) {
-    return createHmac("sha256", authSecret).update("himss:password-reset-hmac:v1", "utf8").digest();
+  if (authSecret) {
+    if (process.env.NODE_ENV === "production" && authSecret.length < 32) {
+      throw serviceUnavailable(
+        "AUTH_SECRET must be at least 32 characters long in production for password reset signing",
+        "PASSWORD_RESET_SECRET_INVALID"
+      );
+    }
+    if (authSecret.length >= 16) {
+      if (process.env.NODE_ENV === "production" && !warnedFallbackResetSecret) {
+        warnedFallbackResetSecret = true;
+        console.warn(
+          "[AUTH_CONFIG] Dedicated PASSWORD_RESET_HMAC_SECRET is unset; deriving reset HMAC key via HKDF from AUTH_SECRET."
+        );
+      }
+      return Buffer.from(hkdfSync("sha256", Buffer.from(authSecret, "utf8"), RESET_HMAC_SALT, RESET_HMAC_INFO, 32));
+    }
   }
-  if (process.env.NODE_ENV === "production") {
-    throw serviceUnavailable(
-      "Password reset signing secret is not configured",
-      "PASSWORD_RESET_SECRET_NOT_CONFIGURED"
-    );
-  }
+
   throw serviceUnavailable(
-    "Set PASSWORD_RESET_HMAC_SECRET (or AUTH_SECRET) to enable password reset hashing",
+    "Set PASSWORD_RESET_HMAC_SECRET (32+ chars) or AUTH_SECRET (32+ chars in prod) to enable password reset hashing",
     "PASSWORD_RESET_SECRET_NOT_CONFIGURED"
   );
 }
@@ -92,6 +113,7 @@ class ResendPasswordResetProvider implements PasswordResetDeliveryProvider {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       redirect: "error",
+      signal: AbortSignal.timeout(5_000),
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
         "Content-Type": "application/json",
@@ -144,6 +166,58 @@ export function getPasswordResetDeliveryProvider(): PasswordResetDeliveryProvide
   return new DemoNoopPasswordResetProvider();
 }
 
+/**
+ * Validates and parses the configured `APP_ORIGIN` (F-02 / F-10.10):
+ * - In production, `APP_ORIGIN` must be present and valid `https:` (loopback `http://127.0.0.1`
+ *   or `http://localhost` is allowed strictly when `COOKIE_SECURE=false` for local E2E).
+ */
+export function resolveResetBaseOrigin(fallbackOrigin?: string): string {
+  const configured = process.env.APP_ORIGIN?.split(",")[0]?.trim();
+  if (configured) {
+    let parsed: URL;
+    try {
+      parsed = new URL(configured);
+    } catch {
+      throw serviceUnavailable(
+        "APP_ORIGIN is malformed for password reset links",
+        "APP_ORIGIN_NOT_CONFIGURED"
+      );
+    }
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      throw serviceUnavailable(
+        "APP_ORIGIN must use https: (or loopback http: only with COOKIE_SECURE=false)",
+        "APP_ORIGIN_NOT_CONFIGURED"
+      );
+    }
+    if (process.env.NODE_ENV === "production" && parsed.protocol !== "https:") {
+      const isLoopback =
+        parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
+      if (!(isLoopback && process.env.COOKIE_SECURE === "false")) {
+        throw serviceUnavailable(
+          "APP_ORIGIN must use https: in production password reset links",
+          "APP_ORIGIN_NOT_CONFIGURED"
+        );
+      }
+    }
+    return parsed.origin;
+  }
+
+  // Prevent Host-header poisoning in production reset emails.
+  if (process.env.NODE_ENV === "production") {
+    throw serviceUnavailable(
+      "APP_ORIGIN must be explicitly configured for production password reset links",
+      "APP_ORIGIN_NOT_CONFIGURED"
+    );
+  }
+  if (!fallbackOrigin) {
+    throw serviceUnavailable(
+      "Unable to resolve origin for password reset link",
+      "APP_ORIGIN_NOT_CONFIGURED"
+    );
+  }
+  return new URL(fallbackOrigin).origin;
+}
+
 export function assertPasswordResetDeliveryReady(): PasswordResetDeliveryProvider {
   const provider = getPasswordResetDeliveryProvider();
   if (provider instanceof UnconfiguredProductionPasswordResetProvider) {
@@ -152,24 +226,17 @@ export function assertPasswordResetDeliveryReady(): PasswordResetDeliveryProvide
       "PASSWORD_RESET_DELIVERY_NOT_CONFIGURED"
     );
   }
+  // F-02: Validate APP_ORIGIN AND HMAC signing secret BEFORE rate-limit/DB mutations so
+  // broken configuration fails uniformly for ALL emails (zero account-enumeration oracle).
+  if (process.env.NODE_ENV === "production") {
+    resolveResetBaseOrigin();
+  }
   return provider;
 }
 
 export function buildPasswordResetUrl(rawToken: string, fallbackOrigin: string): string {
-  const configured = process.env.APP_ORIGIN?.split(",")[0]?.trim();
-  if (configured && /^https?:\/\//i.test(configured)) {
-    const url = new URL("/reset-password", configured);
-    url.searchParams.set("token", rawToken);
-    return url.toString();
-  }
-  // Prevent Host-header poisoning in production reset emails.
-  if (process.env.NODE_ENV === "production") {
-    throw serviceUnavailable(
-      "APP_ORIGIN must be explicitly configured for production password reset links",
-      "APP_ORIGIN_NOT_CONFIGURED"
-    );
-  }
-  const url = new URL("/reset-password", fallbackOrigin);
+  const origin = resolveResetBaseOrigin(fallbackOrigin);
+  const url = new URL("/reset-password", origin);
   url.searchParams.set("token", rawToken);
   return url.toString();
 }

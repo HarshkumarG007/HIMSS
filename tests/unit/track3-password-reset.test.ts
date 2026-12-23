@@ -42,6 +42,7 @@ describe("Track 3 / T3.2 — Password Reset Crypto, Prod Fail-Closed Delivery & 
     expect(() => assertPasswordResetDeliveryReady()).toThrow(/not configured for production/i);
 
     process.env.ALLOW_DEMO_PASSWORD_RESET = "true";
+    process.env.APP_ORIGIN = "https://portal.hospital.org";
     expect(getPasswordResetDeliveryProvider().name).toBe("DEMO_NOOP");
   });
 

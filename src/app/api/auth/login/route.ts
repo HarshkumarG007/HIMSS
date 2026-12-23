@@ -198,11 +198,9 @@ export async function POST(request: NextRequest) {
       throw forbidden("Account has no active membership for the requested facility");
     }
 
-    await clearLoginFailures(clientIp, email);
-
-    // Track 3 / T3.1: Enforce MFA before issuing any session cookie.
-    // - Enrolled users -> single-use LOGIN_MFA challenge (no session cookie yet).
-    // - ADMIN past enrollment grace period -> ENROLL_REQUIRED challenge (no session cookie yet).
+    // Track 3 / T3.1 + Track 3.6 / F-01: Enforce MFA before issuing any session cookie.
+    // Do NOT clear login failure buckets before MFA completes — otherwise one IP holding a
+    // compromised password could repeatedly mint fresh challenges.
     const mfaStatus = await getUserMfaStatus(user.user_id, selectedMembership.role);
     if (mfaStatus.mfaEnabled || mfaStatus.overdue) {
       const purpose = mfaStatus.mfaEnabled ? "LOGIN_MFA" : "ENROLL_REQUIRED";
@@ -212,6 +210,7 @@ export async function POST(request: NextRequest) {
         facilityId: selectedMembership.facilityId,
         role: selectedMembership.role,
         purpose,
+        clientIp,
       });
       return ok({
         mfaRequired: true,
@@ -221,6 +220,8 @@ export async function POST(request: NextRequest) {
         expiresAt: challenge.expiresAt,
       });
     }
+
+    await clearLoginFailures(clientIp, email);
 
     await withTenantTransaction(
       {

@@ -31,7 +31,12 @@ export async function POST() {
               data: { sessionVersion: { increment: 1 } },
             });
           }
-        ).catch(() => {});
+        ).catch(() => {
+          // F-09: Surface failed sessionVersion revocation without leaking secrets/tokens.
+          console.error("[SESSION_REVOKE_ALERT] Failed to increment sessionVersion on logout", {
+            userId: payload.sub,
+          });
+        });
       }
     }
 

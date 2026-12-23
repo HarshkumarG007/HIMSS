@@ -125,9 +125,10 @@ def main() -> int:
         status_text = page.get_by_role("status").inner_text()
         assert_true("If an active account matches" in status_text, f"Unexpected reset status: {status_text}")
 
-        # 3. /reset-password responsive check
-        log("Checking /reset-password responsive layout")
+        # 3. /reset-password responsive check + F-10.2 URL token scrubbing
+        log("Checking /reset-password responsive layout and URL token scrubbing")
         page.goto(f"{BASE_URL}/reset-password?token=invalid_preview_token_1234567890", wait_until="networkidle")
+        page.wait_for_function("window.location.search === ''")
         check_responsive_overflow(page, "/reset-password")
 
         # 4. Sign in as admin@hims.demo (within grace period) and check /settings/security MFA QR UI

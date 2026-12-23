@@ -61,6 +61,9 @@ describe("Track 3 / T3.2 — Secure Self-Service Password Reset (Real PG 18 UTC)
     process.env.MFA_ENCRYPTION_KEY =
       process.env.MFA_ENCRYPTION_KEY ||
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    process.env.MFA_HMAC_KEY =
+      process.env.MFA_HMAC_KEY ||
+      "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff";
     process.env.AUTH_SECRET =
       process.env.AUTH_SECRET || "local-track3-auth-secret-at-least-32-chars";
 

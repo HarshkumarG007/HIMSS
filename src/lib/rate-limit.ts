@@ -494,6 +494,68 @@ export async function reserveLoginAttempt(
 }
 
 /**
+ * Reusable atomic multi-bucket rate limiter backed by `LoginAttempt` (Track 3.6 / F-01).
+ * Increments every bucket atomically and throws 429 when any bucket exceeds `limit` within `windowMs`.
+ */
+export async function enforceRateLimitBuckets(
+  buckets: Array<{ key: string; limit: number }>,
+  windowMs: number,
+  errorMessage: string,
+  now: Date = new Date()
+): Promise<void> {
+  if (!hasLoginAttemptTable() || typeof prisma.$queryRaw !== "function") {
+    return;
+  }
+  const windowCutoff = new Date(now.getTime() - windowMs);
+  for (const bucket of buckets) {
+    const rows = await prisma.$queryRaw<Array<{ failures: number }>>`
+      INSERT INTO "LoginAttempt" ("key", "failures", "windowStart", "lockedUntil", "updatedAt")
+      VALUES (${bucket.key}, 1, ${now}::timestamp(3), NULL, ${now}::timestamp(3))
+      ON CONFLICT ("key") DO UPDATE SET
+        "failures" = CASE
+          WHEN "LoginAttempt"."windowStart" < ${windowCutoff}::timestamp(3) THEN 1
+          ELSE "LoginAttempt"."failures" + 1
+        END,
+        "windowStart" = CASE
+          WHEN "LoginAttempt"."windowStart" < ${windowCutoff}::timestamp(3) THEN ${now}::timestamp(3)
+          ELSE "LoginAttempt"."windowStart"
+        END,
+        "updatedAt" = ${now}::timestamp(3)
+      RETURNING "failures"
+    `;
+    const attempts = Number(rows[0]?.failures ?? 0);
+    if (attempts > bucket.limit) {
+      throw tooManyRequests(errorMessage, Math.ceil(windowMs / 1000));
+    }
+  }
+}
+
+/** Rejects with 429 if an existing failure bucket has already reached `limit` inside `windowMs`. */
+export async function checkRateLimitBucket(
+  key: string,
+  limit: number,
+  windowMs: number,
+  errorMessage: string,
+  now: Date = new Date()
+): Promise<void> {
+  if (!hasLoginAttemptTable()) return;
+  const existing = await prisma.loginAttempt.findUnique({
+    where: { key },
+    select: { failures: true, windowStart: true },
+  });
+  if (!existing) return;
+  const windowCutoff = now.getTime() - windowMs;
+  if (existing.windowStart.getTime() >= windowCutoff && existing.failures >= limit) {
+    throw tooManyRequests(errorMessage, Math.ceil(windowMs / 1000));
+  }
+}
+
+export async function clearRateLimitBucket(key: string): Promise<void> {
+  if (!hasLoginAttemptTable()) return;
+  await prisma.loginAttempt.deleteMany({ where: { key } });
+}
+
+/**
  * Enforces an IP-keyed rate limit for unauthenticated public routes.
  * Fails closed (`503 PROXY_IP_NOT_CONFIGURED`) in production when client IP cannot be verified.
  */

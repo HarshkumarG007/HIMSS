@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { clearSessionCookie } from "@/lib/auth";
 import { extractClientIp } from "@/lib/rate-limit";
 import { AUTH_MAX_JSON_BYTES, handleApiError, ok, readJsonBody } from "@/lib/api-response";
 import { confirmPasswordReset } from "@/services/password-reset-service";
@@ -16,6 +17,8 @@ export async function POST(request: NextRequest) {
       clientIp,
     });
 
+    // F-09: Proactively clear browser session cookies alongside server-side sessionVersion bump.
+    await clearSessionCookie();
     return ok(result);
   } catch (error) {
     return handleApiError(error);

@@ -48,6 +48,9 @@ describe("Track 3 / T3.1 — Encrypted TOTP STAFF_MFA (Real PG 18 UTC, Forced RL
     process.env.MFA_ENCRYPTION_KEY =
       process.env.MFA_ENCRYPTION_KEY ||
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    process.env.MFA_HMAC_KEY =
+      process.env.MFA_HMAC_KEY ||
+      "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff";
     process.env.AUTH_SECRET =
       process.env.AUTH_SECRET || "local-track3-auth-secret-at-least-32-chars";
 
@@ -152,9 +155,9 @@ describe("Track 3 / T3.1 — Encrypted TOTP STAFF_MFA (Real PG 18 UTC, Forced RL
     const enrolled = await beginMfaEnrollment({ actor: null, challengeToken: enrollToken });
     expect(enrolled.qr.path.startsWith("M")).toBe(true);
 
-    // Owner check: DB holds AES-256-GCM envelope only — never plaintext secret
+    // Owner check: DB holds AES-256-GCM v2 AAD-bound envelope only — never plaintext secret
     const factorRow = await ownerPrisma.userMfaFactor.findUniqueOrThrow({ where: { userId: adminUser.id } });
-    expect(factorRow.encryptedSecret).toMatch(/^v1:[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/);
+    expect(factorRow.encryptedSecret).toMatch(/^v2:[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/);
     expect(factorRow.encryptedSecret).not.toContain(enrolled.secret);
     expect(factorRow.enabled).toBe(false);
 
@@ -260,7 +263,7 @@ describe("Track 3 / T3.1 — Encrypted TOTP STAFF_MFA (Real PG 18 UTC, Forced RL
         code: nextCode,
         clientIp: "127.0.0.1",
       })
-    ).rejects.toMatchObject({ statusCode: 401 });
+    ).rejects.toMatchObject({ statusCode: 429 });
 
     // Disable requires correct password + valid unused recovery code / fresh TOTP and bumps sessionVersion
     const beforeDisable = await ownerPrisma.user.findUniqueOrThrow({ where: { id: doctorUser.id } });

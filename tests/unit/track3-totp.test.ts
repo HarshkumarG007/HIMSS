@@ -17,17 +17,22 @@ import {
 
 const TEST_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const OTHER_KEY = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+const TEST_HMAC_KEY = "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff";
 
 describe("Track 3 / T3.1 — RFC 6238 TOTP, AES-256-GCM Encryption, QR & Policy", () => {
   const prevKey = process.env.MFA_ENCRYPTION_KEY;
+  const prevHmac = process.env.MFA_HMAC_KEY;
 
   beforeEach(() => {
     process.env.MFA_ENCRYPTION_KEY = TEST_KEY;
+    process.env.MFA_HMAC_KEY = TEST_HMAC_KEY;
   });
 
   afterEach(() => {
     if (prevKey === undefined) delete process.env.MFA_ENCRYPTION_KEY;
     else process.env.MFA_ENCRYPTION_KEY = prevKey;
+    if (prevHmac === undefined) delete process.env.MFA_HMAC_KEY;
+    else process.env.MFA_HMAC_KEY = prevHmac;
   });
 
   it("matches RFC 6238 Appendix B SHA-1 test vector (t=59 -> step 1 -> 287082) modulo 6 digits", () => {
@@ -67,22 +72,23 @@ describe("Track 3 / T3.1 — RFC 6238 TOTP, AES-256-GCM Encryption, QR & Policy"
     });
   });
 
-  it("encrypts/decrypts TOTP secrets via versioned AES-256-GCM, rejects tampering/wrong key, and fails closed without key", () => {
+  it("encrypts/decrypts TOTP secrets via versioned v2 AAD-bound AES-256-GCM, rejects tampering/wrong key/AAD, and fails closed without key", () => {
     const secret = generateTotpSecret();
-    const enc = encryptTotpSecret(secret);
-    expect(enc.ciphertext).toMatch(/^v1:[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/);
+    const ctx = { userId: "usr_1", factorId: "mfaf_1" };
+    const enc = encryptTotpSecret(secret, ctx);
+    expect(enc.ciphertext).toMatch(/^v2:[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/);
     expect(enc.ciphertext).not.toContain(secret);
-    expect(decryptTotpSecret(enc.ciphertext)).toBe(secret);
+    expect(decryptTotpSecret(enc.ciphertext, { ...ctx, keyVersion: enc.keyVersion })).toBe(secret);
 
     const flipped =
       enc.ciphertext.slice(0, -1) + (enc.ciphertext.endsWith("0") ? "1" : "0");
-    expect(() => decryptTotpSecret(flipped)).toThrow();
+    expect(() => decryptTotpSecret(flipped, { ...ctx, keyVersion: enc.keyVersion })).toThrow();
 
     process.env.MFA_ENCRYPTION_KEY = OTHER_KEY;
-    expect(() => decryptTotpSecret(enc.ciphertext)).toThrow();
+    expect(() => decryptTotpSecret(enc.ciphertext, { ...ctx, keyVersion: enc.keyVersion })).toThrow();
 
     delete process.env.MFA_ENCRYPTION_KEY;
-    expect(() => encryptTotpSecret(secret)).toThrow(/MFA encryption key is not configured/);
+    expect(() => encryptTotpSecret(secret, ctx)).toThrow(/MFA encryption key is not configured/);
   });
 
   it("generates local zero-network QR SVG path for short and very long emails within ISO Version 6 capacity", () => {

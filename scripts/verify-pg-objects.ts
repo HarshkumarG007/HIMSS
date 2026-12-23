@@ -293,6 +293,8 @@ const REQUIRED_FUNCTIONS = [
   "disable_user_mfa",
   "request_password_reset_token",
   "confirm_password_reset_token",
+  "reserve_mfa_challenge_attempt",
+  "invalidate_user_auth_artifacts",
 ] as const;
 
 const REQUIRED_APPEND_ONLY_TRIGGERS = [
@@ -393,7 +395,9 @@ async function main() {
           'get_user_mfa_secret_for_disable',
           'disable_user_mfa',
           'request_password_reset_token',
-          'confirm_password_reset_token'
+          'confirm_password_reset_token',
+          'reserve_mfa_challenge_attempt',
+          'invalidate_user_auth_artifacts'
         )
     `,
     prisma.$queryRaw<Array<{ sequencename: string }>>`

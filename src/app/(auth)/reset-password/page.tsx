@@ -2,13 +2,20 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Activity, AlertCircle, CheckCircle2, Lock } from "lucide-react";
 
 function ResetPasswordInner() {
   const searchParams = useSearchParams();
-  const initialToken = searchParams.get("token") ?? "";
+  const [initialToken] = useState(() => searchParams.get("token") ?? "");
   const [token, setToken] = useState(initialToken);
+
+  // F-10.2: Scrub one-time reset token from browser URL/history after capturing in component state.
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.location.search.includes("token=")) {
+      window.history.replaceState(null, "", "/reset-password");
+    }
+  }, []);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [busy, setBusy] = useState(false);

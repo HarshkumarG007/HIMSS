@@ -115,20 +115,23 @@ export interface SessionPayload {
   mfa?: boolean;
 }
 
-/** Resolves the HS256 JWT signing key from `AUTH_SECRET` with production length safeguards. */
+/** Resolves the HS256 JWT signing key from `AUTH_SECRET` with fail-closed production length enforcement (F-06). */
 export function getJwtSecretKey(): Uint8Array {
-  const secret = process.env.AUTH_SECRET;
+  const secret = process.env.AUTH_SECRET?.trim();
   if (!secret) {
     if (process.env.NODE_ENV === "production") {
       throw new Error("AUTH_SECRET environment variable must be configured");
     }
     return new TextEncoder().encode("hims-local-dev-only-secret-change-me");
   }
+  if (process.env.NODE_ENV === "production" && secret.length < 32) {
+    throw new Error("AUTH_SECRET must be at least 32 characters long in production");
+  }
   if (secret.length < 16) {
     throw new Error("AUTH_SECRET must be at least 16 characters long");
   }
   if (
-    process.env.NODE_ENV === "production" &&
+    process.env.NODE_ENV !== "production" &&
     secret.length < 32 &&
     !warnedShortSecret
   ) {
@@ -174,6 +177,12 @@ export async function verifySessionToken(
       typeof payload.role !== "string" ||
       (payload.role !== "ADMIN" && payload.role !== "RECEPTION" && payload.role !== "DOCTOR") ||
       typeof payload.name !== "string"
+    ) {
+      return null;
+    }
+    if (
+      payload.ver !== undefined &&
+      (typeof payload.ver !== "number" || !Number.isInteger(payload.ver) || payload.ver < 1)
     ) {
       return null;
     }

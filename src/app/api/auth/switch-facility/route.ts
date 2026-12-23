@@ -90,6 +90,64 @@ export async function POST(request: NextRequest) {
                       select: { id: true },
                     })
                   : null;
+              // Track 3.6 / F-09 + P1-1: Evaluate MFA policy BEFORE writing FACILITY_SWITCHED audit.
+              // Denied attempts record FACILITY_SWITCH_DENIED and return cleanly so the audit commits.
+              const mfaStatus = await getUserMfaStatus(user.id, liveMembership.role);
+              if (mfaStatus.mfaEnabled && callerPayload.mfa !== true) {
+                await tx.auditLog.create({
+                  data: {
+                    organizationId: target.organizationId,
+                    facilityId: target.facilityId,
+                    actorUserId: user.id,
+                    action: "FACILITY_SWITCH_DENIED",
+                    entityType: "Facility",
+                    entityId: target.facilityId,
+                    details: {
+                      fromFacilityId: user.facilityId ?? null,
+                      toFacilityId: target.facilityId,
+                      facilityCode: target.facilityCode,
+                      role: liveMembership.role,
+                      reason: "MFA_REQUIRED",
+                    },
+                  },
+                });
+                return {
+                  denied:
+                    "Two-factor authentication is required for this facility. Sign out and sign in with MFA.",
+                  sessionVersion: row.sessionVersion ?? 1,
+                  role: liveMembership.role,
+                  departmentId: liveMembership.departmentId,
+                  doctorId: liveDoctor?.id ?? null,
+                };
+              }
+              if (mfaStatus.overdue) {
+                await tx.auditLog.create({
+                  data: {
+                    organizationId: target.organizationId,
+                    facilityId: target.facilityId,
+                    actorUserId: user.id,
+                    action: "FACILITY_SWITCH_DENIED",
+                    entityType: "Facility",
+                    entityId: target.facilityId,
+                    details: {
+                      fromFacilityId: user.facilityId ?? null,
+                      toFacilityId: target.facilityId,
+                      facilityCode: target.facilityCode,
+                      role: liveMembership.role,
+                      reason: "MFA_ENROLLMENT_OVERDUE",
+                    },
+                  },
+                });
+                return {
+                  denied:
+                    "Administrator MFA enrollment is required before accessing this facility. Enroll in Security Settings or sign in again.",
+                  sessionVersion: row.sessionVersion ?? 1,
+                  role: liveMembership.role,
+                  departmentId: liveMembership.departmentId,
+                  doctorId: liveDoctor?.id ?? null,
+                };
+              }
+
               await tx.auditLog.create({
                 data: {
                   organizationId: target.organizationId,
@@ -107,6 +165,7 @@ export async function POST(request: NextRequest) {
                 },
               });
               return {
+                denied: null as string | null,
                 sessionVersion: row.sessionVersion ?? 1,
                 role: liveMembership.role,
                 departmentId: liveMembership.departmentId,
@@ -115,21 +174,25 @@ export async function POST(request: NextRequest) {
             }
           )
         : {
+            denied: null as string | null,
             sessionVersion: callerVer,
             role: target.role,
             departmentId: target.departmentId,
             doctorId: target.role === "DOCTOR" ? target.doctorId : null,
           };
 
-    // Track 3 Security Fix (P1-1): Re-evaluate MFA policy for the target facility role before
-    // minting a new session JWT so a multi-facility user cannot log in as a non-ADMIN in Facility B
-    // and switch into an MFA-mandatory or MFA-protected ADMIN role in Facility A without MFA.
-    const mfaStatus = await getUserMfaStatus(user.id, switchResult.role);
-    if (mfaStatus.mfaEnabled && callerPayload.mfa !== true) {
-      throw forbidden("Two-factor authentication is required for this facility. Sign out and sign in with MFA.");
+    if (switchResult.denied) {
+      throw forbidden(switchResult.denied);
     }
-    if (mfaStatus.overdue) {
-      throw forbidden("Administrator MFA enrollment is required before accessing this facility. Enroll in Security Settings or sign in again.");
+
+    if (typeof (prisma as unknown as { $queryRaw?: unknown }).$queryRaw !== "function") {
+      const mfaStatus = await getUserMfaStatus(user.id, switchResult.role);
+      if (mfaStatus.mfaEnabled && callerPayload.mfa !== true) {
+        throw forbidden("Two-factor authentication is required for this facility. Sign out and sign in with MFA.");
+      }
+      if (mfaStatus.overdue) {
+        throw forbidden("Administrator MFA enrollment is required before accessing this facility. Enroll in Security Settings or sign in again.");
+      }
     }
 
     const token = await signSessionToken({

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { prisma, withTenantTransaction } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
-import { assertClientIpForRateLimit } from "@/lib/rate-limit";
+import { assertClientIpForRateLimit, enforceRateLimitBuckets } from "@/lib/rate-limit";
 import {
   assertPasswordResetDeliveryReady,
   buildPasswordResetUrl,
@@ -9,7 +9,7 @@ import {
   hashPasswordResetToken,
   type PasswordResetDeliveryProvider,
 } from "@/lib/password-reset-delivery";
-import { tooManyRequests, unauthorized } from "@/lib/errors";
+import { unauthorized } from "@/lib/errors";
 
 export const PASSWORD_RESET_TTL_MS = 15 * 60 * 1000; // 15 minutes
 export const PASSWORD_RESET_MAX_PER_IP = 10;
@@ -20,55 +20,15 @@ export const PASSWORD_RESET_WINDOW_MS = 15 * 60 * 1000;
 export const ENUMERATION_FREE_RESET_MESSAGE =
   "If an active account matches that email, a password reset link has been sent.";
 
-async function reserveRateLimitBuckets(
-  buckets: Array<{ key: string; limit: number }>,
-  errorMessage: string
-): Promise<void> {
-  const loginAttempt = (
-    prisma as unknown as {
-      loginAttempt?: {
-        upsert?: unknown;
-      };
-    }
-  ).loginAttempt;
-  if (!loginAttempt?.upsert || typeof prisma.$queryRaw !== "function") {
-    return;
-  }
-
-  const now = new Date();
-  const windowCutoff = new Date(now.getTime() - PASSWORD_RESET_WINDOW_MS);
-
-  for (const bucket of buckets) {
-    const rows = await prisma.$queryRaw<Array<{ failures: number }>>`
-      INSERT INTO "LoginAttempt" ("key", "failures", "windowStart", "lockedUntil", "updatedAt")
-      VALUES (${bucket.key}, 1, ${now}, NULL, ${now})
-      ON CONFLICT ("key") DO UPDATE SET
-        "failures" = CASE
-          WHEN "LoginAttempt"."windowStart" < ${windowCutoff} THEN 1
-          ELSE "LoginAttempt"."failures" + 1
-        END,
-        "windowStart" = CASE
-          WHEN "LoginAttempt"."windowStart" < ${windowCutoff} THEN ${now}
-          ELSE "LoginAttempt"."windowStart"
-        END,
-        "updatedAt" = ${now}
-      RETURNING "failures"
-    `;
-    const attempts = Number(rows[0]?.failures ?? 0);
-    if (attempts > bucket.limit) {
-      throw tooManyRequests(errorMessage, Math.ceil(PASSWORD_RESET_WINDOW_MS / 1000));
-    }
-  }
-}
-
 async function reservePasswordResetRateLimit(ip: string, email: string): Promise<void> {
   assertClientIpForRateLimit(ip);
   const cleanEmail = email.trim().toLowerCase();
-  await reserveRateLimitBuckets(
+  await enforceRateLimitBuckets(
     [
       { key: `pwreset:ip:${ip}`, limit: PASSWORD_RESET_MAX_PER_IP },
       { key: `pwreset:email:${cleanEmail}`, limit: PASSWORD_RESET_MAX_PER_EMAIL },
     ],
+    PASSWORD_RESET_WINDOW_MS,
     "Too many password reset requests. Please try again later."
   );
 }
@@ -86,12 +46,14 @@ export async function requestPasswordReset(params: {
   clientIp: string;
   requestOrigin: string;
   providerOverride?: PasswordResetDeliveryProvider;
+  scheduleDelivery?: (task: () => Promise<void>) => void;
 }): Promise<{ accepted: true; message: string }> {
-  // Fail closed in production BEFORE rate-limit/DB work when no real delivery provider exists.
+  // F-02: Fail closed BEFORE rate-limit/DB mutations when provider, APP_ORIGIN, or signing key is broken.
   const provider = params.providerOverride ?? assertPasswordResetDeliveryReady();
+  const { rawToken, tokenHash } = generatePasswordResetToken();
+  const resetUrl = buildPasswordResetUrl(rawToken, params.requestOrigin);
   await reservePasswordResetRateLimit(params.clientIp, params.email);
 
-  const { rawToken, tokenHash } = generatePasswordResetToken();
   const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MS);
   const resetId = `pwr_${randomUUID().replace(/-/g, "").slice(0, 24)}`;
 
@@ -107,37 +69,58 @@ export async function requestPasswordReset(params: {
   `;
   const target = rows[0];
   if (target) {
-    const resetUrl = buildPasswordResetUrl(rawToken, params.requestOrigin);
-    await provider.sendResetLink({
-      toEmail: target.user_email,
-      recipientName: target.user_name,
-      resetUrl,
-      expiresAt,
-    });
-    if (target.primary_org_id && target.primary_fac_id) {
-      await withTenantTransaction(
-        {
-          organizationId: target.primary_org_id,
-          facilityId: target.primary_fac_id,
-          userId: target.user_id,
-        },
-        async (tx) => {
-          await tx.auditLog.create({
-            data: {
-              organizationId: target.primary_org_id!,
-              facilityId: target.primary_fac_id!,
-              actorUserId: target.user_id,
-              action: "PASSWORD_RESET_REQUESTED",
-              entityType: "User",
-              entityId: target.user_id,
-              details: {
-                provider: provider.name,
-                ip: params.clientIp,
-              },
+    const dispatchAndAudit = async () => {
+      let delivered = false;
+      try {
+        const dispatch = await provider.sendResetLink({
+          toEmail: target.user_email,
+          recipientName: target.user_name,
+          resetUrl,
+          expiresAt,
+        });
+        delivered = Boolean(dispatch.delivered);
+      } catch {
+        // F-02: Never surface provider errors strictly for active accounts (prevents enumeration).
+        console.error("[PASSWORD_RESET_DELIVERY_FAILED]", { provider: provider.name });
+      }
+      if (target.primary_org_id && target.primary_fac_id) {
+        try {
+          await withTenantTransaction(
+            {
+              organizationId: target.primary_org_id,
+              facilityId: target.primary_fac_id,
+              userId: target.user_id,
             },
-          });
+            async (tx) => {
+              await tx.auditLog.create({
+                data: {
+                  organizationId: target.primary_org_id!,
+                  facilityId: target.primary_fac_id!,
+                  actorUserId: target.user_id,
+                  action: "PASSWORD_RESET_REQUESTED",
+                  entityType: "User",
+                  entityId: target.user_id,
+                  details: {
+                    provider: provider.name,
+                    delivered,
+                    ip: params.clientIp,
+                  },
+                },
+              });
+            }
+          );
+        } catch {
+          console.error("[PASSWORD_RESET_AUDIT_FAILED]", { provider: provider.name });
         }
-      );
+      }
+    };
+
+    // F-02: Offload external HTTPS dispatch + audit via Next.js after() when running in a route
+    // handler so response timing is uniform for existing, missing, and inactive emails.
+    if (params.scheduleDelivery) {
+      params.scheduleDelivery(dispatchAndAudit);
+    } else {
+      await dispatchAndAudit();
     }
   }
 
@@ -161,8 +144,9 @@ export async function confirmPasswordReset(params: {
   clientIp: string;
 }): Promise<{ passwordReset: true; mfaPreserved: true }> {
   assertClientIpForRateLimit(params.clientIp);
-  await reserveRateLimitBuckets(
+  await enforceRateLimitBuckets(
     [{ key: `pwreset_confirm:ip:${params.clientIp}`, limit: PASSWORD_RESET_MAX_CONFIRM_PER_IP }],
+    PASSWORD_RESET_WINDOW_MS,
     "Too many password reset confirmation attempts. Please try again later."
   );
   const tokenHash = hashPasswordResetToken(params.token);
