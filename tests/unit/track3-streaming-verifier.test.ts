@@ -84,6 +84,29 @@ describe("Track 3 T3.3 — E-M04 streaming offline audit verifier", () => {
       expect(okRes.stdout).toContain("AUDIT VERIFY OK");
       expect(okRes.stdout).toContain("verifiedRecords=180");
 
+      // P2-5: co-located public-key.pem must NOT be silently auto-trusted without --public-key or --trust-bundle-key
+      const noKeyRes = runVerifier(["--dir", tmpDir]);
+      expect(noKeyRes.exitCode).not.toBe(0);
+      expect(noKeyRes.stderr).toContain("MISSING_PUBLIC_KEY");
+
+      const trustFlagRes = runVerifier(["--dir", tmpDir, "--trust-bundle-key"]);
+      expect(trustFlagRes.exitCode, trustFlagRes.stderr).toBe(0);
+
+      // P2-7: invalid raw UTF-8 byte fails closed with INVALID_UTF8
+      const badUtf8Dir = path.join(tmpDir, "bad-utf8");
+      mkdirSync(badUtf8Dir, { recursive: true });
+      writeFileSync(path.join(badUtf8Dir, "records.jsonl"), Buffer.from([0x7b, 0xff, 0x7d, 0x0a]));
+      writeFileSync(path.join(badUtf8Dir, "manifest.json"), JSON.stringify(bundle.manifest, null, 2), "utf8");
+      const utf8Res = runVerifier([
+        "--dir",
+        badUtf8Dir,
+        "--public-key",
+        path.join(tmpDir, "public-key.pem"),
+        "--require-signature",
+      ]);
+      expect(utf8Res.exitCode).not.toBe(0);
+      expect(utf8Res.stderr).toContain("INVALID_UTF8");
+
       // Tamper a single trailing space byte — must fail RECORDS_DIGEST_MISMATCH + RECORD_COUNT_MISMATCH
       writeFileSync(path.join(tmpDir, "records.jsonl"), `${bundle.jsonlContent} `, "utf8");
       const badRes = runVerifier([

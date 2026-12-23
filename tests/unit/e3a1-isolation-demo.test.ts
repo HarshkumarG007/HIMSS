@@ -121,6 +121,19 @@ describe("Batch E3-A.1 — Cross-Tab Facility Assertion & Demo Login Gate", () =
 
     const mockSetCookie = vi.fn();
     const txState = { sessionVersion: 3, membershipActive: true };
+    const mfaState = { mfaEnabled: false, overdue: false };
+
+    vi.doMock("@/services/mfa-service", () => ({
+      getUserMfaStatus: vi.fn(async () => ({
+        mfaEnabled: mfaState.mfaEnabled,
+        enrolledAt: null,
+        unusedRecoveryCount: 0,
+        mfaGraceStartedAt: new Date().toISOString(),
+        requiredForAdmin: false,
+        graceExpiresAt: null,
+        overdue: mfaState.overdue,
+      })),
+    }));
 
     vi.doMock("@/lib/auth", async () => {
       const actual = await vi.importActual<typeof import("@/lib/auth")>("@/lib/auth");
@@ -207,6 +220,19 @@ describe("Batch E3-A.1 — Cross-Tab Facility Assertion & Demo Login Gate", () =
     txState.membershipActive = true;
     const resOk = await route.POST(makeSwitchReq());
     expect(resOk.status).toBe(200);
+    expect(mockSetCookie).toHaveBeenCalledTimes(1);
+
+    // Track 3 P1-1: Password-only session switching into overdue ADMIN facility -> 403
+    mfaState.overdue = true;
+    const resOverdue = await route.POST(makeSwitchReq());
+    expect(resOverdue.status).toBe(403);
+    expect(mockSetCookie).toHaveBeenCalledTimes(1);
+
+    // Track 3 P1-1: Password-only session switching when MFA is enabled -> 403
+    mfaState.overdue = false;
+    mfaState.mfaEnabled = true;
+    const resMfaRequired = await route.POST(makeSwitchReq());
+    expect(resMfaRequired.status).toBe(403);
     expect(mockSetCookie).toHaveBeenCalledTimes(1);
   });
 

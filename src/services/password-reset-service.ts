@@ -13,14 +13,17 @@ import { tooManyRequests, unauthorized } from "@/lib/errors";
 
 export const PASSWORD_RESET_TTL_MS = 15 * 60 * 1000; // 15 minutes
 export const PASSWORD_RESET_MAX_PER_IP = 10;
+export const PASSWORD_RESET_MAX_CONFIRM_PER_IP = 20;
 export const PASSWORD_RESET_MAX_PER_EMAIL = 3;
 export const PASSWORD_RESET_WINDOW_MS = 15 * 60 * 1000;
 
 export const ENUMERATION_FREE_RESET_MESSAGE =
   "If an active account matches that email, a password reset link has been sent.";
 
-async function reservePasswordResetRateLimit(ip: string, email: string): Promise<void> {
-  assertClientIpForRateLimit(ip);
+async function reserveRateLimitBuckets(
+  buckets: Array<{ key: string; limit: number }>,
+  errorMessage: string
+): Promise<void> {
   const loginAttempt = (
     prisma as unknown as {
       loginAttempt?: {
@@ -34,11 +37,6 @@ async function reservePasswordResetRateLimit(ip: string, email: string): Promise
 
   const now = new Date();
   const windowCutoff = new Date(now.getTime() - PASSWORD_RESET_WINDOW_MS);
-  const cleanEmail = email.trim().toLowerCase();
-  const buckets = [
-    { key: `pwreset:ip:${ip}`, limit: PASSWORD_RESET_MAX_PER_IP },
-    { key: `pwreset:email:${cleanEmail}`, limit: PASSWORD_RESET_MAX_PER_EMAIL },
-  ];
 
   for (const bucket of buckets) {
     const rows = await prisma.$queryRaw<Array<{ failures: number }>>`
@@ -58,12 +56,21 @@ async function reservePasswordResetRateLimit(ip: string, email: string): Promise
     `;
     const attempts = Number(rows[0]?.failures ?? 0);
     if (attempts > bucket.limit) {
-      throw tooManyRequests(
-        "Too many password reset requests. Please try again later.",
-        Math.ceil(PASSWORD_RESET_WINDOW_MS / 1000)
-      );
+      throw tooManyRequests(errorMessage, Math.ceil(PASSWORD_RESET_WINDOW_MS / 1000));
     }
   }
+}
+
+async function reservePasswordResetRateLimit(ip: string, email: string): Promise<void> {
+  assertClientIpForRateLimit(ip);
+  const cleanEmail = email.trim().toLowerCase();
+  await reserveRateLimitBuckets(
+    [
+      { key: `pwreset:ip:${ip}`, limit: PASSWORD_RESET_MAX_PER_IP },
+      { key: `pwreset:email:${cleanEmail}`, limit: PASSWORD_RESET_MAX_PER_EMAIL },
+    ],
+    "Too many password reset requests. Please try again later."
+  );
 }
 
 interface RequestResetRow {
@@ -154,6 +161,10 @@ export async function confirmPasswordReset(params: {
   clientIp: string;
 }): Promise<{ passwordReset: true; mfaPreserved: true }> {
   assertClientIpForRateLimit(params.clientIp);
+  await reserveRateLimitBuckets(
+    [{ key: `pwreset_confirm:ip:${params.clientIp}`, limit: PASSWORD_RESET_MAX_CONFIRM_PER_IP }],
+    "Too many password reset confirmation attempts. Please try again later."
+  );
   const tokenHash = hashPasswordResetToken(params.token);
   const newPasswordHash = await hashPassword(params.newPassword);
 

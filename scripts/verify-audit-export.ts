@@ -1,16 +1,18 @@
 /**
  * Offline, database-free streaming verifier for tamper-evident HIMSS AuditLog export bundles.
- * Uses constant O(1) memory per JSONL line (E-M04) so multi-GB archives verify without heap spikes.
+ * Uses constant O(1) memory per JSONL line (E-M04) with hard line-size limits (P2-4),
+ * pre-stream manifest & signature verification (P2-6), explicit key trust (P2-5),
+ * and fatal UTF-8 stream decoding (P2-7).
  * Never connects to PostgreSQL or requires DB credentials.
  *
  * Usage:
- *   npm run audit:verify -- --dir ./audit-exports/latest --public-key ./audit-exports/latest/public-key.pem
+ *   npm run audit:verify -- --dir ./audit-exports/latest --public-key /trusted/public-key.pem --require-signature
  */
 import { createHash, createHmac, timingSafeEqual, verify } from "node:crypto";
 import { createReadStream, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { StringDecoder } from "node:string_decoder";
 import {
+  AUDIT_EXPORT_SCHEMA_VERSION,
   AUDIT_EXPORT_SCHEMA_VERSION_V2,
   AUDIT_GENESIS_PREV_HASH,
   computeAuditRecordHash,
@@ -22,10 +24,16 @@ import {
   type SerializedAuditExportRecord,
 } from "../src/lib/audit-export";
 
+const MAX_JSONL_LINE_CHARS = 16 * 1024 * 1024; // 16 MiB per-line OOM guard (P2-4)
+
 function getArg(flag: string): string | undefined {
   const idx = process.argv.indexOf(flag);
   if (idx !== -1 && idx + 1 < process.argv.length) {
-    return process.argv[idx + 1];
+    const val = process.argv[idx + 1];
+    if (val.startsWith("--")) {
+      throw new Error(`Missing value for flag ${flag}`);
+    }
+    return val;
   }
   return undefined;
 }
@@ -34,9 +42,48 @@ function hasFlag(flag: string): boolean {
   return process.argv.includes(flag);
 }
 
+function timingSafeEqualSafe(a: Buffer, b: Buffer): boolean {
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+function validateManifestStructure(raw: unknown, errors: string[]): raw is AuditExportManifest {
+  if (!raw || typeof raw !== "object") {
+    errors.push("MALFORMED_MANIFEST: manifest must be a JSON object");
+    return false;
+  }
+  const m = raw as Record<string, unknown>;
+  const meta = m.metadata as Record<string, unknown> | undefined;
+  const integrity = m.integrity as Record<string, unknown> | undefined;
+  const sig = m.signature as Record<string, unknown> | undefined;
+  if (!meta || typeof meta !== "object" || !integrity || typeof integrity !== "object" || !sig || typeof sig !== "object") {
+    errors.push("MALFORMED_MANIFEST: missing metadata, integrity, or signature object");
+    return false;
+  }
+  if (
+    meta.schemaVersion !== AUDIT_EXPORT_SCHEMA_VERSION &&
+    meta.schemaVersion !== AUDIT_EXPORT_SCHEMA_VERSION_V2
+  ) {
+    errors.push(`UNSUPPORTED_SCHEMA_VERSION: '${String(meta.schemaVersion)}'`);
+  }
+  if (meta.hashVersion !== undefined && meta.hashVersion !== 1 && meta.hashVersion !== 2) {
+    errors.push(`UNSUPPORTED_HASH_VERSION: '${String(meta.hashVersion)}'`);
+  }
+  if (typeof meta.chainStartAnchor !== "string" || typeof meta.recordCount !== "number" || !Number.isInteger(meta.recordCount) || meta.recordCount < 0) {
+    errors.push("MALFORMED_MANIFEST: invalid chainStartAnchor or recordCount");
+  }
+  if (typeof integrity.recordsSha256 !== "string" || typeof integrity.manifestSha256 !== "string") {
+    errors.push("MALFORMED_MANIFEST: missing recordsSha256 or manifestSha256");
+  }
+  if (typeof sig.algorithm !== "string") {
+    errors.push("MALFORMED_MANIFEST: missing signature.algorithm");
+  }
+  return errors.length === 0;
+}
+
 /**
  * Streams a JSONL file byte-for-byte, simultaneously hashing exact raw bytes for `recordsSha256`
- * and validating every non-empty line in O(1) memory.
+ * and validating every non-empty line in bounded O(1) memory.
  */
 async function verifyJsonlStream(
   jsonlPath: string,
@@ -53,7 +100,7 @@ async function verifyJsonlStream(
   const hasher = createHash("sha256");
   let expectedPrevHash = manifest.metadata.chainStartAnchor;
   let expectedNextSeq: number | null = manifest.integrity.firstSeq;
-  let prevTimestampIso: string | null = null;
+  let prevTimestampMs: number | null = null;
   let prevRecordId: string | null = null;
   let firstRecordId: string | null = null;
   let lastRecordId: string | null = null;
@@ -90,6 +137,8 @@ async function verifyJsonlStream(
 
     if (
       typeof parsed.seq !== "number" ||
+      !Number.isInteger(parsed.seq) ||
+      parsed.seq < 0 ||
       typeof parsed.id !== "string" ||
       typeof parsed.createdAt !== "string" ||
       typeof parsed.action !== "string" ||
@@ -98,7 +147,13 @@ async function verifyJsonlStream(
       typeof parsed.prevHash !== "string" ||
       typeof parsed.recordHash !== "string"
     ) {
-      errors.push(`MALFORMED_JSONL: line ${lineIdx + 1} is missing required audit fields`);
+      errors.push(`MALFORMED_JSONL: line ${lineIdx + 1} is missing or has invalid required audit fields`);
+      return;
+    }
+
+    const parsedTsMs = Date.parse(parsed.createdAt);
+    if (Number.isNaN(parsedTsMs)) {
+      errors.push(`MALFORMED_JSONL: line ${lineIdx + 1} has invalid createdAt timestamp`);
       return;
     }
 
@@ -111,19 +166,19 @@ async function verifyJsonlStream(
 
     if (
       manifest.metadata.ordering !== "seq ASC" &&
-      prevTimestampIso !== null &&
+      prevTimestampMs !== null &&
       prevRecordId !== null
     ) {
       const outOfOrder =
-        parsed.createdAt < prevTimestampIso ||
-        (parsed.createdAt === prevTimestampIso && parsed.id <= prevRecordId);
+        parsedTsMs < prevTimestampMs ||
+        (parsedTsMs === prevTimestampMs && parsed.id <= prevRecordId);
       if (outOfOrder) {
         errors.push(
-          `SORT_ORDER_VIOLATION: record '${parsed.id}' (${parsed.createdAt}) violates monotonic order after '${prevRecordId}' (${prevTimestampIso})`
+          `SORT_ORDER_VIOLATION: record '${parsed.id}' (${parsed.createdAt}) violates monotonic order after '${prevRecordId}'`
         );
       }
     }
-    prevTimestampIso = parsed.createdAt;
+    prevTimestampMs = parsedTsMs;
     prevRecordId = parsed.id;
 
     if (parsed.prevHash !== expectedPrevHash) {
@@ -132,8 +187,17 @@ async function verifyJsonlStream(
       );
     }
 
-    const rowVersion: AuditHashVersion =
-      parsed.hashVersion === 2 ? 2 : parsed.hashVersion === 1 ? 1 : manifestVersion;
+    let rowVersion: AuditHashVersion;
+    if (parsed.hashVersion === undefined) {
+      rowVersion = manifestVersion;
+    } else if (parsed.hashVersion === 1 || parsed.hashVersion === 2) {
+      rowVersion = parsed.hashVersion;
+    } else {
+      errors.push(
+        `UNSUPPORTED_ROW_HASH_VERSION: record '${parsed.id}' has hashVersion='${String(parsed.hashVersion)}'`
+      );
+      return;
+    }
 
     if (manifestVersion === 2 && rowVersion !== 2) {
       errors.push(
@@ -190,40 +254,90 @@ async function verifyJsonlStream(
   };
 
   await new Promise<void>((resolve, reject) => {
-    const decoder = new StringDecoder("utf8");
+    const decoder = new TextDecoder("utf-8", { fatal: true });
     const stream = createReadStream(jsonlPath);
+    let aborted = false;
+
+    const failStream = (message: string) => {
+      if (aborted) return;
+      aborted = true;
+      errors.push(message);
+      stream.destroy();
+      resolve();
+    };
+
     stream.on("data", (chunk: Buffer | string) => {
+      if (aborted) return;
       const buf = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
       hasher.update(buf);
-      lineBuffer += decoder.write(buf);
-      let newlineIdx = lineBuffer.indexOf("\n");
-      while (newlineIdx !== -1) {
-        processLine(lineBuffer.slice(0, newlineIdx));
-        lineBuffer = lineBuffer.slice(newlineIdx + 1);
-        newlineIdx = lineBuffer.indexOf("\n");
+
+      let decoded: string;
+      try {
+        decoded = decoder.decode(buf, { stream: true });
+      } catch {
+        failStream("INVALID_UTF8: records.jsonl contains invalid UTF-8 byte sequence");
+        return;
       }
-    });
-    stream.on("end", () => {
-      lineBuffer += decoder.end();
-      if (lineBuffer.length > 0) {
-        processLine(lineBuffer);
+
+      let cursor = 0;
+      while (cursor < decoded.length) {
+        const nl = decoded.indexOf("\n", cursor);
+        if (nl === -1) {
+          const slice = decoded.slice(cursor);
+          if (lineBuffer.length + slice.length > MAX_JSONL_LINE_CHARS) {
+            failStream(`LINE_TOO_LARGE: JSONL line exceeds ${MAX_JSONL_LINE_CHARS} character limit`);
+            return;
+          }
+          lineBuffer += slice;
+          break;
+        }
+        const segment = decoded.slice(cursor, nl);
+        if (lineBuffer.length + segment.length > MAX_JSONL_LINE_CHARS) {
+          failStream(`LINE_TOO_LARGE: JSONL line exceeds ${MAX_JSONL_LINE_CHARS} character limit`);
+          return;
+        }
+        processLine(lineBuffer + segment);
         lineBuffer = "";
+        cursor = nl + 1;
       }
-      resolve();
     });
+
+    stream.on("end", () => {
+      if (aborted) return;
+      try {
+        const tail = decoder.decode();
+        if (lineBuffer.length + tail.length > MAX_JSONL_LINE_CHARS) {
+          errors.push(`LINE_TOO_LARGE: JSONL final line exceeds ${MAX_JSONL_LINE_CHARS} character limit`);
+          resolve();
+          return;
+        }
+        lineBuffer += tail;
+        if (lineBuffer.length > 0) {
+          processLine(lineBuffer);
+          lineBuffer = "";
+        }
+        resolve();
+      } catch {
+        errors.push("INVALID_UTF8: records.jsonl ends with truncated UTF-8 byte sequence");
+        resolve();
+      }
+    });
+
     stream.on("error", reject);
   });
 
   const recordsSha256 = hasher.digest("hex");
-  if (recordsSha256 !== manifest.integrity.recordsSha256) {
-    errors.unshift(
-      `RECORDS_DIGEST_MISMATCH: expected ${manifest.integrity.recordsSha256}, computed ${recordsSha256}`
-    );
-  }
-  if (nonEmptyLineCount !== manifest.metadata.recordCount) {
-    errors.push(
-      `RECORD_COUNT_MISMATCH: manifest expects ${manifest.metadata.recordCount}, JSONL has ${nonEmptyLineCount}`
-    );
+  if (!errors.some((e) => e.startsWith("INVALID_UTF8:") || e.startsWith("LINE_TOO_LARGE:"))) {
+    if (recordsSha256 !== manifest.integrity.recordsSha256) {
+      errors.unshift(
+        `RECORDS_DIGEST_MISMATCH: expected ${manifest.integrity.recordsSha256}, computed ${recordsSha256}`
+      );
+    }
+    if (nonEmptyLineCount !== manifest.metadata.recordCount) {
+      errors.push(
+        `RECORD_COUNT_MISMATCH: manifest expects ${manifest.metadata.recordCount}, JSONL has ${nonEmptyLineCount}`
+      );
+    }
   }
 
   return {
@@ -258,18 +372,83 @@ async function main() {
   const checkpointPath = getArg("--checkpoint");
   const prevManifestPath = getArg("--prev-manifest");
 
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as AuditExportManifest;
+  const rawManifest: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
+  const errors: string[] = [];
+  if (!validateManifestStructure(rawManifest, errors)) {
+    console.error("AUDIT VERIFY FAILED:");
+    for (const err of errors) {
+      console.error(`  - ${err}`);
+    }
+    process.exit(1);
+  }
+  const manifest = rawManifest;
 
   const requireSig = hasFlag("--require-signature");
   const allowUnsigned = hasFlag("--allow-unsigned");
+  const trustBundleKey = hasFlag("--trust-bundle-key");
+
+  // P2-5: NEVER silently auto-trust a co-located public-key.pem from an untrusted bundle directory.
   const publicKeyPem =
     process.env.AUDIT_SIGNING_PUBLIC_KEY_PEM ||
     (resolvedExplicitPubKey
       ? readFileSync(resolvedExplicitPubKey, "utf8")
-      : !requireSig && resolvedDefaultPubKey
+      : trustBundleKey && !requireSig && resolvedDefaultPubKey
         ? readFileSync(resolvedDefaultPubKey, "utf8")
         : undefined);
   const hmacSecret = process.env.AUDIT_EXPORT_HMAC_KEY?.trim();
+
+  // P2-6: Validate manifestSha256, signature algorithm, key presence & signature BEFORE streaming JSONL.
+  const { manifestSha256, ...integrityWithoutDigest } = manifest.integrity;
+  const computedManifestSha = computeManifestCoreDigest(
+    manifest.metadata,
+    integrityWithoutDigest
+  );
+  if (computedManifestSha !== manifestSha256) {
+    errors.push(
+      `MANIFEST_DIGEST_MISMATCH: manifestSha256 '${manifestSha256}' != computed '${computedManifestSha}'`
+    );
+  }
+
+  const digestBuffer = Buffer.from(manifestSha256, "utf8");
+  const sig = manifest.signature;
+  if (sig.algorithm === "ed25519") {
+    if (!publicKeyPem) {
+      errors.push(
+        "MISSING_PUBLIC_KEY: Ed25519 verification requires explicit --public-key / AUDIT_SIGNING_PUBLIC_KEY_PEM (or --trust-bundle-key)"
+      );
+    } else if (!sig.value || !/^[A-Za-z0-9+/]+={0,2}$/.test(sig.value)) {
+      errors.push("SIGNATURE_INVALID: Missing or malformed base64 Ed25519 signature value");
+    } else {
+      let sigValid = false;
+      try {
+        sigValid = verify(null, digestBuffer, publicKeyPem, Buffer.from(sig.value, "base64"));
+      } catch {
+        sigValid = false;
+      }
+      if (!sigValid) {
+        errors.push("SIGNATURE_INVALID: Ed25519 manifest signature verification failed");
+      }
+    }
+  } else if (sig.algorithm === "hmac-sha256") {
+    if (!hmacSecret || hmacSecret.length < 16) {
+      errors.push("MISSING_HMAC_KEY: HMAC-SHA256 verification requires AUDIT_EXPORT_HMAC_KEY (>=16 chars)");
+    } else if (!sig.value) {
+      errors.push("SIGNATURE_INVALID: Missing HMAC signature value");
+    } else {
+      const expectedMac = createHmac("sha256", hmacSecret).update(digestBuffer).digest("hex");
+      const a = Buffer.from(sig.value, "utf8");
+      const b = Buffer.from(expectedMac, "utf8");
+      if (!timingSafeEqualSafe(a, b)) {
+        errors.push("SIGNATURE_INVALID: HMAC-SHA256 manifest signature verification failed");
+      }
+    }
+  } else if (requireSig || !allowUnsigned) {
+    errors.push(
+      requireSig
+        ? "UNSIGNED_REJECTED: Signed export manifest required (--require-signature)"
+        : "UNSIGNED_REJECTED: Unsigned export manifest rejected (provide signed export)"
+    );
+  }
 
   let checkpoint: AuditCheckpointExpectation | undefined;
   if (checkpointPath) {
@@ -282,21 +461,29 @@ async function main() {
     ) as AuditExportManifest;
     const priorLastHash = prevManifest.integrity?.lastRecordHash ?? null;
     if (!priorLastHash && prevManifest.metadata?.chainStartAnchor !== AUDIT_GENESIS_PREV_HASH) {
-      console.error(
-        `AUDIT VERIFY FAILED:\n  - INVALID_PREV_MANIFEST: empty continuation manifest has non-genesis chainStartAnchor '${prevManifest.metadata?.chainStartAnchor ?? "missing"}'`
+      errors.push(
+        `INVALID_PREV_MANIFEST: empty continuation manifest has non-genesis chainStartAnchor '${prevManifest.metadata?.chainStartAnchor ?? "missing"}'`
       );
-      process.exit(1);
+    } else {
+      checkpoint = {
+        expectedPrevHashBeforeFirst: priorLastHash ?? AUDIT_GENESIS_PREV_HASH,
+      };
     }
-    checkpoint = {
-      expectedPrevHashBeforeFirst: priorLastHash ?? AUDIT_GENESIS_PREV_HASH,
-    };
   }
 
-  const errors: string[] = [];
   if (manifest.metadata.chainStartAnchor !== AUDIT_GENESIS_PREV_HASH && !checkpoint) {
     errors.push(
       `NON_GENESIS_PAGE_UNVERIFIED: chainStartAnchor '${manifest.metadata.chainStartAnchor}' requires a predecessor checkpoint or verifyPageSet()`
     );
+  }
+
+  // Abort immediately before touching multi-GB JSONL if manifest/signature/trust failed.
+  if (errors.length > 0) {
+    console.error("AUDIT VERIFY FAILED:");
+    for (const err of errors) {
+      console.error(`  - ${err}`);
+    }
+    process.exit(1);
   }
 
   const streamRes = await verifyJsonlStream(jsonlPath, manifest, errors);
@@ -319,63 +506,6 @@ async function main() {
   if (streamRes.lastRecordHash !== manifest.integrity.lastRecordHash) {
     errors.push(
       `TAIL_HASH_MISMATCH: lastRecordHash '${streamRes.lastRecordHash}' != manifest '${manifest.integrity.lastRecordHash}'`
-    );
-  }
-
-  const { manifestSha256, ...integrityWithoutDigest } = manifest.integrity;
-  const computedManifestSha = computeManifestCoreDigest(
-    manifest.metadata,
-    integrityWithoutDigest
-  );
-  if (computedManifestSha !== manifestSha256) {
-    errors.push(
-      `MANIFEST_DIGEST_MISMATCH: manifestSha256 '${manifestSha256}' != computed '${computedManifestSha}'`
-    );
-  }
-
-  const digestBuffer = Buffer.from(manifestSha256, "utf8");
-  const sig = manifest.signature;
-  if (sig.algorithm === "ed25519") {
-    if (!publicKeyPem) {
-      errors.push("MISSING_PUBLIC_KEY: Ed25519 signed manifest requires publicKeyPem verification");
-    } else if (!sig.value) {
-      errors.push("SIGNATURE_INVALID: Missing Ed25519 signature value");
-    } else {
-      let sigValid = false;
-      try {
-        sigValid = verify(
-          null,
-          digestBuffer,
-          publicKeyPem,
-          Buffer.from(sig.value, "base64")
-        );
-      } catch {
-        sigValid = false;
-      }
-      if (!sigValid) {
-        errors.push("SIGNATURE_INVALID: Ed25519 manifest signature verification failed");
-      }
-    }
-  } else if (sig.algorithm === "hmac-sha256") {
-    if (!hmacSecret) {
-      errors.push("MISSING_HMAC_KEY: HMAC-SHA256 signed manifest requires hmacSecret verification");
-    } else if (!sig.value) {
-      errors.push("SIGNATURE_INVALID: Missing HMAC signature value");
-    } else {
-      const expectedMac = createHmac("sha256", hmacSecret)
-        .update(digestBuffer)
-        .digest("hex");
-      const a = Buffer.from(sig.value, "utf8");
-      const b = Buffer.from(expectedMac, "utf8");
-      if (a.length !== b.length || !expectedMac || !timingSafeEqualSafe(a, b)) {
-        errors.push("SIGNATURE_INVALID: HMAC-SHA256 manifest signature verification failed");
-      }
-    }
-  } else if (requireSig || !allowUnsigned) {
-    errors.push(
-      requireSig
-        ? "UNSIGNED_REJECTED: Signed export manifest required (--require-signature)"
-        : "UNSIGNED_REJECTED: Unsigned export manifest rejected (provide signed export)"
     );
   }
 
@@ -420,18 +550,12 @@ async function main() {
   }
 
   console.log(
-    `AUDIT VERIFY OK: exportId=${manifest.metadata.exportId} level=${level} verifiedRecords=${streamRes.verifiedCount} firstHash=${streamRes.firstRecordHash ?? "empty"} lastHash=${streamRes.lastRecordHash ?? "empty"} recordsSha256=${streamRes.recordsSha256}`
+    `AUDIT VERIFY OK: exportId=${manifest.metadata.exportId} level=${level} verifiedRecords=${streamRes.verifiedCount} recordsSha256=${streamRes.recordsSha256}`
   );
-}
-
-function timingSafeEqualSafe(a: Buffer, b: Buffer): boolean {
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
 }
 
 main().catch((err) => {
-  console.error(
-    `AUDIT VERIFY FAILED:\n  - STREAM_ERROR: ${err instanceof Error ? err.message : "unknown"}`
-  );
+  console.error("AUDIT VERIFY FAILED:");
+  console.error(`  - STREAM_ERROR: ${err instanceof Error ? err.message : "unknown"}`);
   process.exit(1);
 });

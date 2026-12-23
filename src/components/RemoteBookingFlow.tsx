@@ -72,7 +72,13 @@ function makeIdemKey(): string {
   return `guest-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
-export function RemoteBookingFlow({ initialLocale = "en" }: { initialLocale?: PatientLocale }) {
+export function RemoteBookingFlow({
+  initialLocale = "en",
+  isDemoOtpMode = false,
+}: {
+  initialLocale?: PatientLocale;
+  isDemoOtpMode?: boolean;
+}) {
   const [locale, setLocale] = useState<PatientLocale>(initialLocale);
   const t = getPatientStrings(locale);
 
@@ -258,11 +264,13 @@ export function RemoteBookingFlow({ initialLocale = "en" }: { initialLocale?: Pa
 
       <main id="main-content" className="mx-auto max-w-3xl space-y-5 p-4 sm:p-6">
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950 sm:text-sm">
-          <p className="flex items-start gap-2 font-medium">
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{t.demoOtpNotice}</span>
-          </p>
-          <p className="mt-1 text-amber-900">{t.bookReservationNote}</p>
+          {(isDemoOtpMode || Boolean(confirmation?.isDemoVerificationStub)) && (
+            <p className="mb-1 flex items-start gap-2 font-medium">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{t.demoOtpNotice}</span>
+            </p>
+          )}
+          <p className="text-amber-900">{t.bookReservationNote}</p>
         </div>
 
         {error && (

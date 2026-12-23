@@ -202,6 +202,7 @@ export class TraiDltSmsAdapter implements NotificationProvider {
 
     const res = await fetch(safeUrl, {
       method: "POST",
+      redirect: "error",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
@@ -264,6 +265,7 @@ export class TraiDltSmsAdapter implements NotificationProvider {
     url.searchParams.set("messageId", externalMessageId);
     const res = await fetch(url.toString(), {
       method: "GET",
+      redirect: "error",
       headers: { Authorization: `Bearer ${apiKey}` },
       signal: AbortSignal.timeout(5_000),
     });
@@ -347,6 +349,7 @@ export class WhatsAppBusinessAdapter implements NotificationProvider {
     // Note: Meta Cloud API does not accept non-standard Idempotency-Key headers (omitted cleanly).
     const res = await fetch(safeEndpoint, {
       method: "POST",
+      redirect: "error",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${accessToken}`,
@@ -410,6 +413,7 @@ export class WhatsAppBusinessAdapter implements NotificationProvider {
     url.searchParams.set("messageId", externalMessageId);
     const res = await fetch(url.toString(), {
       method: "GET",
+      redirect: "error",
       headers: { Authorization: `Bearer ${accessToken}` },
       signal: AbortSignal.timeout(5_000),
     });
@@ -512,11 +516,13 @@ export function getNotificationProvider(): NotificationProvider {
   if (hasAnySmsOrWhatsAppConfig) {
     return new CompositeNotificationProvider();
   }
-  if (
-    process.env.NODE_ENV === "production" &&
-    process.env.ALLOW_DEMO_NOTIFICATIONS !== "true"
-  ) {
-    return new UnconfiguredProductionNotificationProvider();
+  if (process.env.NODE_ENV === "production") {
+    if (process.env.ALLOW_DEMO_NOTIFICATIONS !== "true") {
+      return new UnconfiguredProductionNotificationProvider();
+    }
+    console.warn(
+      "[SECURITY_WARNING] ALLOW_DEMO_NOTIFICATIONS=true in production — patient notifications are routed to DEMO_NOOP."
+    );
   }
   return new DemoNoOpNotificationProvider();
 }

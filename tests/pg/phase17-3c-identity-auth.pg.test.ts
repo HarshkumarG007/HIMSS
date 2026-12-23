@@ -507,5 +507,25 @@ describe("Phase 17.3-C — Identity Merge Locking, Cross-Org Auth & Appointment 
     expect(fmA.active).toBe(false);
     expect(fmA2.role).toBe("DOCTOR");
     expect(fmA2.active).toBe(true);
+
+    // Track 3 P1-2: Deactivating Facility A2 membership MUST still block global password/name overwrite!
+    await ownerPrisma.facilityMembership.updateMany({
+      where: { userId: uSameOrgMultiId, organizationId: orgAId, facilityId: facA2Id },
+      data: { active: false },
+    });
+    const [inactiveCheck] = await appPrisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT set_config('app.current_org_id', ${orgAId}, true),
+               set_config('app.current_facility_id', ${facAId}, true),
+               set_config('app.current_user_id', ${adminA.id}, true)
+      `;
+      return tx.$queryRaw<Array<{ other_fac: boolean }>>`
+        SELECT public.user_has_other_facility_membership(${uSameOrgMultiId}) AS other_fac
+      `;
+    });
+    expect(inactiveCheck.other_fac).toBe(true);
+    await expect(
+      updateUser(uSameOrgMultiId, { password: "HijackedInactive@123" }, adminA)
+    ).rejects.toMatchObject({ statusCode: 403 });
   });
 });

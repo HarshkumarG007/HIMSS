@@ -92,7 +92,9 @@ describe("Batch E3-C — E-M06 Facility-Scoped updateUser & E-M13 Clinical Care 
       role: "DOCTOR",
       active: false,
     });
-    mockTx.$queryRaw.mockResolvedValueOnce([{ has_other_facility: true }]);
+    mockTx.$queryRaw
+      .mockResolvedValueOnce([]) // P2-8: lock target User row FOR UPDATE
+      .mockResolvedValueOnce([{ has_other_facility: true }]);
     mockTx.facilityMembership.updateMany.mockResolvedValueOnce({ count: 1 });
     mockTx.auditLog.create.mockResolvedValueOnce({ id: "aud_1" });
 
@@ -141,6 +143,7 @@ describe("Batch E3-C — E-M06 Facility-Scoped updateUser & E-M13 Clinical Care 
     mockTx.$queryRaw
       .mockResolvedValueOnce([]) // lockActiveAdminsForUpdate
       .mockResolvedValueOnce([]) // lockActiveFacilityAdminsForUpdate
+      .mockResolvedValueOnce([]) // P2-8: lock target User row FOR UPDATE
       .mockResolvedValueOnce([{ has_other_facility: true }]);
     mockTx.facilityMembership.updateMany.mockResolvedValueOnce({ count: 1 });
     mockTx.auditLog.create.mockResolvedValueOnce({ id: "aud_2" });

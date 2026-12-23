@@ -140,6 +140,7 @@ async function resolveEnrollChallengeContext(challengeToken: string): Promise<En
 export async function beginMfaEnrollment(params: {
   actor: AuthenticatedUser | null;
   challengeToken?: string;
+  clientIp?: string;
 }): Promise<{
   factorId: string;
   secret: string;
@@ -156,6 +157,9 @@ export async function beginMfaEnrollment(params: {
     orgId = params.actor.organizationId ?? null;
     facId = params.actor.facilityId ?? null;
   } else if (params.challengeToken) {
+    if (params.clientIp !== undefined) {
+      assertClientIpForRateLimit(params.clientIp);
+    }
     const chal = await resolveEnrollChallengeContext(params.challengeToken);
     targetUserId = chal.user_id;
     orgId = chal.organization_id;
@@ -299,10 +303,10 @@ export async function confirmMfaEnrollment(params: {
   const secret = decryptTotpSecret(pending.encrypted_secret);
   const check = verifyTotpCode(secret, params.code);
   if (!check.valid) {
-    if (pending.challenge_id) {
+    if (pending.challenge_id && challengeHash) {
       const [fail] = await prisma.$queryRaw<FailureRow[]>`
         SELECT attempts, max_attempts, exhausted
-        FROM public.record_mfa_challenge_failure(${pending.challenge_id})
+        FROM public.record_mfa_challenge_failure(${challengeHash})
       `;
       if (fail?.exhausted) {
         throw tooManyRequests("Too many invalid MFA verification codes. Please sign in again.", 60);
@@ -457,7 +461,7 @@ export async function verifyMfaLoginChallenge(params: {
     if (!check.valid) {
       const [fail] = await prisma.$queryRaw<FailureRow[]>`
         SELECT attempts, max_attempts, exhausted
-        FROM public.record_mfa_challenge_failure(${mat.challenge_id})
+        FROM public.record_mfa_challenge_failure(${tokenHash})
       `;
       if (fail?.exhausted) {
         throw tooManyRequests("Too many failed MFA attempts. Please sign in again.", 60);
@@ -472,7 +476,7 @@ export async function verifyMfaLoginChallenge(params: {
     try {
       const done = await prisma.$queryRaw<CompletedChallengeRow[]>`
         SELECT user_id, organization_id, facility_id, role, user_name, user_email, session_version
-        FROM public.complete_mfa_challenge_totp(${mat.challenge_id}, ${check.matchedStep}::bigint)
+        FROM public.complete_mfa_challenge_totp(${tokenHash}, ${check.matchedStep}::bigint)
       `;
       completed = done[0];
     } catch (err) {
@@ -494,7 +498,7 @@ export async function verifyMfaLoginChallenge(params: {
     try {
       const done = await prisma.$queryRaw<CompletedChallengeRow[]>`
         SELECT user_id, organization_id, facility_id, role, user_name, user_email, session_version
-        FROM public.complete_mfa_challenge_recovery(${mat.challenge_id}, ${codeHash})
+        FROM public.complete_mfa_challenge_recovery(${tokenHash}, ${codeHash})
       `;
       completed = done[0];
     } catch (err) {
@@ -502,7 +506,7 @@ export async function verifyMfaLoginChallenge(params: {
       if (msg.includes("MFA_RECOVERY_INVALID")) {
         const [fail] = await prisma.$queryRaw<FailureRow[]>`
           SELECT attempts, max_attempts, exhausted
-          FROM public.record_mfa_challenge_failure(${mat.challenge_id})
+          FROM public.record_mfa_challenge_failure(${tokenHash})
         `;
         if (fail?.exhausted) {
           throw tooManyRequests("Too many failed MFA attempts. Please sign in again.", 60);

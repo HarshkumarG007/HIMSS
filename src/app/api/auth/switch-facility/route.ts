@@ -10,6 +10,7 @@ import {
 import { prisma, withTenantTransaction } from "@/lib/prisma";
 import { AUTH_MAX_JSON_BYTES, handleApiError, ok, readJsonBody } from "@/lib/api-response";
 import { forbidden, unauthorized } from "@/lib/errors";
+import { getUserMfaStatus } from "@/services/mfa-service";
 import { switchFacilitySchema } from "@/validators/scheduling";
 
 export async function POST(request: NextRequest) {
@@ -120,6 +121,17 @@ export async function POST(request: NextRequest) {
             doctorId: target.role === "DOCTOR" ? target.doctorId : null,
           };
 
+    // Track 3 Security Fix (P1-1): Re-evaluate MFA policy for the target facility role before
+    // minting a new session JWT so a multi-facility user cannot log in as a non-ADMIN in Facility B
+    // and switch into an MFA-mandatory or MFA-protected ADMIN role in Facility A without MFA.
+    const mfaStatus = await getUserMfaStatus(user.id, switchResult.role);
+    if (mfaStatus.mfaEnabled && callerPayload.mfa !== true) {
+      throw forbidden("Two-factor authentication is required for this facility. Sign out and sign in with MFA.");
+    }
+    if (mfaStatus.overdue) {
+      throw forbidden("Administrator MFA enrollment is required before accessing this facility. Enroll in Security Settings or sign in again.");
+    }
+
     const token = await signSessionToken({
       sub: user.id,
       role: switchResult.role,
@@ -127,6 +139,7 @@ export async function POST(request: NextRequest) {
       ver: switchResult.sessionVersion,
       orgId: target.organizationId,
       facId: target.facilityId,
+      ...(callerPayload.mfa === true ? { mfa: true } : {}),
     });
     await setSessionCookie(token, request);
 

@@ -91,6 +91,7 @@ class ResendPasswordResetProvider implements PasswordResetDeliveryProvider {
   }): Promise<PasswordResetDispatchResult> {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
+      redirect: "error",
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
         "Content-Type": "application/json",
@@ -121,17 +122,24 @@ class ResendPasswordResetProvider implements PasswordResetDeliveryProvider {
   }
 }
 
+let warnedDemoResetInProd = false;
+
 export function getPasswordResetDeliveryProvider(): PasswordResetDeliveryProvider {
   const resendKey = process.env.RESEND_API_KEY?.trim();
   const fromEmail = process.env.PASSWORD_RESET_FROM_EMAIL?.trim();
   if (resendKey && fromEmail) {
     return new ResendPasswordResetProvider(resendKey, fromEmail);
   }
-  if (
-    process.env.NODE_ENV === "production" &&
-    process.env.ALLOW_DEMO_PASSWORD_RESET !== "true"
-  ) {
-    return new UnconfiguredProductionPasswordResetProvider();
+  if (process.env.NODE_ENV === "production") {
+    if (process.env.ALLOW_DEMO_PASSWORD_RESET !== "true") {
+      return new UnconfiguredProductionPasswordResetProvider();
+    }
+    if (!warnedDemoResetInProd) {
+      warnedDemoResetInProd = true;
+      console.warn(
+        "[SECURITY_WARNING] ALLOW_DEMO_PASSWORD_RESET=true in production — password reset emails are disabled (DEMO_NOOP)."
+      );
+    }
   }
   return new DemoNoopPasswordResetProvider();
 }
@@ -149,8 +157,19 @@ export function assertPasswordResetDeliveryReady(): PasswordResetDeliveryProvide
 
 export function buildPasswordResetUrl(rawToken: string, fallbackOrigin: string): string {
   const configured = process.env.APP_ORIGIN?.split(",")[0]?.trim();
-  const base = configured && /^https?:\/\//i.test(configured) ? configured : fallbackOrigin;
-  const url = new URL("/reset-password", base);
+  if (configured && /^https?:\/\//i.test(configured)) {
+    const url = new URL("/reset-password", configured);
+    url.searchParams.set("token", rawToken);
+    return url.toString();
+  }
+  // Prevent Host-header poisoning in production reset emails.
+  if (process.env.NODE_ENV === "production") {
+    throw serviceUnavailable(
+      "APP_ORIGIN must be explicitly configured for production password reset links",
+      "APP_ORIGIN_NOT_CONFIGURED"
+    );
+  }
+  const url = new URL("/reset-password", fallbackOrigin);
   url.searchParams.set("token", rawToken);
   return url.toString();
 }

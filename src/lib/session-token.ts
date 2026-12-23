@@ -112,6 +112,7 @@ export interface SessionPayload {
   ver?: number;
   orgId?: string;
   facId?: string;
+  mfa?: boolean;
 }
 
 /** Resolves the HS256 JWT signing key from `AUTH_SECRET` with production length safeguards. */
@@ -147,6 +148,7 @@ export async function signSessionToken(payload: SessionPayload): Promise<string>
     ver: payload.ver ?? 1,
     ...(payload.orgId ? { orgId: payload.orgId } : {}),
     ...(payload.facId ? { facId: payload.facId } : {}),
+    ...(payload.mfa ? { mfa: true } : {}),
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuer(JWT_ISSUER)
@@ -182,6 +184,7 @@ export async function verifySessionToken(
       ver: typeof payload.ver === "number" ? payload.ver : 1,
       ...(typeof payload.orgId === "string" ? { orgId: payload.orgId } : {}),
       ...(typeof payload.facId === "string" ? { facId: payload.facId } : {}),
+      ...(payload.mfa === true ? { mfa: true } : {}),
     };
   } catch {
     return null;

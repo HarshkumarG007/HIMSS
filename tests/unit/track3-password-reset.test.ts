@@ -45,10 +45,16 @@ describe("Track 3 / T3.2 — Password Reset Crypto, Prod Fail-Closed Delivery & 
     expect(getPasswordResetDeliveryProvider().name).toBe("DEMO_NOOP");
   });
 
-  it("builds reset URLs anchored to APP_ORIGIN when configured", () => {
+  it("builds reset URLs anchored to APP_ORIGIN when configured and fails closed in prod without APP_ORIGIN", () => {
     process.env.APP_ORIGIN = "https://portal.hospital.org";
     const url = buildPasswordResetUrl("abc_token_1234567890", "https://evil.example");
     expect(url).toBe("https://portal.hospital.org/reset-password?token=abc_token_1234567890");
+
+    delete process.env.APP_ORIGIN;
+    Object.assign(process.env, { NODE_ENV: "production" });
+    expect(() =>
+      buildPasswordResetUrl("abc_token_1234567890", "https://evil.example")
+    ).toThrow(/APP_ORIGIN/i);
   });
 
   it("validates strict request and confirm schemas", () => {

@@ -109,7 +109,7 @@ async function matchOrCreatePatientInTx(
     throw unprocessable("Valid patient name and mobile number are required");
   }
 
-  await lockPatientIdentity(tx, canonicalName, canonicalPhone);
+  await lockPatientIdentity(tx, canonicalName, canonicalPhone, tenant);
 
   const exact = await tx.patient.findFirst({
     where: {

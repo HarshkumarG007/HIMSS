@@ -1,5 +1,8 @@
 name: CI
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main, "release/**"]
@@ -166,6 +169,7 @@ jobs:
           PG_AUDIT_READER_TEST_DATABASE_URL: ${{ secrets.PG_STAGING_AUDIT_READER_URL }}
           PHONE_HASH_SECRET: ci-only-phone-hmac-secret-at-least-32-chars
           OTP_HASH_SECRET: ci-only-otp-hmac-secret-at-least-32-chars
+          MFA_ENCRYPTION_KEY: ${{ secrets.PG_STAGING_MFA_ENCRYPTION_KEY }}
         run: |
           if [ -z "$PG_TEST_DATABASE_URL" ]; then
             echo "::notice::PG_STAGING_TEST_DATABASE_URL not configured; skipping nightly Neon compatibility run."
@@ -260,7 +264,10 @@ jobs:
 
   release:
     needs: [verify, pg-verify, browser-verify]
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    concurrency:
+      group: production-release
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: production
@@ -289,3 +296,4 @@ jobs:
           DATABASE_URL="$MIGRATION_DATABASE_URL" npx prisma migrate status
           DATABASE_URL="$MIGRATION_DATABASE_URL" npm run verify:pg-objects
           DATABASE_URL="$MIGRATION_DATABASE_URL" npm run verify:privileges
+          DATABASE_URL="$MIGRATION_DATABASE_URL" npm run verify:invariants

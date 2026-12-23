@@ -274,6 +274,12 @@ export async function updateUser(
       }
     }
 
+    // P2-8: Serialize concurrent updates to the same User row BEFORE inspecting
+    // user_has_other_facility_membership() so a concurrent facility assignment cannot race.
+    if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${id} FOR UPDATE`;
+    }
+
     // Phase 17.2 / 17.3-C / Track 3 T3.4: Use narrow SECURITY DEFINER RPC (closes FORCE RLS blind spot)
     // so a Facility A admin cannot reset password or globally overwrite/deactivate a user active in
     // ANY other active facility (same organization OR different organization).
@@ -436,6 +442,8 @@ export async function updateUser(
           newRole: updated.role,
           previousActive: existing.active,
           newActive: updated.active,
+          ...(input.password !== undefined ? { passwordChanged: true } : {}),
+          ...(input.name !== undefined && input.name !== existing.name ? { nameChanged: true } : {}),
         },
       },
     });

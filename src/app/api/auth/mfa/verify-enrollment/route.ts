@@ -27,6 +27,7 @@ export async function POST(request: NextRequest) {
         ver: result.sessionUser.sessionVersion,
         orgId: result.sessionUser.organizationId,
         facId: result.sessionUser.facilityId,
+        mfa: true,
       });
       await setSessionCookie(token, request);
     }

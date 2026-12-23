@@ -115,7 +115,18 @@ describe("Track 3 / T3.2 — Secure Self-Service Password Reset (Real PG 18 UTC)
           where: {
             OR: [
               { key: { contains: tag } },
-              { key: { in: ["pwreset:ip:10.0.0.51", "pwreset:ip:10.0.0.52", "pwreset:ip:127.0.0.1"] } },
+              {
+                key: {
+                  in: [
+                    "pwreset:ip:10.0.0.51",
+                    "pwreset:ip:10.0.0.52",
+                    "pwreset:ip:10.0.0.53",
+                    "pwreset:ip:127.0.0.1",
+                    "pwreset_confirm:ip:10.0.0.52",
+                    "pwreset_confirm:ip:10.0.0.53",
+                  ],
+                },
+              },
             ],
           },
         });
@@ -233,6 +244,40 @@ describe("Track 3 / T3.2 — Secure Self-Service Password Reset (Real PG 18 UTC)
     // Replay rejected!
     await expect(
       confirmPasswordReset({ token: rawToken, newPassword: "AnotherPassword@1", clientIp: "10.0.0.52" })
+    ).rejects.toMatchObject({ statusCode: 401 });
+
+    // Track 3 P1-3: Password reset MUST invalidate any pre-reset open MfaChallenge rows!
+    const { createMfaChallengeForLogin, verifyMfaLoginChallenge } = await import("@/services/mfa-service");
+    const preResetChallenge = await createMfaChallengeForLogin({
+      userId: multiUser.id,
+      organizationId: orgAId,
+      facilityId: facAId,
+      role: "DOCTOR",
+      purpose: "LOGIN_MFA",
+    });
+    capturedResetTokens = [];
+    await requestPasswordReset({
+      email: userEmail,
+      clientIp: "10.0.0.53",
+      requestOrigin: "https://himss.example.test",
+      providerOverride: captureProvider,
+    });
+    expect(capturedResetTokens).toHaveLength(1);
+    await confirmPasswordReset({
+      token: capturedResetTokens[0],
+      newPassword: "PostChallengeReset@99",
+      clientIp: "10.0.0.53",
+    });
+    const postResetChallenges = await ownerPrisma.mfaChallenge.findMany({
+      where: { userId: multiUser.id },
+    });
+    expect(postResetChallenges.every((c) => c.invalidatedAt !== null || c.consumedAt !== null)).toBe(true);
+    await expect(
+      verifyMfaLoginChallenge({
+        challengeToken: preResetChallenge.challengeToken,
+        code: "123456",
+        clientIp: "10.0.0.53",
+      })
     ).rejects.toMatchObject({ statusCode: 401 });
   });
 });

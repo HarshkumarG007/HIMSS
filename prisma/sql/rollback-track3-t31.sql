@@ -1,6 +1,20 @@
 -- Rollback for Track 3 / T3.1 migration (20270101000000_track3_mfa)
--- Safely drops only Track 3 T3.1 MFA tables, RPCs, and nullable User.mfaGraceStartedAt.
--- Preserves all Phase 17 / E3 tables, audit logs, users, and memberships intact.
+-- WARNING: Permanently drops all enrolled staff TOTP secrets, recovery codes, and MFA challenges.
+-- Refuses to run when enrolled MFA rows exist unless the operator sets:
+--   SET LOCAL hims.allow_mfa_rollback = 'on';
+BEGIN;
+
+DO $$
+DECLARE
+  v_count bigint := 0;
+BEGIN
+  IF to_regclass('public."UserMfaFactor"') IS NOT NULL THEN
+    SELECT count(*) INTO v_count FROM public."UserMfaFactor" WHERE "enabled" = true;
+    IF v_count > 0 AND COALESCE(current_setting('hims.allow_mfa_rollback', true), '') <> 'on' THEN
+      RAISE EXCEPTION 'Refusing destructive MFA rollback: % enabled MFA factor(s) exist. Set hims.allow_mfa_rollback = ''on'' only during an approved recovery.', v_count;
+    END IF;
+  END IF;
+END $$;
 
 DROP FUNCTION IF EXISTS public.disable_user_mfa(text,text,bigint,text);
 DROP FUNCTION IF EXISTS public.get_user_mfa_secret_for_disable(text);
@@ -15,8 +29,10 @@ DROP FUNCTION IF EXISTS public.create_mfa_challenge(text,text,text,text,"UserRol
 DROP FUNCTION IF EXISTS public.read_enroll_mfa_challenge(text);
 DROP FUNCTION IF EXISTS public.get_user_mfa_status(text);
 
-DROP TABLE IF EXISTS "MfaChallenge";
-DROP TABLE IF EXISTS "UserMfaRecoveryCode";
-DROP TABLE IF EXISTS "UserMfaFactor";
+DROP TABLE IF EXISTS public."MfaChallenge";
+DROP TABLE IF EXISTS public."UserMfaRecoveryCode";
+DROP TABLE IF EXISTS public."UserMfaFactor";
 
-ALTER TABLE "User" DROP COLUMN IF EXISTS "mfaGraceStartedAt";
+ALTER TABLE public."User" DROP COLUMN IF EXISTS "mfaGraceStartedAt";
+
+COMMIT;

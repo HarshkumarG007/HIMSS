@@ -292,5 +292,35 @@ describe("Track 3 / T3.1 — Encrypted TOTP STAFF_MFA (Real PG 18 UTC, Forced RL
       where: { userId: doctorUser.id, usedAt: null, revokedAt: null },
     });
     expect(unusedAfter).toBe(0);
+
+    // Track 3 P1-4: Internal challenge_id MUST be rejected by bearer-proof RPCs
+    const freshChal = await createMfaChallengeForLogin({
+      userId: adminUser.id,
+      organizationId: orgId,
+      facilityId: facId,
+      role: "ADMIN",
+      purpose: "LOGIN_MFA",
+    });
+    const rawChalRow = await ownerPrisma.mfaChallenge.findFirstOrThrow({
+      where: { userId: adminUser.id, consumedAt: null, invalidatedAt: null },
+    });
+    const [idProbeFail] = await appPrisma.$queryRaw<Array<{ attempts: number; exhausted: boolean }>>`
+      SELECT attempts, exhausted FROM public.record_mfa_challenge_failure(${rawChalRow.id})
+    `;
+    expect(idProbeFail.attempts).toBe(0);
+    expect(idProbeFail.exhausted).toBe(true);
+    const unchangedChal = await ownerPrisma.mfaChallenge.findUniqueOrThrow({ where: { id: rawChalRow.id } });
+    expect(unchangedChal.attempts).toBe(0);
+    expect(unchangedChal.invalidatedAt).toBeNull();
+    void freshChal;
+
+    // Track 3 P1-5: Non-UTC session timezone (Asia/Kolkata, +05:30) still honors UTC challenge expiry
+    const [tzCheck] = await appPrisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL timezone = 'Asia/Kolkata'`;
+      return tx.$queryRaw<Array<{ challenge_id: string }>>`
+        SELECT challenge_id FROM public.read_mfa_challenge_material(${rawChalRow.challengeHash})
+      `;
+    });
+    expect(tzCheck?.challenge_id).toBe(rawChalRow.id);
   });
 });
