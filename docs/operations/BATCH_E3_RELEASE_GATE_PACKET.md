@@ -1,10 +1,11 @@
 # Batch E3 — External Release Gate & Hospital-Committee Sign-Off Packet
 
 **Repository:** `https://github.com/HarshkumarG007/HIMSS`  
-**Candidate Branch:** `feat/himss-2-clinical-foundation` (`20` commits already pushed through `8c8e719`; `14` commits `6bd94aa..93529e2` local unpushed prior to draft-PR push — see exact HEAD SHA & E3-E verification counts in [16_PHASE_17_3E_INDEPENDENT_RELEASE_VERIFICATION.md](../audit/16_PHASE_17_3E_INDEPENDENT_RELEASE_VERIFICATION.md) Section 14)
-**Immutable Baseline:** `main` = `06c03ca` · tag `v0.1.0-rc.1` = `083dea5` (peels to `06c03ca`)  
-**Current Overall Release Verdict:** **`FAIL`** *(Mandatory — do NOT onboard real patient PHI or deploy to production until all 6 external gates below pass with independent evidence.)*  
-**Clinical Hazard Status:** **`7 / 7 UNVALIDATED`** (`CH-01`–`CH-07` in [CLINICAL_HAZARD_REGISTER.md](../clinical/CLINICAL_HAZARD_REGISTER.md))  
+**Candidate Branch:** `feat/himss-2-clinical-foundation` @ **`fde536a`** (Draft PR `#1`, CI run [`51244820858`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51244820858): `verify`, `pg-verify`, `browser-verify` **`3/3` GREEN**; stacked Draft PR `#2` `docs/adr-032-hic-proposal` @ `dd32da9`, `3` docs files `+142/-0`)  
+**Immutable Baseline:** `main` = `06c03ca` · `release/production` = `06c03ca` · tag `v0.1.0-rc.1` = `083dea5` (peels to `06c03ca`)  
+**Status Snapshot (`2026-12-23 IST`):** Phase A Containment & Secret Rotation **`PASS`** · Gate 3 Option A PITR Drill **`PASS`** (snapshot-based restore **`UNVALIDATED`**) · Gate 4 live audit confirmed `free_v3` `HTTP 422` protected-branch rejection & **zero Neon India regions** (`Neon/list_regions`) · All 5 ₹0 Go-Live Kits ready under [docs/operations/evidence/README.md](evidence/README.md) · Tracker: [BATCH_E3_RELEASE_RECOVERY_PLAN.md](BATCH_E3_RELEASE_RECOVERY_PLAN.md)  
+**Current Overall Release Verdict:** **`FAIL` (`HARD RELEASE HOLD`)** *(Strict ₹0 free-tier policy until hospital sale; do NOT onboard real patient PHI until all 6 external gates below pass with independent evidence.)*  
+**Clinical Hazard Status:** **`7 / 7 UNVALIDATED`** (`CH-01`–`CH-07` in [CLINICAL_HAZARD_REGISTER.md](../clinical/CLINICAL_HAZARD_REGISTER.md); Phase 18+ `CH-08`–`CH-17` remain out of scope)  
 
 > **Scope & Safety Notice:** This packet summarizes the completed local engineering remediation across **Phase 17 (Slices A–E), 17.1, 17.2, 17.3-A–D, and Batches E1–E3-E**, and defines the exact non-software human, vendor, carrier, infrastructure, regulatory, and clinician sign-offs required before **any** real-hospital pilot. Passing automated CI/PostgreSQL/Playwright tests proves *software enforcement on synthetic data* — **never** clinical safety, legal compliance, or carrier delivery readiness.
 
