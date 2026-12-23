@@ -195,6 +195,32 @@ BEGIN
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.user_has_other_facility_membership(text) TO "hims_app"';
   END IF;
 
+  -- Track 3 / T3.1: Encrypted TOTP STAFF_MFA SECURITY DEFINER helpers (0 direct table grants)
+  DECLARE
+    v_mfa_sig text;
+    v_mfa_sigs text[] := ARRAY[
+      'public.get_user_mfa_status(text)',
+      'public.read_enroll_mfa_challenge(text)',
+      'public.create_mfa_challenge(text,text,text,text,"UserRole",text,text,timestamp)',
+      'public.begin_mfa_enrollment(text,text,text,integer,text)',
+      'public.get_pending_mfa_secret(text,text)',
+      'public.activate_mfa_enrollment(text,text,bigint,text[],text[],text)',
+      'public.read_mfa_challenge_material(text)',
+      'public.record_mfa_challenge_failure(text)',
+      'public.complete_mfa_challenge_totp(text,bigint)',
+      'public.complete_mfa_challenge_recovery(text,text)',
+      'public.get_user_mfa_secret_for_disable(text)',
+      'public.disable_user_mfa(text,text,bigint,text)'
+    ];
+  BEGIN
+    FOREACH v_mfa_sig IN ARRAY v_mfa_sigs LOOP
+      IF to_regprocedure(v_mfa_sig) IS NOT NULL THEN
+        EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, "hims_audit_reader"', v_mfa_sig);
+        EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO "hims_app"', v_mfa_sig);
+      END IF;
+    END LOOP;
+  END;
+
   -- 5) hims_audit_reader: Read-only SELECT strictly on AuditLog & AuditExport (0 PII/PHI/credential tables, 0 sequences, 0 mutations)
   EXECUTE 'GRANT SELECT ON "AuditLog", "AuditExport" TO "hims_audit_reader"';
 END $$;

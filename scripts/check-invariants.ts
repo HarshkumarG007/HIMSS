@@ -55,6 +55,9 @@ const REQUIRED_RLS_TABLES = [
   "NotificationDelivery",
   "OtpChallenge",
   "NotificationConsent",
+  "UserMfaFactor",
+  "UserMfaRecoveryCode",
+  "MfaChallenge",
 ] as const;
 
 const APPEND_ONLY_TRIGGERS = [

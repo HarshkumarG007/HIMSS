@@ -85,6 +85,11 @@ const REQUIRED_TENANT_INDEXES = [
   "OtpChal_org_fac_phone_idx",
   "NotifConsent_fac_phone_ch_key",
   "NotifConsent_org_fac_ch_idx",
+  "UserMfaFactor_userId_key",
+  "MfaRecov_factor_hash_key",
+  "MfaRecov_user_state_idx",
+  "MfaChal_hash_key",
+  "MfaChal_user_purp_exp_idx",
 ] as const;
 
 const REQUIRED_RLS_TABLES = [
@@ -125,6 +130,9 @@ const REQUIRED_RLS_TABLES = [
   "NotificationDelivery",
   "OtpChallenge",
   "NotificationConsent",
+  "UserMfaFactor",
+  "UserMfaRecoveryCode",
+  "MfaChallenge",
 ] as const;
 
 const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [
@@ -228,6 +236,16 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "NotifConsent_channel_valid",
   "NotifConsent_hash_hex",
   "NotifConsent_state_timestamps",
+  "MfaFactor_secret_v1",
+  "MfaFactor_key_ver_pos",
+  "MfaFactor_enabled_enrolled",
+  "MfaRecov_hash_hex",
+  "MfaRecov_single_terminal",
+  "MfaChal_purpose_valid",
+  "MfaChal_hash_hex",
+  "MfaChal_attempts_bounds",
+  "MfaChal_expiry_after_created",
+  "MfaChal_single_terminal",
 ] as const;
 
 const REQUIRED_SEQUENCES = [
@@ -254,6 +272,18 @@ const REQUIRED_FUNCTIONS = [
   "list_active_facility_contexts",
   "user_has_other_org_membership",
   "user_has_other_facility_membership",
+  "get_user_mfa_status",
+  "read_enroll_mfa_challenge",
+  "create_mfa_challenge",
+  "begin_mfa_enrollment",
+  "get_pending_mfa_secret",
+  "activate_mfa_enrollment",
+  "read_mfa_challenge_material",
+  "record_mfa_challenge_failure",
+  "complete_mfa_challenge_totp",
+  "complete_mfa_challenge_recovery",
+  "get_user_mfa_secret_for_disable",
+  "disable_user_mfa",
 ] as const;
 
 const REQUIRED_APPEND_ONLY_TRIGGERS = [
@@ -340,7 +370,19 @@ async function main() {
           'resolve_active_facility_by_code',
           'list_active_facility_contexts',
           'user_has_other_org_membership',
-          'user_has_other_facility_membership'
+          'user_has_other_facility_membership',
+          'get_user_mfa_status',
+          'read_enroll_mfa_challenge',
+          'create_mfa_challenge',
+          'begin_mfa_enrollment',
+          'get_pending_mfa_secret',
+          'activate_mfa_enrollment',
+          'read_mfa_challenge_material',
+          'record_mfa_challenge_failure',
+          'complete_mfa_challenge_totp',
+          'complete_mfa_challenge_recovery',
+          'get_user_mfa_secret_for_disable',
+          'disable_user_mfa'
         )
     `,
     prisma.$queryRaw<Array<{ sequencename: string }>>`

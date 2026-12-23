@@ -86,6 +86,11 @@ import * as auditLogsExportRoute from "@/app/api/audit-logs/export/route";
 import * as authLoginRoute from "@/app/api/auth/login/route";
 import * as authLogoutRoute from "@/app/api/auth/logout/route";
 import * as authMeRoute from "@/app/api/auth/me/route";
+import * as authMfaStatusRoute from "@/app/api/auth/mfa/status/route";
+import * as authMfaEnrollRoute from "@/app/api/auth/mfa/enroll/route";
+import * as authMfaVerifyEnrollmentRoute from "@/app/api/auth/mfa/verify-enrollment/route";
+import * as authMfaChallengeRoute from "@/app/api/auth/mfa/challenge/route";
+import * as authMfaDisableRoute from "@/app/api/auth/mfa/disable/route";
 import * as authFacilitiesRoute from "@/app/api/auth/facilities/route";
 import * as authSwitchFacilityRoute from "@/app/api/auth/switch-facility/route";
 import * as schedulingDeptsRoute from "@/app/api/scheduling/departments/route";
@@ -199,6 +204,11 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "auth/login/route.ts", method: "POST", access: "PUBLIC", call: () => authLoginRoute.POST(makeReq("/api/auth/login", "POST", {})) },
   { file: "auth/logout/route.ts", method: "POST", access: "PUBLIC", call: () => authLogoutRoute.POST() },
   { file: "auth/me/route.ts", method: "GET", access: "AUTH", call: () => authMeRoute.GET() },
+  { file: "auth/mfa/status/route.ts", method: "GET", access: "AUTH", call: () => authMfaStatusRoute.GET() },
+  { file: "auth/mfa/enroll/route.ts", method: "POST", access: "AUTH", call: () => authMfaEnrollRoute.POST(makeReq("/api/auth/mfa/enroll", "POST", {})) },
+  { file: "auth/mfa/verify-enrollment/route.ts", method: "POST", access: "AUTH", call: () => authMfaVerifyEnrollmentRoute.POST(makeReq("/api/auth/mfa/verify-enrollment", "POST", { code: "123456" })) },
+  { file: "auth/mfa/challenge/route.ts", method: "POST", access: "PUBLIC", call: () => authMfaChallengeRoute.POST(makeReq("/api/auth/mfa/challenge", "POST", {})) },
+  { file: "auth/mfa/disable/route.ts", method: "POST", access: "AUTH", call: () => authMfaDisableRoute.POST(makeReq("/api/auth/mfa/disable", "POST", {})) },
   { file: "auth/facilities/route.ts", method: "GET", access: "AUTH", call: () => authFacilitiesRoute.GET() },
   { file: "auth/switch-facility/route.ts", method: "POST", access: "AUTH", call: () => authSwitchFacilityRoute.POST(makeReq("/api/auth/switch-facility", "POST", {})) },
   { file: "scheduling/departments/route.ts", method: "GET", access: "schedules:read", call: () => schedulingDeptsRoute.GET() },
@@ -299,6 +309,11 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "auth/login/route.ts": authLoginRoute,
   "auth/logout/route.ts": authLogoutRoute,
   "auth/me/route.ts": authMeRoute,
+  "auth/mfa/status/route.ts": authMfaStatusRoute,
+  "auth/mfa/enroll/route.ts": authMfaEnrollRoute,
+  "auth/mfa/verify-enrollment/route.ts": authMfaVerifyEnrollmentRoute,
+  "auth/mfa/challenge/route.ts": authMfaChallengeRoute,
+  "auth/mfa/disable/route.ts": authMfaDisableRoute,
   "auth/facilities/route.ts": authFacilitiesRoute,
   "auth/switch-facility/route.ts": authSwitchFacilityRoute,
   "scheduling/departments/route.ts": schedulingDeptsRoute,
@@ -466,13 +481,14 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (103 HTTP handlers ×
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(103);
+    expect(matrixPairs).toHaveLength(108);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",
       "auth/login/route.ts",
       "auth/logout/route.ts",
       "health/route.ts",
+      "auth/mfa/challenge/route.ts",
       "public/queue/[code]/route.ts",
       "public/queue/[code]/cancel/route.ts",
       "public/display/[facilityCode]/route.ts",

@@ -16,6 +16,7 @@ const PROTECTED_PREFIXES = [
   "/audit-logs",
   "/scheduling",
   "/waitlist",
+  "/settings",
 ];
 
 // `/queue` is the protected Staff Queue Command Center, whereas `/queue/[code]` is the public zero-PII tracker.
@@ -28,6 +29,7 @@ const FACILITY_ASSERTION_EXEMPT_EXACT = new Set([
   "/api/auth/logout",
   "/api/auth/switch-facility",
   "/api/auth/facilities",
+  "/api/auth/mfa/challenge",
   "/api/health",
 ]);
 

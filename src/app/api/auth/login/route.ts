@@ -11,6 +11,7 @@ import {
 } from "@/lib/rate-limit";
 import { AUTH_MAX_JSON_BYTES, handleApiError, ok, readJsonBody } from "@/lib/api-response";
 import { forbidden, unauthorized } from "@/lib/errors";
+import { createMfaChallengeForLogin, getUserMfaStatus } from "@/services/mfa-service";
 import { loginSchema } from "@/validators/auth";
 
 interface LoginMembership {
@@ -199,6 +200,28 @@ export async function POST(request: NextRequest) {
 
     await clearLoginFailures(clientIp, email);
 
+    // Track 3 / T3.1: Enforce MFA before issuing any session cookie.
+    // - Enrolled users -> single-use LOGIN_MFA challenge (no session cookie yet).
+    // - ADMIN past enrollment grace period -> ENROLL_REQUIRED challenge (no session cookie yet).
+    const mfaStatus = await getUserMfaStatus(user.user_id, selectedMembership.role);
+    if (mfaStatus.mfaEnabled || mfaStatus.overdue) {
+      const purpose = mfaStatus.mfaEnabled ? "LOGIN_MFA" : "ENROLL_REQUIRED";
+      const challenge = await createMfaChallengeForLogin({
+        userId: user.user_id,
+        organizationId: selectedMembership.organizationId,
+        facilityId: selectedMembership.facilityId,
+        role: selectedMembership.role,
+        purpose,
+      });
+      return ok({
+        mfaRequired: true,
+        mfaEnrollmentRequired: purpose === "ENROLL_REQUIRED",
+        purpose: challenge.purpose,
+        challengeToken: challenge.challengeToken,
+        expiresAt: challenge.expiresAt,
+      });
+    }
+
     await withTenantTransaction(
       {
         organizationId: selectedMembership.organizationId,
@@ -237,6 +260,8 @@ export async function POST(request: NextRequest) {
     await setSessionCookie(token, request);
 
     return ok({
+      mfaEnrollmentRecommended: mfaStatus.requiredForAdmin,
+      mfaGraceExpiresAt: mfaStatus.graceExpiresAt,
       user: {
         id: user.user_id,
         name: user.name,

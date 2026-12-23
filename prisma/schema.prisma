@@ -360,12 +360,16 @@ model User {
   email          String   @unique
   passwordHash   String
   role           UserRole
-  active         Boolean  @default(true)
-  sessionVersion Int      @default(1)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  active            Boolean   @default(true)
+  sessionVersion    Int       @default(1)
+  mfaGraceStartedAt DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   memberships           FacilityMembership[]
+  mfaFactor             UserMfaFactor?
+  mfaRecoveryCodes      UserMfaRecoveryCode[]
+  mfaChallenges         MfaChallenge[]
   doctorProfiles        Doctor[]
   createdAppointments   Appointment[]        @relation("AppointmentCreatedBy")
   createdAdmissions     Admission[]          @relation("AdmissionCreatedBy")
@@ -1334,4 +1338,57 @@ model NotificationConsent {
 
   @@unique([facilityId, phoneHash, channel], map: "NotifConsent_fac_phone_ch_key")
   @@index([organizationId, facilityId, channel, optedIn], map: "NotifConsent_org_fac_ch_idx")
+}
+
+model UserMfaFactor {
+  id              String    @id @default(cuid())
+  userId          String    @unique
+  encryptedSecret String
+  keyVersion      Int       @default(1)
+  enabled         Boolean   @default(false)
+  enrolledAt      DateTime?
+  lastUsedStep    BigInt?
+  disabledAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user          User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  recoveryCodes UserMfaRecoveryCode[]
+}
+
+model UserMfaRecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  factorId  String
+  codeHash  String    @db.VarChar(64)
+  usedAt    DateTime?
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user   User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  factor UserMfaFactor @relation(fields: [factorId], references: [id], onDelete: Restrict)
+
+  @@unique([factorId, codeHash], map: "MfaRecov_factor_hash_key")
+  @@index([userId, usedAt, revokedAt], map: "MfaRecov_user_state_idx")
+}
+
+model MfaChallenge {
+  id             String    @id @default(cuid())
+  userId         String
+  organizationId String
+  facilityId     String
+  role           UserRole
+  challengeHash  String    @unique(map: "MfaChal_hash_key") @db.VarChar(64)
+  purpose        String
+  attempts       Int       @default(0)
+  maxAttempts    Int       @default(5)
+  expiresAt      DateTime
+  consumedAt     DateTime?
+  invalidatedAt  DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, purpose, expiresAt], map: "MfaChal_user_purp_exp_idx")
 }

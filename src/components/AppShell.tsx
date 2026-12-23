@@ -13,6 +13,7 @@ import {
   FileBarChart2,
   FileText,
   Hospital,
+  KeyRound,
   LayoutDashboard,
   ListOrdered,
   ListPlus,
@@ -57,6 +58,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/doctors", label: "Doctors", roles: ["ADMIN"], icon: FileText },
   { href: "/users", label: "Users", roles: ["ADMIN"], icon: UserCog },
   { href: "/audit-logs", label: "Audit Logs", roles: ["ADMIN"], icon: ShieldAlert },
+  { href: "/settings/security", label: "Security (MFA)", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: KeyRound },
 ];
 
 const FACILITY_BROADCAST_CHANNEL = "himss-facility-context";
