@@ -90,7 +90,7 @@ export interface AuditBundleVerificationResult {
   errors: string[];
 }
 
-function normalizeJsonValue(value: unknown): unknown {
+export function normalizeJsonValue(value: unknown): unknown {
   if (value === null || value === undefined) {
     return null;
   }
@@ -135,7 +135,7 @@ export function sha256Hex(input: string | Buffer): string {
   return createHash("sha256").update(input).digest("hex");
 }
 
-function normalizeIsoTimestamp(value: Date | string): string {
+export function normalizeIsoTimestamp(value: Date | string): string {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) {
     throw new Error(`Invalid audit record timestamp: ${String(value)}`);

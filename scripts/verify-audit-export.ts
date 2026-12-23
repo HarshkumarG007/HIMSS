@@ -71,9 +71,15 @@ function main() {
     const prevManifest = JSON.parse(
       readFileSync(path.resolve(process.cwd(), prevManifestPath), "utf8")
     ) as AuditExportManifest;
+    const priorLastHash = prevManifest.integrity?.lastRecordHash ?? null;
+    if (!priorLastHash && prevManifest.metadata?.chainStartAnchor !== AUDIT_GENESIS_PREV_HASH) {
+      console.error(
+        `AUDIT VERIFY FAILED:\n  - INVALID_PREV_MANIFEST: empty continuation manifest has non-genesis chainStartAnchor '${prevManifest.metadata?.chainStartAnchor ?? "missing"}'`
+      );
+      process.exit(1);
+    }
     checkpoint = {
-      expectedPrevHashBeforeFirst:
-        prevManifest.integrity.lastRecordHash ?? AUDIT_GENESIS_PREV_HASH,
+      expectedPrevHashBeforeFirst: priorLastHash ?? AUDIT_GENESIS_PREV_HASH,
     };
   }
 

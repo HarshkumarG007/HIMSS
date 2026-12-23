@@ -16,11 +16,11 @@ export const UCUM_VITALS_UNITS = {
   systolicMmHg: "mm[Hg]",
   diastolicMmHg: "mm[Hg]",
   heartRateBpm: "/min",
-  tempCelsiusTenths: "Cel",
+  tempCelsiusTenths: "0.1 Cel",
   spo2Pct: "%",
   respRatePerMin: "/min",
   weightGrams: "g",
-  heightCmTenths: "cm",
+  heightCmTenths: "0.1 cm",
 } as const;
 
 export const CLINICAL_DISCLAIMER =

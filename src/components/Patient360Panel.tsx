@@ -79,6 +79,7 @@ interface Patient360Payload {
   patient: {
     id: string;
     uhid: string;
+    ageYears: number;
     mergedIntoPatientId: string | null;
     mergedInto: { id: string; uhid: string; fullName: string } | null;
     mergedFrom: Array<{ id: string; uhid: string; fullName: string }>;
@@ -497,8 +498,14 @@ export function Patient360Panel({ patientId }: { patientId: string }) {
           Vitals &amp; Observations (UCUM Units · Append-Only)
         </h2>
         <p className="mt-1 text-xs text-slate-500">
-          Valid UCUM units do not guarantee clinical safety or device calibration. Critical thresholds escalate for human review.
+          Valid UCUM units do not guarantee clinical safety or device calibration. Threshold alerts use unvalidated adult-only screening ranges (no pediatric or obstetric adjustment); verify manually for all patients. Stored integer tenths are displayed in standard Cel / cm units.
         </p>
+        {data.patient.ageYears < 18 && (
+          <div role="alert" className="mt-2 flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+            Pediatric patient ({data.patient.ageYears}y): automated vital-sign alerts are adult-only and must NOT be relied on for pediatric escalation.
+          </div>
+        )}
 
         {!data.patient.mergedIntoPatientId && (
           <form onSubmit={(e) => void handleRecordVitals(e)} className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-7">
