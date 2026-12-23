@@ -68,6 +68,7 @@ jobs:
       AUTH_SECRET: ci-only-placeholder-secret-at-least-32-chars-long
       PHONE_HASH_SECRET: ci-only-phone-hmac-secret-at-least-32-chars
       OTP_HASH_SECRET: ci-only-otp-hmac-secret-at-least-32-chars
+      MFA_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/himss_ci
       PG_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/himss_ci
       PG_APP_TEST_DATABASE_URL: postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci
@@ -235,7 +236,7 @@ jobs:
 
       - name: Run Playwright browser E2E, responsive (375/768/1280) & WCAG suite against hims_app
         run: |
-          DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PHONE_HASH_SECRET="ci-only-phone-hmac-secret-at-least-32-chars" OTP_HASH_SECRET="ci-only-otp-hmac-secret-at-least-32-chars" APP_ORIGIN="http://127.0.0.1:3100" TRUSTED_IP_HEADER="x-real-ip" NEXT_PUBLIC_ENABLE_DEMO_LOGIN="true" nohup npx next start -H 127.0.0.1 -p 3100 > /tmp/next-browser-e2e.log 2>&1 &
+          DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PHONE_HASH_SECRET="ci-only-phone-hmac-secret-at-least-32-chars" OTP_HASH_SECRET="ci-only-otp-hmac-secret-at-least-32-chars" MFA_ENCRYPTION_KEY="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" APP_ORIGIN="http://127.0.0.1:3100" TRUSTED_IP_HEADER="x-real-ip" NEXT_PUBLIC_ENABLE_DEMO_LOGIN="true" nohup npx next start -H 127.0.0.1 -p 3100 > /tmp/next-browser-e2e.log 2>&1 &
           NEXT_PID=$!
           trap "kill $NEXT_PID || true" EXIT
           for i in $(seq 1 40); do

@@ -69,6 +69,7 @@ export async function seedDemoDatabase(
       passwordHash: adminPasswordHash,
       role: "ADMIN",
       active: true,
+      mfaGraceStartedAt: new Date(),
     },
   });
 
