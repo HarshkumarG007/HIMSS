@@ -11,6 +11,8 @@ const { mockState, prismaMock } = vi.hoisted(() => {
       role: "DOCTOR",
       active: true,
       doctorId: "doc_sharma",
+      organizationId: "org_default",
+      facilityId: "fac_default",
     },
   };
 
@@ -31,6 +33,12 @@ const { mockState, prismaMock } = vi.hoisted(() => {
 vi.mock("@/lib/prisma", () => ({
   prisma: prismaMock,
   withTransaction: vi.fn(),
+  withTenantRead: vi.fn(async (_tenant: unknown, cb: (tx: typeof prismaMock) => Promise<unknown>) =>
+    cb(prismaMock)
+  ),
+  withTenantTransaction: vi.fn(
+    async (_tenant: unknown, cb: (tx: typeof prismaMock) => Promise<unknown>) => cb(prismaMock)
+  ),
 }));
 
 vi.mock("@/lib/auth", async () => {
@@ -59,6 +67,8 @@ const ADMIN: AuthenticatedUser = {
   email: "admin@hims.demo",
   role: "ADMIN",
   active: true,
+  organizationId: "org_default",
+  facilityId: "fac_default",
 };
 
 const RECEPTION: AuthenticatedUser = {
@@ -67,6 +77,8 @@ const RECEPTION: AuthenticatedUser = {
   email: "reception@hims.demo",
   role: "RECEPTION",
   active: true,
+  organizationId: "org_default",
+  facilityId: "fac_default",
 };
 
 const DOCTOR: AuthenticatedUser = {
@@ -76,6 +88,8 @@ const DOCTOR: AuthenticatedUser = {
   role: "DOCTOR",
   active: true,
   doctorId: "doc_sharma",
+  organizationId: "org_default",
+  facilityId: "fac_default",
 };
 
 describe("Gate 3: Nested DTO Minimization & Bounded Pagination", () => {

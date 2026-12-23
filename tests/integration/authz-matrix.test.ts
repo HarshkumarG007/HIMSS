@@ -43,6 +43,19 @@ vi.mock("@/lib/auth", async (importOriginal) => {
     ...actual,
     setSessionCookie: vi.fn(async () => {}),
     clearSessionCookie: vi.fn(async () => {}),
+    readSessionCookieToken: vi.fn(() => (mockState.currentUser ? "mock-session-token" : null)),
+    verifySessionToken: vi.fn(async () =>
+      mockState.currentUser
+        ? {
+            sub: mockState.currentUser.id,
+            role: mockState.currentUser.role,
+            name: mockState.currentUser.name,
+            ver: 1,
+            orgId: mockState.currentUser.organizationId ?? "org_default",
+            facId: mockState.currentUser.facilityId ?? "fac_default",
+          }
+        : null
+    ),
     getCurrentUser: vi.fn(async () => mockState.currentUser),
     requireAuth: vi.fn(async () => assertAuthenticated(mockState.currentUser)),
     requireRole: vi.fn(async (roles) => assertRole(mockState.currentUser, roles)),
@@ -55,6 +68,12 @@ vi.mock("@/lib/auth", async (importOriginal) => {
 vi.mock("@/lib/prisma", () => ({
   prisma: prismaMock,
   withTransaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prismaMock)),
+  withTenantRead: vi.fn(async (_tenant: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+    cb(prismaMock)
+  ),
+  withTenantTransaction: vi.fn(
+    async (_tenant: unknown, cb: (tx: unknown) => Promise<unknown>) => cb(prismaMock)
+  ),
 }));
 
 import * as admissionsRoute from "@/app/api/admissions/route";
@@ -67,6 +86,36 @@ import * as auditLogsExportRoute from "@/app/api/audit-logs/export/route";
 import * as authLoginRoute from "@/app/api/auth/login/route";
 import * as authLogoutRoute from "@/app/api/auth/logout/route";
 import * as authMeRoute from "@/app/api/auth/me/route";
+import * as authFacilitiesRoute from "@/app/api/auth/facilities/route";
+import * as authSwitchFacilityRoute from "@/app/api/auth/switch-facility/route";
+import * as schedulingDeptsRoute from "@/app/api/scheduling/departments/route";
+import * as schedulingRoomsRoute from "@/app/api/scheduling/rooms/route";
+import * as schedulingResourcesRoute from "@/app/api/scheduling/resources/route";
+import * as schedulingPoliciesRoute from "@/app/api/scheduling/policies/route";
+import * as schedulingTemplatesRoute from "@/app/api/scheduling/templates/route";
+import * as schedulingTemplateIdRoute from "@/app/api/scheduling/templates/[id]/route";
+import * as schedulingExceptionsRoute from "@/app/api/scheduling/exceptions/route";
+import * as schedulingSlotsRoute from "@/app/api/scheduling/slots/route";
+import * as schedulingSlotIdRoute from "@/app/api/scheduling/slots/[id]/route";
+import * as schedulingGenerateRoute from "@/app/api/scheduling/generate/route";
+import * as kiosksRoute from "@/app/api/kiosks/route";
+import * as kioskRevokeRoute from "@/app/api/kiosks/[id]/revoke/route";
+import * as tokensIssueRoute from "@/app/api/tokens/issue/route";
+import * as tokenCheckInRoute from "@/app/api/tokens/[id]/check-in/route";
+import * as tokenTransitionRoute from "@/app/api/tokens/[id]/transition/route";
+import * as queueSessionsRoute from "@/app/api/queue/sessions/route";
+import * as queueSessionIdRoute from "@/app/api/queue/sessions/[id]/route";
+import * as queueSessionCallNextRoute from "@/app/api/queue/sessions/[id]/call-next/route";
+import * as publicQueueCodeRoute from "@/app/api/public/queue/[code]/route";
+import * as publicQueueCancelRoute from "@/app/api/public/queue/[code]/cancel/route";
+import * as publicDisplayFacRoute from "@/app/api/public/display/[facilityCode]/route";
+import * as publicSlotsRoute from "@/app/api/public/slots/route";
+import * as publicGuestOtpRoute from "@/app/api/public/guest/otp/route";
+import * as publicGuestBookRoute from "@/app/api/public/guest/book/route";
+import * as kioskSlotsRoute from "@/app/api/kiosk/slots/route";
+import * as kioskBookRoute from "@/app/api/kiosk/book/route";
+import * as kioskCheckInRoute from "@/app/api/kiosk/check-in/route";
+import * as schedulingAnnouncementRoute from "@/app/api/scheduling/announcement/route";
 import * as catchallRoute from "@/app/api/[...catchall]/route";
 import * as bedsRoute from "@/app/api/beds/route";
 import * as bedIdRoute from "@/app/api/beds/[id]/route";
@@ -77,16 +126,31 @@ import * as billItemIdRoute from "@/app/api/bills/[id]/items/[itemId]/route";
 import * as billPaymentsRoute from "@/app/api/bills/[id]/payments/route";
 import * as billRefundsRoute from "@/app/api/bills/[id]/refunds/route";
 import * as consultationsRoute from "@/app/api/consultations/route";
+import * as consultationAmendmentsRoute from "@/app/api/consultations/[id]/amendments/route";
 import * as dashboardRoute from "@/app/api/dashboard/route";
 import * as dischargesRoute from "@/app/api/discharges/route";
 import * as doctorsRoute from "@/app/api/doctors/route";
 import * as doctorIdRoute from "@/app/api/doctors/[id]/route";
 import * as healthRoute from "@/app/api/health/route";
 import * as patientsRoute from "@/app/api/patients/route";
+import * as patientMergeRoute from "@/app/api/patients/merge/route";
+import * as patientUnmergeRoute from "@/app/api/patients/unmerge/route";
 import * as patientIdRoute from "@/app/api/patients/[id]/route";
+import * as patient360Route from "@/app/api/patients/[id]/360/route";
+import * as patientAllergiesRoute from "@/app/api/patients/[id]/allergies/route";
+import * as patientAllergyIdRoute from "@/app/api/patients/[id]/allergies/[allergyId]/route";
+import * as patientVitalsRoute from "@/app/api/patients/[id]/vitals/route";
 import * as reportsOverviewRoute from "@/app/api/reports/overview/route";
 import * as usersRoute from "@/app/api/users/route";
 import * as userIdRoute from "@/app/api/users/[id]/route";
+import * as waitlistRoute from "@/app/api/waitlist/route";
+import * as waitlistHealthRoute from "@/app/api/waitlist/health/route";
+import * as waitlistOfferRoute from "@/app/api/waitlist/offer/route";
+import * as waitlistExpireRoute from "@/app/api/waitlist/expire/route";
+import * as waitlistAcceptRoute from "@/app/api/waitlist/[id]/accept/route";
+import * as waitlistCancelRoute from "@/app/api/waitlist/[id]/cancel/route";
+import * as cronWaitlistExpireRoute from "@/app/api/cron/waitlist-expire/route";
+import * as notificationsConsentRoute from "@/app/api/notifications/consent/route";
 import * as wardsRoute from "@/app/api/wards/route";
 
 type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
@@ -95,7 +159,7 @@ type RouteHandler = (...args: never[]) => Promise<Response>;
 interface RouteMatrixSpec {
   file: string;
   method: HttpMethod;
-  access: "PUBLIC" | "AUTH" | Permission;
+  access: "PUBLIC" | "KIOSK_DEVICE" | "CRON_SECRET" | "AUTH" | Permission;
   call: () => Promise<Response>;
 }
 
@@ -110,6 +174,9 @@ function makeReq(urlPath: string, method: HttpMethod, body?: unknown) {
 }
 
 const idCtx = () => ({ params: Promise.resolve({ id: "test_id" }) });
+const allergyIdCtx = () => ({
+  params: Promise.resolve({ id: "patient_id", allergyId: "allergy_id" }),
+});
 const billItemCtx = () => ({
   params: Promise.resolve({ id: "bill_id", itemId: "item_id" }),
 });
@@ -132,6 +199,42 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "auth/login/route.ts", method: "POST", access: "PUBLIC", call: () => authLoginRoute.POST(makeReq("/api/auth/login", "POST", {})) },
   { file: "auth/logout/route.ts", method: "POST", access: "PUBLIC", call: () => authLogoutRoute.POST() },
   { file: "auth/me/route.ts", method: "GET", access: "AUTH", call: () => authMeRoute.GET() },
+  { file: "auth/facilities/route.ts", method: "GET", access: "AUTH", call: () => authFacilitiesRoute.GET() },
+  { file: "auth/switch-facility/route.ts", method: "POST", access: "AUTH", call: () => authSwitchFacilityRoute.POST(makeReq("/api/auth/switch-facility", "POST", {})) },
+  { file: "scheduling/departments/route.ts", method: "GET", access: "schedules:read", call: () => schedulingDeptsRoute.GET() },
+  { file: "scheduling/rooms/route.ts", method: "GET", access: "schedules:read", call: () => schedulingRoomsRoute.GET() },
+  { file: "scheduling/rooms/route.ts", method: "POST", access: "schedules:manage", call: () => schedulingRoomsRoute.POST(makeReq("/api/scheduling/rooms", "POST", {})) },
+  { file: "scheduling/resources/route.ts", method: "GET", access: "schedules:read", call: () => schedulingResourcesRoute.GET() },
+  { file: "scheduling/resources/route.ts", method: "POST", access: "schedules:manage", call: () => schedulingResourcesRoute.POST(makeReq("/api/scheduling/resources", "POST", {})) },
+  { file: "scheduling/policies/route.ts", method: "GET", access: "schedules:read", call: () => schedulingPoliciesRoute.GET() },
+  { file: "scheduling/policies/route.ts", method: "POST", access: "schedules:manage", call: () => schedulingPoliciesRoute.POST(makeReq("/api/scheduling/policies", "POST", {})) },
+  { file: "scheduling/templates/route.ts", method: "GET", access: "schedules:read", call: () => schedulingTemplatesRoute.GET(makeReq("/api/scheduling/templates", "GET")) },
+  { file: "scheduling/templates/route.ts", method: "POST", access: "schedules:manage", call: () => schedulingTemplatesRoute.POST(makeReq("/api/scheduling/templates", "POST", {})) },
+  { file: "scheduling/templates/[id]/route.ts", method: "PATCH", access: "schedules:manage", call: () => schedulingTemplateIdRoute.PATCH(makeReq("/api/scheduling/templates/test_id", "PATCH", {}), idCtx()) },
+  { file: "scheduling/exceptions/route.ts", method: "GET", access: "schedules:read", call: () => schedulingExceptionsRoute.GET(makeReq("/api/scheduling/exceptions", "GET")) },
+  { file: "scheduling/exceptions/route.ts", method: "POST", access: "schedules:manage", call: () => schedulingExceptionsRoute.POST(makeReq("/api/scheduling/exceptions", "POST", {})) },
+  { file: "scheduling/slots/route.ts", method: "GET", access: "schedules:read", call: () => schedulingSlotsRoute.GET(makeReq("/api/scheduling/slots", "GET")) },
+  { file: "scheduling/slots/[id]/route.ts", method: "PATCH", access: "schedules:manage", call: () => schedulingSlotIdRoute.PATCH(makeReq("/api/scheduling/slots/test_id", "PATCH", {}), idCtx()) },
+  { file: "scheduling/generate/route.ts", method: "POST", access: "schedules:manage", call: () => schedulingGenerateRoute.POST(makeReq("/api/scheduling/generate", "POST", {})) },
+  { file: "scheduling/announcement/route.ts", method: "PATCH", access: "schedules:manage", call: () => schedulingAnnouncementRoute.PATCH(makeReq("/api/scheduling/announcement", "PATCH", {})) },
+  { file: "kiosk/slots/route.ts", method: "GET", access: "KIOSK_DEVICE", call: () => kioskSlotsRoute.GET(makeReq("/api/kiosk/slots", "GET")) },
+  { file: "kiosk/book/route.ts", method: "POST", access: "KIOSK_DEVICE", call: () => kioskBookRoute.POST(makeReq("/api/kiosk/book", "POST", {})) },
+  { file: "kiosk/check-in/route.ts", method: "POST", access: "KIOSK_DEVICE", call: () => kioskCheckInRoute.POST(makeReq("/api/kiosk/check-in", "POST", {})) },
+  { file: "kiosks/route.ts", method: "GET", access: "schedules:read", call: () => kiosksRoute.GET() },
+  { file: "kiosks/route.ts", method: "POST", access: "kiosks:manage", call: () => kiosksRoute.POST(makeReq("/api/kiosks", "POST", {})) },
+  { file: "kiosks/[id]/revoke/route.ts", method: "POST", access: "kiosks:manage", call: () => kioskRevokeRoute.POST(makeReq("/api/kiosks/test_id/revoke", "POST"), idCtx()) },
+  { file: "tokens/issue/route.ts", method: "POST", access: "appointments:write", call: () => tokensIssueRoute.POST(makeReq("/api/tokens/issue", "POST", {})) },
+  { file: "tokens/[id]/check-in/route.ts", method: "POST", access: "queue:operate", call: () => tokenCheckInRoute.POST(makeReq("/api/tokens/test_id/check-in", "POST"), idCtx()) },
+  { file: "tokens/[id]/transition/route.ts", method: "POST", access: "queue:operate", call: () => tokenTransitionRoute.POST(makeReq("/api/tokens/test_id/transition", "POST", {}), idCtx()) },
+  { file: "queue/sessions/route.ts", method: "GET", access: "queue:read", call: () => queueSessionsRoute.GET(makeReq("/api/queue/sessions", "GET")) },
+  { file: "queue/sessions/[id]/route.ts", method: "GET", access: "queue:read", call: () => queueSessionIdRoute.GET(makeReq("/api/queue/sessions/test_id", "GET"), idCtx()) },
+  { file: "queue/sessions/[id]/call-next/route.ts", method: "POST", access: "queue:operate", call: () => queueSessionCallNextRoute.POST(makeReq("/api/queue/sessions/test_id/call-next", "POST"), idCtx()) },
+  { file: "public/queue/[code]/route.ts", method: "GET", access: "PUBLIC", call: () => publicQueueCodeRoute.GET(makeReq("/api/public/queue/abcdefghijklmnop1234", "GET"), { params: Promise.resolve({ code: "abcdefghijklmnop1234" }) }) },
+  { file: "public/queue/[code]/cancel/route.ts", method: "POST", access: "PUBLIC", call: () => publicQueueCancelRoute.POST(makeReq("/api/public/queue/abcdefghijklmnop1234/cancel", "POST"), { params: Promise.resolve({ code: "abcdefghijklmnop1234" }) }) },
+  { file: "public/display/[facilityCode]/route.ts", method: "GET", access: "PUBLIC", call: () => publicDisplayFacRoute.GET(makeReq("/api/public/display/MAIN", "GET"), { params: Promise.resolve({ facilityCode: "MAIN" }) }) },
+  { file: "public/slots/route.ts", method: "GET", access: "PUBLIC", call: () => publicSlotsRoute.GET(makeReq("/api/public/slots?facilityCode=MAIN", "GET")) },
+  { file: "public/guest/otp/route.ts", method: "POST", access: "PUBLIC", call: () => publicGuestOtpRoute.POST(makeReq("/api/public/guest/otp", "POST", {})) },
+  { file: "public/guest/book/route.ts", method: "POST", access: "PUBLIC", call: () => publicGuestBookRoute.POST(makeReq("/api/public/guest/book", "POST", {})) },
   { file: "beds/route.ts", method: "POST", access: "wards:manage", call: () => bedsRoute.POST(makeReq("/api/beds", "POST", {})) },
   { file: "beds/[id]/route.ts", method: "PATCH", access: "beds:status_manage", call: () => bedIdRoute.PATCH(makeReq("/api/beds/test_id", "PATCH", {}), idCtx()) },
   { file: "bills/route.ts", method: "GET", access: "billing:read", call: () => billsRoute.GET(makeReq("/api/bills", "GET")) },
@@ -145,6 +248,7 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "bills/[id]/refunds/route.ts", method: "POST", access: "payments:refund", call: () => billRefundsRoute.POST(makeReq("/api/bills/test_id/refunds", "POST", {}), idCtx()) },
   { file: "consultations/route.ts", method: "GET", access: "consultations:read", call: () => consultationsRoute.GET(makeReq("/api/consultations", "GET")) },
   { file: "consultations/route.ts", method: "POST", access: "consultations:write", call: () => consultationsRoute.POST(makeReq("/api/consultations", "POST", {})) },
+  { file: "consultations/[id]/amendments/route.ts", method: "POST", access: "consultations:amend", call: () => consultationAmendmentsRoute.POST(makeReq("/api/consultations/test_id/amendments", "POST", {}), idCtx()) },
   { file: "dashboard/route.ts", method: "GET", access: "dashboard:read", call: () => dashboardRoute.GET() },
   { file: "discharges/route.ts", method: "GET", access: "discharge:process", call: () => dischargesRoute.GET(makeReq("/api/discharges", "GET")) },
   { file: "discharges/route.ts", method: "POST", access: "discharge:process", call: () => dischargesRoute.POST(makeReq("/api/discharges", "POST", {})) },
@@ -154,12 +258,31 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "health/route.ts", method: "GET", access: "PUBLIC", call: () => healthRoute.GET() },
   { file: "patients/route.ts", method: "GET", access: "patients:read", call: () => patientsRoute.GET(makeReq("/api/patients", "GET")) },
   { file: "patients/route.ts", method: "POST", access: "patients:write", call: () => patientsRoute.POST(makeReq("/api/patients", "POST", {})) },
+  { file: "patients/merge/route.ts", method: "POST", access: "patients:merge", call: () => patientMergeRoute.POST(makeReq("/api/patients/merge", "POST", {})) },
+  { file: "patients/unmerge/route.ts", method: "POST", access: "patients:merge", call: () => patientUnmergeRoute.POST(makeReq("/api/patients/unmerge", "POST", {})) },
   { file: "patients/[id]/route.ts", method: "GET", access: "patients:read", call: () => patientIdRoute.GET(makeReq("/api/patients/test_id", "GET"), idCtx()) },
   { file: "patients/[id]/route.ts", method: "PATCH", access: "patients:write", call: () => patientIdRoute.PATCH(makeReq("/api/patients/test_id", "PATCH", {}), idCtx()) },
+  { file: "patients/[id]/360/route.ts", method: "GET", access: "patients:read", call: () => patient360Route.GET(makeReq("/api/patients/test_id/360", "GET"), idCtx()) },
+  { file: "patients/[id]/allergies/route.ts", method: "GET", access: "consultations:read", call: () => patientAllergiesRoute.GET(makeReq("/api/patients/test_id/allergies", "GET"), idCtx()) },
+  { file: "patients/[id]/allergies/route.ts", method: "POST", access: "allergies:write", call: () => patientAllergiesRoute.POST(makeReq("/api/patients/test_id/allergies", "POST", {}), idCtx()) },
+  { file: "patients/[id]/allergies/[allergyId]/route.ts", method: "PATCH", access: "allergies:write", call: () => patientAllergyIdRoute.PATCH(makeReq("/api/patients/patient_id/allergies/allergy_id", "PATCH", {}), allergyIdCtx()) },
+  { file: "patients/[id]/vitals/route.ts", method: "GET", access: "patients:read", call: () => patientVitalsRoute.GET(makeReq("/api/patients/test_id/vitals", "GET"), idCtx()) },
+  { file: "patients/[id]/vitals/route.ts", method: "POST", access: "vitals:write", call: () => patientVitalsRoute.POST(makeReq("/api/patients/test_id/vitals", "POST", {}), idCtx()) },
   { file: "reports/overview/route.ts", method: "GET", access: "reports:read", call: () => reportsOverviewRoute.GET(makeReq("/api/reports/overview", "GET")) },
   { file: "users/route.ts", method: "GET", access: "users:manage", call: () => usersRoute.GET(makeReq("/api/users", "GET")) },
   { file: "users/route.ts", method: "POST", access: "users:manage", call: () => usersRoute.POST(makeReq("/api/users", "POST", {})) },
   { file: "users/[id]/route.ts", method: "PATCH", access: "users:manage", call: () => userIdRoute.PATCH(makeReq("/api/users/test_id", "PATCH", {}), idCtx()) },
+  { file: "waitlist/route.ts", method: "GET", access: "waitlist:manage", call: () => waitlistRoute.GET(makeReq("/api/waitlist", "GET")) },
+  { file: "waitlist/route.ts", method: "POST", access: "waitlist:manage", call: () => waitlistRoute.POST(makeReq("/api/waitlist", "POST", {})) },
+  { file: "waitlist/health/route.ts", method: "GET", access: "waitlist:manage", call: () => waitlistHealthRoute.GET() },
+  { file: "waitlist/offer/route.ts", method: "POST", access: "waitlist:manage", call: () => waitlistOfferRoute.POST(makeReq("/api/waitlist/offer", "POST", {})) },
+  { file: "waitlist/expire/route.ts", method: "POST", access: "waitlist:manage", call: () => waitlistExpireRoute.POST() },
+  { file: "waitlist/[id]/accept/route.ts", method: "POST", access: "waitlist:manage", call: () => waitlistAcceptRoute.POST(makeReq("/api/waitlist/test_id/accept", "POST", {}), idCtx()) },
+  { file: "waitlist/[id]/cancel/route.ts", method: "POST", access: "waitlist:manage", call: () => waitlistCancelRoute.POST(makeReq("/api/waitlist/test_id/cancel", "POST"), idCtx()) },
+  { file: "cron/waitlist-expire/route.ts", method: "GET", access: "CRON_SECRET", call: () => cronWaitlistExpireRoute.GET(makeReq("/api/cron/waitlist-expire", "GET")) },
+  { file: "cron/waitlist-expire/route.ts", method: "POST", access: "CRON_SECRET", call: () => cronWaitlistExpireRoute.POST(makeReq("/api/cron/waitlist-expire", "POST")) },
+  { file: "notifications/consent/route.ts", method: "GET", access: "patients:write", call: () => notificationsConsentRoute.GET(makeReq("/api/notifications/consent?patientId=pat_1", "GET")) },
+  { file: "notifications/consent/route.ts", method: "POST", access: "patients:write", call: () => notificationsConsentRoute.POST(makeReq("/api/notifications/consent", "POST", {})) },
   { file: "wards/route.ts", method: "GET", access: "wards:read", call: () => wardsRoute.GET(makeReq("/api/wards", "GET")) },
   { file: "wards/route.ts", method: "POST", access: "wards:manage", call: () => wardsRoute.POST(makeReq("/api/wards", "POST", {})) },
 ];
@@ -176,6 +299,36 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "auth/login/route.ts": authLoginRoute,
   "auth/logout/route.ts": authLogoutRoute,
   "auth/me/route.ts": authMeRoute,
+  "auth/facilities/route.ts": authFacilitiesRoute,
+  "auth/switch-facility/route.ts": authSwitchFacilityRoute,
+  "scheduling/departments/route.ts": schedulingDeptsRoute,
+  "scheduling/rooms/route.ts": schedulingRoomsRoute,
+  "scheduling/resources/route.ts": schedulingResourcesRoute,
+  "scheduling/policies/route.ts": schedulingPoliciesRoute,
+  "scheduling/templates/route.ts": schedulingTemplatesRoute,
+  "scheduling/templates/[id]/route.ts": schedulingTemplateIdRoute,
+  "scheduling/exceptions/route.ts": schedulingExceptionsRoute,
+  "scheduling/slots/route.ts": schedulingSlotsRoute,
+  "scheduling/slots/[id]/route.ts": schedulingSlotIdRoute,
+  "scheduling/generate/route.ts": schedulingGenerateRoute,
+  "scheduling/announcement/route.ts": schedulingAnnouncementRoute,
+  "kiosk/slots/route.ts": kioskSlotsRoute,
+  "kiosk/book/route.ts": kioskBookRoute,
+  "kiosk/check-in/route.ts": kioskCheckInRoute,
+  "kiosks/route.ts": kiosksRoute,
+  "kiosks/[id]/revoke/route.ts": kioskRevokeRoute,
+  "tokens/issue/route.ts": tokensIssueRoute,
+  "tokens/[id]/check-in/route.ts": tokenCheckInRoute,
+  "tokens/[id]/transition/route.ts": tokenTransitionRoute,
+  "queue/sessions/route.ts": queueSessionsRoute,
+  "queue/sessions/[id]/route.ts": queueSessionIdRoute,
+  "queue/sessions/[id]/call-next/route.ts": queueSessionCallNextRoute,
+  "public/queue/[code]/route.ts": publicQueueCodeRoute,
+  "public/queue/[code]/cancel/route.ts": publicQueueCancelRoute,
+  "public/display/[facilityCode]/route.ts": publicDisplayFacRoute,
+  "public/slots/route.ts": publicSlotsRoute,
+  "public/guest/otp/route.ts": publicGuestOtpRoute,
+  "public/guest/book/route.ts": publicGuestBookRoute,
   "beds/route.ts": bedsRoute,
   "beds/[id]/route.ts": bedIdRoute,
   "bills/route.ts": billsRoute,
@@ -185,16 +338,31 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "bills/[id]/payments/route.ts": billPaymentsRoute,
   "bills/[id]/refunds/route.ts": billRefundsRoute,
   "consultations/route.ts": consultationsRoute,
+  "consultations/[id]/amendments/route.ts": consultationAmendmentsRoute,
   "dashboard/route.ts": dashboardRoute,
   "discharges/route.ts": dischargesRoute,
   "doctors/route.ts": doctorsRoute,
   "doctors/[id]/route.ts": doctorIdRoute,
   "health/route.ts": healthRoute,
   "patients/route.ts": patientsRoute,
+  "patients/merge/route.ts": patientMergeRoute,
+  "patients/unmerge/route.ts": patientUnmergeRoute,
   "patients/[id]/route.ts": patientIdRoute,
+  "patients/[id]/360/route.ts": patient360Route,
+  "patients/[id]/allergies/route.ts": patientAllergiesRoute,
+  "patients/[id]/allergies/[allergyId]/route.ts": patientAllergyIdRoute,
+  "patients/[id]/vitals/route.ts": patientVitalsRoute,
   "reports/overview/route.ts": reportsOverviewRoute,
   "users/route.ts": usersRoute,
   "users/[id]/route.ts": userIdRoute,
+  "waitlist/route.ts": waitlistRoute,
+  "waitlist/health/route.ts": waitlistHealthRoute,
+  "waitlist/offer/route.ts": waitlistOfferRoute,
+  "waitlist/expire/route.ts": waitlistExpireRoute,
+  "waitlist/[id]/accept/route.ts": waitlistAcceptRoute,
+  "waitlist/[id]/cancel/route.ts": waitlistCancelRoute,
+  "cron/waitlist-expire/route.ts": cronWaitlistExpireRoute,
+  "notifications/consent/route.ts": notificationsConsentRoute,
   "wards/route.ts": wardsRoute,
 };
 
@@ -229,7 +397,9 @@ function findUnguardedRouteSources(
       if (
         !block.includes("requirePermission(") &&
         !block.includes("requireRole(") &&
-        !block.includes("requireAuth(")
+        !block.includes("requireAuth(") &&
+        !block.includes("requireKioskDevice(") &&
+        !block.includes("verifyCronAuthorization(")
       ) {
         unguarded.push(`${method} ${rel}`);
       }
@@ -239,8 +409,24 @@ function findUnguardedRouteSources(
 }
 
 const ROLE_ACTORS: Record<"ADMIN" | "RECEPTION" | "DOCTOR", AuthenticatedUser> = {
-  ADMIN: { id: "u_adm", name: "Admin", email: "admin@hims.demo", role: "ADMIN", active: true },
-  RECEPTION: { id: "u_rec", name: "Reception", email: "reception@hims.demo", role: "RECEPTION", active: true },
+  ADMIN: {
+    id: "u_adm",
+    name: "Admin",
+    email: "admin@hims.demo",
+    role: "ADMIN",
+    active: true,
+    organizationId: "org_default",
+    facilityId: "fac_default",
+  },
+  RECEPTION: {
+    id: "u_rec",
+    name: "Reception",
+    email: "reception@hims.demo",
+    role: "RECEPTION",
+    active: true,
+    organizationId: "org_default",
+    facilityId: "fac_default",
+  },
   DOCTOR: {
     id: "u_doc",
     name: "Doctor",
@@ -248,10 +434,12 @@ const ROLE_ACTORS: Record<"ADMIN" | "RECEPTION" | "DOCTOR", AuthenticatedUser> =
     role: "DOCTOR",
     active: true,
     doctorId: "doc_1",
+    organizationId: "org_default",
+    facilityId: "fac_default",
   },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (47 HTTP handlers × Unauth / 3 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (103 HTTP handlers × Unauth / 3 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -278,13 +466,19 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (47 HTTP handlers × 
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(47);
+    expect(matrixPairs).toHaveLength(103);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",
       "auth/login/route.ts",
       "auth/logout/route.ts",
       "health/route.ts",
+      "public/queue/[code]/route.ts",
+      "public/queue/[code]/cancel/route.ts",
+      "public/display/[facilityCode]/route.ts",
+      "public/slots/route.ts",
+      "public/guest/otp/route.ts",
+      "public/guest/book/route.ts",
     ]);
     const liveSources = discoveredFiles.map((rel) => ({
       rel,
@@ -311,6 +505,27 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (47 HTTP handlers × 
         const pubRes = await entry.call();
         expect(pubRes.status).not.toBe(401);
         expect(pubRes.status).not.toBe(403);
+        continue;
+      }
+
+      if (entry.access === "KIOSK_DEVICE") {
+        // Kiosk routes MUST reject missing x-kiosk-token with 401 even if a staff user session exists
+        mockState.currentUser = null;
+        expect((await entry.call()).status, `${entry.method} ${entry.file} must reject unauth with 401`).toBe(401);
+        mockState.currentUser = ROLE_ACTORS.ADMIN;
+        expect((await entry.call()).status, `${entry.method} ${entry.file} must ignore staff session and reject with 401`).toBe(401);
+        continue;
+      }
+
+      if (entry.access === "CRON_SECRET") {
+        const prev = process.env.CRON_SECRET;
+        delete process.env.CRON_SECRET;
+        mockState.currentUser = ROLE_ACTORS.ADMIN;
+        expect((await entry.call()).status, `${entry.method} ${entry.file} must fail closed 503 without CRON_SECRET`).toBe(503);
+        process.env.CRON_SECRET = "super-secret-cron-token-12345";
+        expect((await entry.call()).status, `${entry.method} ${entry.file} must reject staff session without bearer token`).toBe(401);
+        if (prev === undefined) delete process.env.CRON_SECRET;
+        else process.env.CRON_SECRET = prev;
         continue;
       }
 

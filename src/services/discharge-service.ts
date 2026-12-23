@@ -1,8 +1,9 @@
-import { prisma, withTransaction } from "@/lib/prisma";
+import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import {
   lockAdmissionForUpdate,
   lockBedForUpdate,
   lockBillByAdmissionForUpdate,
+  lockPatientForShare,
 } from "@/lib/db-locks";
 import {
   badRequest,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/errors";
 import { formatPaiseToInr } from "@/lib/money";
 import { assertPermission, hasPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { requireTenantContext } from "@/lib/tenant";
 import { normalizePagination } from "@/validators/common";
 
 export async function listDischarges(
@@ -25,11 +27,13 @@ export async function listDischarges(
     | undefined,
   actor: AuthenticatedUser
 ) {
-  assertPermission(actor, "discharge:process");
+  const verifiedActor = assertPermission(actor, "discharge:process");
+  const tenant = requireTenantContext(verifiedActor);
   const q = (params?.q ?? "").trim();
   const { limit, skip } = normalizePagination(params, 100);
 
-  return prisma.discharge.findMany({
+  return withTenantRead(tenant, (tx) =>
+    tx.discharge.findMany({
     where: q
       ? {
           OR: [
@@ -71,7 +75,8 @@ export async function listDischarges(
     take: limit,
     skip,
     orderBy: { dischargeAt: "desc" },
-  });
+  })
+  );
 }
 
 export async function processDischarge(
@@ -88,6 +93,7 @@ export async function processDischarge(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "discharge:process");
+  const tenant = requireTenantContext(verifiedActor);
   const dischargeAt = input.dischargeAt ? new Date(input.dischargeAt) : new Date();
   if (Number.isNaN(dischargeAt.getTime())) {
     throw unprocessable("Invalid discharge date/time");
@@ -99,7 +105,7 @@ export async function processDischarge(
     );
   }
 
-  return withTransaction(async (tx) => {
+  return withTenantTransaction(tenant, async (tx) => {
     // Enforce canonical row lock order: Bill -> Admission -> Bed
     await lockBillByAdmissionForUpdate(tx, input.admissionId);
     await lockAdmissionForUpdate(tx, input.admissionId);
@@ -184,11 +190,15 @@ export async function processDischarge(
     }
 
     await lockBedForUpdate(tx, admission.bedId);
+    // Serialize against concurrent unmerge/merge checks on Patient (E-M12).
+    await lockPatientForShare(tx, tenant, admission.patientId);
 
     const discharge = await tx.discharge.create({
       data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
         admissionId: admission.id,
-        dischargedById: actor.id,
+        dischargedById: verifiedActor.id,
         dischargeAt,
         diagnosis: input.diagnosis,
         summary: input.summary,
@@ -197,7 +207,7 @@ export async function processDischarge(
         finalStatus: "DISCHARGED",
         adminOverrideUsed,
         overrideReason: cleanOverrideReason,
-        overrideById: adminOverrideUsed ? actor.id : null,
+        overrideById: adminOverrideUsed ? verifiedActor.id : null,
       },
     });
 
@@ -214,7 +224,9 @@ export async function processDischarge(
     if (adminOverrideUsed) {
       await tx.auditLog.create({
         data: {
-          actorUserId: actor.id,
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+          actorUserId: verifiedActor.id,
           action: "DISCHARGE_DUES_OVERRIDE",
           entityType: "Discharge",
           entityId: discharge.id,

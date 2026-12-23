@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createPgPrismaClient } from "@/lib/prisma-factory";
+import { DEFAULT_FACILITY_ID, DEFAULT_ORG_ID } from "@/lib/tenant";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   verifyAuditExportBundle,
@@ -63,6 +64,8 @@ describe("Milestone 03 — Real PostgreSQL Audit Export & Offline CLI Verificati
       ownerPrisma.auditLog.create({
         data: {
           id: `m3-aud-1-${ts}`,
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           actorUserId: null,
           action: "MILESTONE03_EXPORT_SEED_A",
           entityType: "AuditLog",
@@ -73,6 +76,8 @@ describe("Milestone 03 — Real PostgreSQL Audit Export & Offline CLI Verificati
       ownerPrisma.auditLog.create({
         data: {
           id: `m3-aud-2-${ts}`,
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           actorUserId: null,
           action: "MILESTONE03_EXPORT_SEED_B",
           entityType: "Bill",
@@ -108,9 +113,16 @@ describe("Milestone 03 — Real PostgreSQL Audit Export & Offline CLI Verificati
     // 1. Confirm role separation: hims_audit_reader succeeds on AuditLog SELECT, fails on Patient SELECT
     const readerClient = createPgPrismaClient(auditReaderUrl);
     try {
-      const [{ count }] = await readerClient.$queryRaw<Array<{ count: number }>>`
-        SELECT count(*)::int AS count FROM "AuditLog"
-      `;
+      const [{ count }] = await readerClient.$transaction(async (tx) => {
+        await tx.$queryRaw`
+          SELECT
+            set_config('app.current_org_id', ${DEFAULT_ORG_ID}, true),
+            set_config('app.current_facility_id', ${DEFAULT_FACILITY_ID}, true)
+        `;
+        return tx.$queryRaw<Array<{ count: number }>>`
+          SELECT count(*)::int AS count FROM "AuditLog"
+        `;
+      });
       expect(count).toBeGreaterThanOrEqual(2);
       await expect(readerClient.$queryRaw`SELECT count(*) FROM "Patient"`).rejects.toThrow(
         /42501|permission denied/i
@@ -121,7 +133,16 @@ describe("Milestone 03 — Real PostgreSQL Audit Export & Offline CLI Verificati
 
     // 2. Run export CLI strictly with AUDIT_EXPORT_DATABASE_URL (hims_audit_reader)
     const exp1 = await runCli(
-      ["scripts/export-audit-logs.ts", "--out-dir", outDir1, "--generate-ephemeral-key"],
+      [
+        "scripts/export-audit-logs.ts",
+        "--org-id",
+        DEFAULT_ORG_ID,
+        "--facility-id",
+        DEFAULT_FACILITY_ID,
+        "--out-dir",
+        outDir1,
+        "--generate-ephemeral-key",
+      ],
       {
         AUDIT_EXPORT_DATABASE_URL: auditReaderUrl,
         DATABASE_URL: auditReaderUrl,
@@ -153,6 +174,8 @@ describe("Milestone 03 — Real PostgreSQL Audit Export & Offline CLI Verificati
     const extraRow = await ownerPrisma.auditLog.create({
       data: {
         id: `m3-aud-3-${Date.now()}`,
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
         actorUserId: null,
         action: "MILESTONE03_INCREMENTAL_EVENT",
         entityType: "Discharge",
@@ -165,6 +188,10 @@ describe("Milestone 03 — Real PostgreSQL Audit Export & Offline CLI Verificati
     const exp2 = await runCli(
       [
         "scripts/export-audit-logs.ts",
+        "--org-id",
+        DEFAULT_ORG_ID,
+        "--facility-id",
+        DEFAULT_FACILITY_ID,
         "--out-dir",
         outDir2,
         "--prev-manifest",

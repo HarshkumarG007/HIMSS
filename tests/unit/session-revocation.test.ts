@@ -28,6 +28,9 @@ vi.mock("next/headers", () => ({
 
 vi.mock("@/lib/prisma", () => ({
   prisma: prismaMock,
+  withTenantTransaction: vi.fn(
+    async (_tenant: unknown, cb: (tx: typeof prismaMock) => Promise<unknown>) => cb(prismaMock)
+  ),
 }));
 
 import {
@@ -50,6 +53,8 @@ describe("Server-side session revocation", () => {
       role: "DOCTOR",
       name: "Dr. Rao",
       ver: 1,
+      orgId: "org_default",
+      facId: "fac_default",
     });
     cookieStore.set(SESSION_COOKIE_NAME, token);
 
@@ -60,7 +65,7 @@ describe("Server-side session revocation", () => {
       role: "DOCTOR",
       active: true,
       sessionVersion: 2,
-      doctorProfile: { id: "doc_1" },
+      doctorProfiles: [{ id: "doc_1" }],
     });
 
     await expect(getCurrentUser()).resolves.toBeNull();
@@ -72,6 +77,8 @@ describe("Server-side session revocation", () => {
       role: "DOCTOR",
       name: "Dr. Rao",
       ver: 2,
+      orgId: "org_default",
+      facId: "fac_default",
     });
     cookieStore.set(SESSION_COOKIE_NAME, token);
 
@@ -82,16 +89,22 @@ describe("Server-side session revocation", () => {
       role: "DOCTOR",
       active: true,
       sessionVersion: 2,
-      doctorProfile: { id: "doc_1" },
+      doctorProfiles: [{ id: "doc_1" }],
     });
 
     const user = await getCurrentUser();
-    expect(user).toMatchObject({ id: "u_1", role: "DOCTOR", doctorId: "doc_1" });
+    expect(user).toMatchObject({
+      id: "u_1",
+      role: "DOCTOR",
+      doctorId: "doc_1",
+      organizationId: "org_default",
+      facilityId: "fac_default",
+    });
 
     const res = await logoutPost();
     expect(res.status).toBe(200);
     expect(prismaMock.user.updateMany).toHaveBeenCalledWith({
-      where: { id: "u_1" },
+      where: { id: "u_1", sessionVersion: 2 },
       data: { sessionVersion: { increment: 1 } },
     });
     expect(cookieStore.has(SESSION_COOKIE_NAME)).toBe(false);

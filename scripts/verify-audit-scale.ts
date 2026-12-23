@@ -85,7 +85,7 @@ async function main() {
     }
 
     console.log(
-      `AUDIT SCALE OK: ${pages.length} pages, page1=${(page1Bytes / 1024).toFixed(1)} KB, totalExported=${pages.reduce((a, p) => a + p.records.length, 0)}, verifyPageSet=true`
+      `AUDIT SCALE OK: ${pages.length} pages, page1=${(page1Bytes / 1024).toFixed(1)} KB, totalExported=${pages.reduce((a, p) => a + p.manifest.metadata.recordCount, 0)}, verifyPageSet=true`
     );
   } finally {
     try {

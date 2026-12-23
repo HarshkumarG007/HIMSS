@@ -2,16 +2,20 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Activity,
   BedDouble,
+  Building2,
   CalendarClock,
+  CalendarRange,
   ClipboardCheck,
   FileBarChart2,
   FileText,
   Hospital,
   LayoutDashboard,
+  ListOrdered,
+  ListPlus,
   Menu,
   ReceiptIndianRupee,
   ShieldAlert,
@@ -21,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import type { AuthenticatedUser } from "@/lib/rbac";
+import type { DashboardFacility } from "./DashboardAuthProvider";
 import { LogoutButton } from "./LogoutButton";
 import { StatusBadge } from "./StatusBadge";
 
@@ -35,6 +40,9 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: LayoutDashboard },
   { href: "/patients", label: "Patients", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: Users },
   { href: "/appointments", label: "Appointments", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: CalendarClock },
+  { href: "/queue", label: "Queue Center", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: ListOrdered },
+  { href: "/waitlist", label: "Waitlist", roles: ["ADMIN", "RECEPTION"], icon: ListPlus },
+  { href: "/scheduling", label: "Schedule & Capacity", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: CalendarRange },
   { href: "/consultations", label: "Consultations", roles: ["ADMIN", "DOCTOR"], icon: Stethoscope },
   { href: "/admissions", label: "IPD Admissions", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: Hospital },
   { href: "/wards", label: "Wards & Beds", roles: ["ADMIN", "RECEPTION"], icon: BedDouble },
@@ -46,15 +54,181 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/audit-logs", label: "Audit Logs", roles: ["ADMIN"], icon: ShieldAlert },
 ];
 
+const FACILITY_BROADCAST_CHANNEL = "himss-facility-context";
+const MUTATING_HTTP_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const CLIENT_FACILITY_HEADER_EXEMPT = new Set([
+  "/api/auth/login",
+  "/api/auth/logout",
+  "/api/auth/switch-facility",
+  "/api/auth/facilities",
+]);
+
+function resolveApiMutationTarget(
+  input: RequestInfo | URL,
+  init?: RequestInit
+): { isTarget: boolean; method: string } {
+  const rawMethod =
+    init?.method ?? (input instanceof Request ? input.method : "GET");
+  const method = rawMethod.toUpperCase();
+  if (!MUTATING_HTTP_METHODS.has(method)) {
+    return { isTarget: false, method };
+  }
+  const rawUrl =
+    typeof input === "string"
+      ? input
+      : input instanceof URL
+        ? input.toString()
+        : input.url;
+  try {
+    const parsed = new URL(rawUrl, window.location.origin);
+    if (parsed.origin !== window.location.origin) {
+      return { isTarget: false, method };
+    }
+    if (!parsed.pathname.startsWith("/api/")) {
+      return { isTarget: false, method };
+    }
+    if (
+      CLIENT_FACILITY_HEADER_EXEMPT.has(parsed.pathname) ||
+      parsed.pathname.startsWith("/api/public/") ||
+      parsed.pathname.startsWith("/api/kiosk/") ||
+      parsed.pathname.startsWith("/api/cron/")
+    ) {
+      return { isTarget: false, method };
+    }
+    return { isTarget: true, method };
+  } catch {
+    return { isTarget: false, method };
+  }
+}
+
 export function AppShell({
   user,
+  facilities = [],
   children,
 }: {
   user: AuthenticatedUser;
+  facilities?: DashboardFacility[];
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [switchingFacility, setSwitchingFacility] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  const [staleFacilityBanner, setStaleFacilityBanner] = useState<string | null>(null);
+
+  const activeFacility = facilities.find((f) => f.facilityId === user.facilityId);
+  const tabFacilityId = user.facilityId ?? "";
+  const tabInstanceIdRef = useRef<string>("");
+
+  useEffect(() => {
+    if (!tabFacilityId) return;
+    if (!tabInstanceIdRef.current) {
+      tabInstanceIdRef.current =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `tab_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    }
+    const tabInstanceId = tabInstanceIdRef.current;
+
+    // BroadcastChannel is strictly a UX notification for sibling tabs — NEVER an authorization boundary.
+    // Authoritative enforcement happens server-side in src/proxy.ts via X-Expected-Facility-Id.
+    const channel =
+      typeof BroadcastChannel !== "undefined"
+        ? new BroadcastChannel(FACILITY_BROADCAST_CHANNEL)
+        : null;
+    if (channel) {
+      channel.onmessage = (event: MessageEvent<unknown>) => {
+        const msg = event.data as {
+          type?: string;
+          facilityId?: string;
+          facilityLabel?: string;
+          senderTabId?: string;
+        } | null;
+        if (
+          msg?.type === "FACILITY_CHANGED" &&
+          msg.senderTabId !== tabInstanceId &&
+          typeof msg.facilityId === "string" &&
+          msg.facilityId !== tabFacilityId
+        ) {
+          setStaleFacilityBanner(
+            msg.facilityLabel
+              ? `Active facility was switched to ${msg.facilityLabel} in another tab.`
+              : "Active facility was changed in another tab."
+          );
+        }
+      };
+    }
+
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const target = resolveApiMutationTarget(input, init);
+      if (!target.isTarget) {
+        return originalFetch(input, init);
+      }
+      const headers = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined)
+      );
+      if (!headers.has("x-expected-facility-id")) {
+        headers.set("X-Expected-Facility-Id", tabFacilityId);
+      }
+      const response = await originalFetch(input, { ...init, headers });
+      if (response.status === 409) {
+        const payload = await response
+          .clone()
+          .json()
+          .catch(() => null) as { error?: { code?: string; message?: string } } | null;
+        if (payload?.error?.code === "FACILITY_CONTEXT_CHANGED") {
+          setStaleFacilityBanner(
+            payload.error.message ??
+              "Active facility changed in another tab or session. Reload this page and retry."
+          );
+        }
+      }
+      return response;
+    };
+
+    return () => {
+      window.fetch = originalFetch;
+      channel?.close();
+    };
+  }, [tabFacilityId]);
+
+  async function handleFacilityChange(nextFacilityId: string) {
+    if (!nextFacilityId || nextFacilityId === user.facilityId) return;
+    setSwitchingFacility(true);
+    setSwitchError(null);
+    try {
+      const res = await fetch("/api/auth/switch-facility", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ facilityId: nextFacilityId }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.error?.message ?? "Failed to switch facility");
+      }
+      if (typeof BroadcastChannel !== "undefined") {
+        const targetMeta = facilities.find((f) => f.facilityId === nextFacilityId);
+        const bc = new BroadcastChannel(FACILITY_BROADCAST_CHANNEL);
+        bc.postMessage({
+          type: "FACILITY_CHANGED",
+          senderTabId: tabInstanceIdRef.current,
+          facilityId: nextFacilityId,
+          facilityLabel: targetMeta
+            ? `${targetMeta.facilityCode} · ${targetMeta.facilityName}`
+            : undefined,
+        });
+        bc.close();
+      }
+      // Hard navigation intentionally clears all client memory/caches across the tenant boundary.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign("/dashboard");
+    } catch (err) {
+      setSwitchError(err instanceof Error ? err.message : "Failed to switch facility");
+    } finally {
+      setSwitchingFacility(false);
+    }
+  }
 
   const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(user.role));
 
@@ -165,22 +339,59 @@ export function AppShell({
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 sm:gap-3 sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 md:hidden"
+              className="shrink-0 rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 md:hidden"
               aria-label="Open navigation menu"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <span className="hidden rounded bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900 ring-1 ring-amber-200 sm:inline-flex">
+            <span className="hidden shrink-0 rounded bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900 ring-1 ring-amber-200 lg:inline-flex">
               Clinical Operations Suite • Synthetic Demo Data
             </span>
+            {facilities.length > 1 ? (
+              <div className="flex min-w-0 items-center gap-1.5">
+                <Building2 className="h-4 w-4 shrink-0 text-teal-700" aria-hidden="true" />
+                <label htmlFor="active-facility-select" className="sr-only">
+                  Active facility
+                </label>
+                <select
+                  id="active-facility-select"
+                  value={user.facilityId ?? ""}
+                  disabled={switchingFacility}
+                  onChange={(e) => void handleFacilityChange(e.target.value)}
+                  className="w-full min-w-0 max-w-[110px] rounded-md border border-slate-300 bg-white px-1.5 py-1 text-xs font-medium text-slate-800 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/30 sm:max-w-[240px] sm:px-2"
+                >
+                  {facilities.map((fac) => (
+                    <option key={fac.facilityId} value={fac.facilityId}>
+                      {fac.facilityCode} · {fac.facilityName}
+                    </option>
+                  ))}
+                </select>
+                {switchError && (
+                  <span role="alert" className="truncate text-xs font-medium text-red-700">
+                    {switchError}
+                  </span>
+                )}
+              </div>
+            ) : activeFacility ? (
+              <span
+                className="inline-flex min-w-0 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-slate-700 sm:gap-1.5"
+                title={`${activeFacility.organizationName} (${activeFacility.timezone})`}
+              >
+                <Building2 className="h-3.5 w-3.5 shrink-0 text-teal-700" aria-hidden="true" />
+                <span className="truncate sm:hidden">{activeFacility.facilityCode}</span>
+                <span className="hidden max-w-[220px] truncate sm:inline">
+                  {activeFacility.facilityCode} · {activeFacility.facilityName}
+                </span>
+              </span>
+            ) : null}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <div className="hidden text-right sm:block">
               <p className="text-sm font-medium text-slate-900">{user.name}</p>
               <p className="text-xs text-slate-500">{user.email}</p>
@@ -195,6 +406,24 @@ export function AppShell({
           tabIndex={-1}
           className="mx-auto w-full max-w-7xl flex-1 p-4 focus:outline-none sm:p-6"
         >
+          {staleFacilityBanner && (
+            <div
+              role="alert"
+              className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+            >
+              <span>
+                {staleFacilityBanner} Reload before making edits to prevent updating the wrong
+                facility.
+              </span>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="shrink-0 rounded-md bg-amber-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-900"
+              >
+                Reload Page
+              </button>
+            </div>
+          )}
           {children}
         </main>
       </div>

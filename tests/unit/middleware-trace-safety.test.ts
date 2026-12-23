@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
+import { proxy } from "@/proxy";
 import {
   JWT_AUDIENCE,
   JWT_ISSUER,
@@ -49,5 +51,17 @@ describe("Proxy middleware trace & dependency isolation", () => {
       name: "Reception Desk",
       ver: 3,
     });
+  });
+
+  it("protects /queue (staff console) while leaving /queue/[code] publicly reachable with CSP nonce", async () => {
+    const staffRes = await proxy(new NextRequest("http://localhost:3000/queue"));
+    expect(staffRes.status).toBe(307);
+    expect(staffRes.headers.get("location")).toContain("/login");
+
+    const publicRes = await proxy(
+      new NextRequest("http://localhost:3000/queue/AbCdEfGhIjKlMnOpQrSt1234")
+    );
+    expect(publicRes.status).toBe(200);
+    expect(publicRes.headers.get("content-security-policy")).toContain("'strict-dynamic'");
   });
 });

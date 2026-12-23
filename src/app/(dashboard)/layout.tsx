@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, listUserFacilities } from "@/lib/auth";
 import { AppShell } from "@/components/AppShell";
 import { DashboardAuthProvider } from "@/components/DashboardAuthProvider";
 
@@ -15,6 +15,9 @@ export default async function DashboardLayout({
     redirect("/login?reauth=1");
   }
 
+  const facilities = await listUserFacilities(user.id);
+  const activeFacility = facilities.find((f) => f.facilityId === user.facilityId);
+
   return (
     <DashboardAuthProvider
       user={{
@@ -23,9 +26,17 @@ export default async function DashboardLayout({
         email: user.email,
         role: user.role,
         doctorId: user.doctorId ?? null,
+        organizationId: user.organizationId,
+        facilityId: user.facilityId,
+        facilityCode: activeFacility?.facilityCode,
+        facilityName: activeFacility?.facilityName,
+        facilityTimezone: activeFacility?.timezone,
+        facilities,
       }}
     >
-      <AppShell user={user}>{children}</AppShell>
+      <AppShell user={user} facilities={facilities}>
+        {children}
+      </AppShell>
     </DashboardAuthProvider>
   );
 }

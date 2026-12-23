@@ -2,6 +2,7 @@ import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import { AppError } from "@/lib/errors";
 import type { AuthenticatedUser } from "@/lib/rbac";
+import { DEFAULT_DEPARTMENT_ID, DEFAULT_FACILITY_ID, DEFAULT_ORG_ID } from "@/lib/tenant";
 import {
   checkLoginRateLimit,
   clearLoginFailures,
@@ -39,7 +40,7 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
     });
     const docUser = await prisma.user.findUniqueOrThrow({
       where: { email: "dr.sharma@hims.demo" },
-      include: { doctorProfile: true },
+      include: { doctorProfiles: { where: { facilityId: DEFAULT_FACILITY_ID } } },
     });
     const adm = await prisma.user.findUniqueOrThrow({
       where: { email: "admin@hims.demo" },
@@ -53,6 +54,8 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
       role: rec.role,
       active: rec.active,
       doctorId: null,
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
     };
     adminUser = adm;
     adminActor = {
@@ -62,14 +65,17 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
       role: adm.role,
       active: adm.active,
       doctorId: null,
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
     };
-    if (!docUser.doctorProfile) {
+    const docProfile = docUser.doctorProfiles[0];
+    if (!docProfile) {
       throw new Error("Seeded dr.sharma doctor profile missing in test DB");
     }
     doctorSharma = {
-      id: docUser.doctorProfile.id,
+      id: docProfile.id,
       userId: docUser.id,
-      department: docUser.doctorProfile.department,
+      department: docProfile.department,
     };
     doctorActor = {
       id: docUser.id,
@@ -77,7 +83,9 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
       email: docUser.email,
       role: docUser.role,
       active: docUser.active,
-      doctorId: docUser.doctorProfile.id,
+      doctorId: docProfile.id,
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
     };
   });
 
@@ -106,7 +114,19 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
           "x-vercel-forwarded-for": "203.0.113.55",
         },
       });
-      expect(extractClientIp(vercelReq)).toBe("203.0.113.55");
+      const prevVercel = process.env.VERCEL;
+      delete process.env.VERCEL;
+      try {
+        expect(extractClientIp(vercelReq)).toBe("unknown");
+        process.env.VERCEL = "1";
+        expect(extractClientIp(vercelReq)).toBe("203.0.113.55");
+      } finally {
+        if (prevVercel !== undefined) {
+          process.env.VERCEL = prevVercel;
+        } else {
+          delete process.env.VERCEL;
+        }
+      }
     });
 
     it("records every failure atomically under 10x parallel burst (no lost increments)", async () => {
@@ -364,6 +384,8 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
           role: "DOCTOR",
           active: true,
           doctorId: doctorSharma.id,
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
         }
       );
       expect(Array.isArray(res.patients)).toBe(true);
@@ -436,6 +458,8 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
 
       const appt = await prisma.appointment.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           patientId: pat.id,
           doctorId: doctorSharma.id,
           department: doctorSharma.department,
@@ -453,6 +477,8 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
         role: "DOCTOR" as const,
         active: true,
         doctorId: doctorSharma.id,
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
       };
       const admActor = {
         id: adminUser.id,
@@ -461,6 +487,8 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
         role: "ADMIN" as const,
         active: true,
         doctorId: null,
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
       };
 
       // 1. Minimal patient projection on getAppointmentById & listAppointments for DOCTOR
@@ -641,6 +669,8 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
       if (!freeBed) throw new Error("No AVAILABLE bed in test DB");
       const adm = await prisma.admission.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           patientId: pat.id,
           attendingDoctorId: doctorSharma.id,
           bedId: freeBed.id,
@@ -734,6 +764,16 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
           active: true,
         },
       });
+      await prisma.facilityMembership.createMany({
+        data: [extraA, extraB].map((u) => ({
+          userId: u.id,
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
+          departmentId: DEFAULT_DEPARTMENT_ID,
+          role: "ADMIN" as const,
+          active: true,
+        })),
+      });
 
       // Temporarily deactivate other seeded admins inside test DB? Wait: leave admin@hims.demo active
       // and test disabling down to last admin! Actually deactivate extraA/extraB & count if seeded admin disabled in TX:
@@ -751,6 +791,8 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
           email: extraA.email,
           role: "ADMIN",
           active: true,
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
         };
         const extraActorB: AuthenticatedUser = {
           id: extraB.id,
@@ -758,6 +800,8 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
           email: extraB.email,
           role: "ADMIN",
           active: true,
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
         };
 
         const [d1, d2] = await runWithBarrier([
@@ -781,6 +825,9 @@ describe("Phase E1 — Real PostgreSQL Security & Concurrency Reproduction Suite
           await tx.$executeRaw`SET LOCAL hims.allow_audit_purge = 'on'`;
           await tx.auditLog.deleteMany({
             where: { actorUserId: { in: [extraA.id, extraB.id] } },
+          });
+          await tx.facilityMembership.deleteMany({
+            where: { userId: { in: [extraA.id, extraB.id] } },
           });
           await tx.user.deleteMany({
             where: { id: { in: [extraA.id, extraB.id] } },

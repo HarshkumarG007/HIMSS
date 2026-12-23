@@ -1,0 +1,118 @@
+# Gate 6 — Practicing Clinician Walkthrough & Sign-Off Kit (`CH-01`–`CH-07`)
+
+> **Cost:** **₹0** — execute entirely on the isolated free-tier **Preview deployment** (`feat/himss-2-clinical-foundation` @ `fde536a`, `himss2-dev` synthetic DB) using **synthetic test patients only**. **NEVER enter real patient PHI.**
+>
+> **Scope Boundary:** Covers **Batch E3 pilot hazards `CH-01`–`CH-07` ONLY**. Phase 18+ HIC hazards (`CH-08`–`CH-17`, Draft PR `#2` / `ADR-032`) are explicitly **out of scope** for this walkthrough.
+>
+> **Independence Rule:** Reviewers **must be licensed practicing clinicians** (Doctor, Nurse, Pharmacist, Medical Records Officer, Medical Director) and **must NOT** be the software author. Every hazard remains **`UNVALIDATED`** until signed below with registration numbers and dates.
+
+## 1. Pre-Session Metadata
+
+| Field | Entry |
+|---|---|
+| **Environment / Commit** | Preview (`fde536a`) · Synthetic DB `himss2-dev` (`27` migrations) |
+| **Date / Time (IST)** | `_YYYY-MM-DD HH:MM IST_` |
+| **Facilitator (Non-Signing)** | `_Name_` |
+| **Hospital / Pilot Site** | `_Name_` |
+| **Overall Gate 6 Verdict** | **`UNVALIDATED`** *(change to `PASS` only when all rows signed)* |
+
+---
+
+## 2. Hands-On Synthetic Walkthrough Scripts (`CH-01`–`CH-07`)
+
+### `CH-01` — Wrong-Patient Documentation or Prescribing *(Critical · Role: Practicing Doctor)*
+- **Setup:** Log in as a `DOCTOR` account with **two** synthetic booked appointments (Patient A and Patient B, where Patient A has an active allergy and Patient B does not).
+- **Steps:**
+  1. Open `/consultations` and select Patient A; type partial notes (do **not** save).
+  2. Throttle network in DevTools (`Slow 3G`) and rapidly switch to Patient B, then re-click Patient B.
+  3. Confirm persistent identity banner shows **`Full Name · UHID · Age · Gender · Doctor · Dept · Slot · Active Allergies`** for **Patient B only** and stale notes from Patient A cleared.
+  4. Verify `Save Consultation & Complete Visit` stays disabled while loading/errored, and re-enables properly when selecting/re-clicking the active appointment.
+  5. Confirm server blocks saving a consultation for an appointment belonging to a different doctor/patient.
+- **Result:** `[ ] PASS  [ ] FAIL` · **Notes / Residual Risk:** `_________________________`
+
+### `CH-02` — Medication Prescribed Against Documented Active Allergy *(Critical · Roles: Doctor + Clinical Pharmacist)*
+- **Setup:** On Patient A (synthetic), record active allergy **`Penicillin`** (and verify a second allergy exists on a **merged source** synthetic duplicate UHID).
+- **Steps:**
+  1. Attempt to prescribe **`Amoxicillin 500mg`** (cross-class match) in `/consultations` → verify **`409 ALLERGY_CONFLICT_REQUIRES_ACK`** blocks save.
+  2. Test Unicode/hyphenated spelling variant (e.g., `amoxi-cillin` or full-width text) → confirm block still triggers.
+  3. Test inorganic sulfate case if applicable and verify expected behavior vs `sulfonamide` allergy.
+  4. Check acknowledgement box, enter `<5` chars rationale → confirm rejected; enter `>=5` chars clinical rationale + save → confirm `CONSULTATION_ALLERGY_ACKED` recorded.
+  5. Change `instructions` after ack token generated (if testing API replay) → verify `409 ALLERGY_ACK_STALE_OR_MISMATCH`.
+  6. **Clinical adequacy check:** Read the disclaimer noting **`E-M10`: 6-class dictionary (~49 terms) only — NOT a comprehensive drug-interaction DB**. Does the clinician/pharmacist accept this limitation for a supervised pilot?
+- **Result:** `[ ] PASS  [ ] FAIL` · **Accept 6-class DB for pilot?** `[ ] YES  [ ] NO` · **Notes:** `_________________________`
+
+### `CH-03` — Silent Alteration or Deletion of Signed Clinical Record *(Critical · Roles: Doctor + Medical Records)*
+- **Steps:**
+  1. Open a previously signed consultation on `/consultations` or `/patients/[id]`.
+  2. Attempt to edit or delete the signed consultation text directly → verify locked (`CONSULTATION_LOCKED`).
+  3. Submit an **addendum / amendment** with `<5`-char reason (expect rejection), then `>=5`-char clinical reason → verify original text stays intact alongside timestamped, authored `ConsultationAmendment`.
+- **Result:** `[ ] PASS  [ ] FAIL` · **Notes:** `_________________________`
+
+### `CH-04` — Cross-Hospital / Cross-Facility Patient Record Leakage *(Critical · Roles: Medical Director + Security)*
+- **Steps:**
+  1. Log in as `DOCTOR` at Facility A; verify patient records from Facility B are invisible on `/patients` and return `403`/`404` on direct `/patients/[id]` / `/api/patients/[id]/360`.
+  2. Verify a `DOCTOR` **cannot** view an unassigned patient or a patient whose **only** appointment was **`CANCELLED`**.
+  3. Switch facility (if multi-facility user) in a second tab; attempt mutating from the stale tab → confirm **`409 FACILITY_CONTEXT_CHANGED`** warning/block.
+- **Result:** `[ ] PASS  [ ] FAIL` · **Notes:** `_________________________`
+
+### `CH-05` — Fragmented History from Duplicate Patient Records *(High · Roles: Medical Records + Doctor)*
+- **Steps:**
+  1. Create two synthetic duplicate patients (`Source` with allergy `Sulfa`, `Target` with prior visit).
+  2. As `ADMIN`, merge `Source → Target` with reason on `/patients/[id]`.
+  3. Verify `Source` blocks new appointments, tokens, vitals, allergies, consultations, admissions, bills (`409 PATIENT_MERGED`).
+  4. Verify `Target` 360° record surfaces `Source`'s allergies/history cleanly.
+  5. Record a new vital on `Target`, then attempt `unmerge` as `ADMIN` → verify **`409 UNMERGE_REQUIRES_CLINICAL_REVIEW`** forces explicit review before reversal.
+- **Result:** `[ ] PASS  [ ] FAIL` · **Notes:** `_________________________`
+
+### `CH-06` — Implausible or Unit-Ambiguous Vital Signs *(High · Roles: Charge Nurse + Doctor)*
+- **Steps:**
+  1. Record normal adult vitals; verify displayed units (`mm[Hg]`, `/min`, **`0.1 Cel`**, `%`, `g`, **`0.1 cm`**) are unmistakable to nursing staff (no confusion between `370` tenths vs `37.0 °C`!).
+  2. Attempt impossible values (e.g., `SpO2 = 150`, `systolic = 400`) → verify blocked by validation.
+  3. Record critical adult vitals (`DBP < 50`, mild hypothermia `35.0–35.9 °C`) → verify alert clarity.
+  4. Open a synthetic **pediatric (`<18y`)** patient → verify **`adult-only` disclaimer** and amber **`role="alert"`** banner appear clearly (confirming `E-M11`: no pediatric/obstetric alert curves yet).
+- **Result:** `[ ] PASS  [ ] FAIL` · **Tenth-unit UI clear?** `[ ] YES  [ ] NO` · **Notes:** `_________________________`
+
+### `CH-07` — Unvalidated Automated Clinical Recommendations / Dosing *(Critical · Role: Medical Director)*
+- **Steps:**
+  1. Walk through `/consultations`, `/patients/[id]`, `/queue`, `/dashboard`, `/kiosk`, `/book`.
+  2. Confirm **zero** AI diagnosis, automated treatment suggestions, or automated dosing calculations exist anywhere (`ADR-029`, `ADR-031`).
+- **Result:** `[ ] PASS  [ ] FAIL` · **Notes:** `_________________________`
+
+---
+
+## 3. Additional Gate 6 Sign-Off Checks
+
+### 3.1 `E-M14` Hospital SOP Role Matrix Confirmation (`src/lib/rbac.ts`)
+- [ ] **`ADMIN`** — **can** manage users/schedules/kiosks/wards/merges/refunds/due overrides/audit logs; **cannot** write or amend signed consultations (`consultations:write` / `consultations:amend` = Doctor only). Confirm accepted? `[ ] YES  [ ] NO`
+- [ ] **`RECEPTION`** — **can** register patients, record vitals, operate queue/waitlist/appointments/admissions/billing/payments/discharge; **cannot** view consultation text, manage allergies, merge/unmerge, refund, override dues, or read audit logs. Confirm accepted? `[ ] YES  [ ] NO`
+- [ ] **`DOCTOR`** — **can** read care-related patients, record allergies/vitals, write/amend consultations, manage own appt status, call queue/escalate; **cannot** modify billing, payments, users, or schedules. Confirm accepted? `[ ] YES  [ ] NO`
+
+### 3.2 Native English & Hindi Patient-Access Copy Review (`/kiosk`, `/book`, `/display/[facilityCode]`, `/queue/[code]`)
+- [ ] Emergency warning & hospital assistance banner clear and culturally natural in **English** & **Hindi**?
+- [ ] Consent & OTP wording understandable to first-time patients?
+- [ ] Token priority / anti-starvation messaging accurate and non-misleading?
+- **Reviewer Name & Notes:** `________________________________________`
+
+### 3.3 Manual Assistive-Technology Verification (Non-Automated)
+- [ ] **NVDA** (Windows + Firefox/Chrome): login, queue, `/consultations` allergy banner, `ConfirmModal` focus trap + `Escape`.
+- [ ] **VoiceOver** (macOS/iOS Safari) & **TalkBack** (Android): `/kiosk` & `/book` booking flow.
+- [ ] **200% browser zoom** reflow (zero horizontal truncation of clinical/allergy banners).
+- [ ] **Forced-colors / Windows High Contrast mode**: alert banners, disabled buttons, and focus rings remain distinguishable.
+- **Tester Name & Notes:** `________________________________________`
+
+---
+
+## 4. Formal Sign-Off Table (Practicing Professionals Only)
+
+| Hazard / Section | Full Name & Reg. # (NMC/SMC/INC/PCI) | Role / Specialty | Date (IST) | Verdict (`PASS`/`FAIL`) | Signature / Vault Ref |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `CH-01` | _Pending_ | Practicing Doctor | _Pending_ | **`UNVALIDATED`** | _Pending_ |
+| `CH-02` | _Pending_ | Doctor + Pharmacist | _Pending_ | **`UNVALIDATED`** | _Pending_ |
+| `CH-03` | _Pending_ | Doctor + Medical Records | _Pending_ | **`UNVALIDATED`** | _Pending_ |
+| `CH-04` | _Pending_ | Medical Director + Security | _Pending_ | **`UNVALIDATED`** | _Pending_ |
+| `CH-05` | _Pending_ | Medical Records + Doctor | _Pending_ | **`UNVALIDATED`** | _Pending_ |
+| `CH-06` | _Pending_ | Charge Nurse + Doctor | _Pending_ | **`UNVALIDATED`** | _Pending_ |
+| `CH-07` | _Pending_ | Medical Director | _Pending_ | **`UNVALIDATED`** | _Pending_ |
+| `E-M14` SOP | _Pending_ | Hospital Admin / Medical Dir. | _Pending_ | **`UNVALIDATED`** | _Pending_ |
+| EN/HI Copy | _Pending_ | Native Hindi Reviewer | _Pending_ | **`UNVALIDATED`** | _Pending_ |
+| Manual AT | _Pending_ | Accessibility Reviewer | _Pending_ | **`UNVALIDATED`** | _Pending_ |

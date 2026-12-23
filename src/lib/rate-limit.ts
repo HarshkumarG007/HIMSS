@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { prisma } from "./prisma";
-import { tooManyRequests } from "./errors";
+import { serviceUnavailable, tooManyRequests } from "./errors";
 
 export const LOGIN_WINDOW_MS = 10 * 60 * 1000; // 10 minutes
 export const LOGIN_LOCK_MS = 5 * 60 * 1000; // 5 minutes cooldown (never permanent lockout)
@@ -43,37 +43,34 @@ export function extractClientIp(request: NextRequest): string {
     process.env.TRUST_PROXY_PLATFORM === "vercel";
 
   if (isVercel) {
-    return (
-      sanitizeIpCandidate(request.headers.get("x-vercel-forwarded-for")) ??
-      "unknown"
-    );
+    const first = request.headers
+      .get("x-vercel-forwarded-for")
+      ?.split(",")[0];
+    return sanitizeIpCandidate(first) ?? "unknown";
   }
 
   const configuredHeader = process.env.TRUSTED_IP_HEADER?.trim().toLowerCase();
   if (configuredHeader) {
-    return (
-      sanitizeIpCandidate(request.headers.get(configuredHeader)) ?? "unknown"
-    );
-  }
-
-  const fallbackSingleHeaders = [
-    request.headers.get("x-vercel-forwarded-for"),
-    request.headers.get("x-real-ip"),
-  ];
-
-  for (const candidate of fallbackSingleHeaders) {
-    const parsed = sanitizeIpCandidate(candidate);
-    if (parsed) return parsed;
-  }
-
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const parts = forwarded
-      .split(",")
+    const val = request.headers.get(configuredHeader);
+    const parts = val
+      ?.split(",")
       .map((part) => sanitizeIpCandidate(part))
       .filter((part): part is string => Boolean(part));
-    if (parts.length > 0) {
-      return parts[parts.length - 1];
+    return parts && parts.length > 0 ? parts[parts.length - 1] : "unknown";
+  }
+
+  // Fail closed against spoofed proxy headers when no trusted edge platform is configured.
+  // Allow explicit rightmost X-Forwarded-For only if TRUST_X_FORWARDED_FOR=true.
+  if (process.env.TRUST_X_FORWARDED_FOR === "true") {
+    const forwarded = request.headers.get("x-forwarded-for");
+    if (forwarded) {
+      const parts = forwarded
+        .split(",")
+        .map((part) => sanitizeIpCandidate(part))
+        .filter((part): part is string => Boolean(part));
+      if (parts.length > 0) {
+        return parts[parts.length - 1];
+      }
     }
   }
 
@@ -126,11 +123,26 @@ export async function pruneExpiredLoginAttempts(
   }
 }
 
+/**
+ * Fail-closed guard for production IP-keyed rate limiting (E-H04).
+ * Prevents collapsing unauthenticated traffic into a single global `"unknown"` bucket
+ * or skipping `ipKey` burst throttling when proxy IP headers are misconfigured in production.
+ */
+export function assertClientIpForRateLimit(ip: string): void {
+  if (ip === "unknown" && process.env.NODE_ENV === "production") {
+    throw serviceUnavailable(
+      "Trusted client IP header is not configured for production rate limiting",
+      "PROXY_IP_NOT_CONFIGURED"
+    );
+  }
+}
+
 export async function checkLoginRateLimit(
   ip: string,
   email: string,
   now: Date = new Date()
 ): Promise<void> {
+  assertClientIpForRateLimit(ip);
   if (!hasLoginAttemptTable()) return;
 
   // Bounded opportunistic garbage collection on expired buckets
@@ -139,7 +151,7 @@ export async function checkLoginRateLimit(
   }
 
   const { ipEmailKey, emailKey, ipKey } = getThrottleKeys(ip, email);
-  const keys = ip === "unknown" ? [ipEmailKey, emailKey] : [ipEmailKey, emailKey, ipKey];
+  const keys = [ipEmailKey, emailKey, ipKey];
 
   const rows = await prisma.loginAttempt.findMany({
     where: { key: { in: keys } },
@@ -284,6 +296,7 @@ export async function recordLoginFailure(
   email: string,
   now: Date = new Date()
 ): Promise<void> {
+  assertClientIpForRateLimit(ip);
   if (!hasLoginAttemptTable()) return;
   const cleanEmail = email.trim().toLowerCase();
   const { ipEmailKey, emailKey, ipKey } = getThrottleKeys(ip, email);
@@ -297,7 +310,7 @@ export async function recordLoginFailure(
     now
   );
 
-  const updates: Promise<void>[] = [
+  await Promise.all([
     incrementBucketAtomic(
       emailKey,
       LOGIN_WINDOW_MS,
@@ -310,21 +323,14 @@ export async function recordLoginFailure(
         minDistinctIps: MIN_DISTINCT_IPS_FOR_EMAIL_LOCK,
       }
     ),
-  ];
-
-  if (ip !== "unknown") {
-    updates.push(
-      incrementBucketAtomic(
-        ipKey,
-        IP_BURST_WINDOW_MS,
-        MAX_FAILURES_PER_IP_BURST,
-        IP_BURST_LOCK_MS,
-        now
-      )
-    );
-  }
-
-  await Promise.all(updates);
+    incrementBucketAtomic(
+      ipKey,
+      IP_BURST_WINDOW_MS,
+      MAX_FAILURES_PER_IP_BURST,
+      IP_BURST_LOCK_MS,
+      now
+    ),
+  ]);
 }
 
 export async function clearLoginFailures(
@@ -332,21 +338,13 @@ export async function clearLoginFailures(
   email: string
 ): Promise<void> {
   if (!hasLoginAttemptTable()) return;
-  const { ipEmailKey, emailKey, ipKey } = getThrottleKeys(ip, email);
+  const { ipEmailKey } = getThrottleKeys(ip, email);
 
+  // Only clear the caller's own (ip, email) bucket: a single valid login must NOT wipe
+  // global distributed brute-force counters on `emailKey` or clear a shared `ipKey` burst lock.
   await prisma.loginAttempt.deleteMany({
-    where: { key: { in: [ipEmailKey, emailKey] } },
+    where: { key: ipEmailKey },
   });
-
-  if (ip !== "unknown" && hasAtomicExecuteRaw()) {
-    await prisma.$executeRaw`
-      UPDATE "LoginAttempt"
-      SET "failures" = GREATEST(0, "failures" - 1),
-          "lockedUntil" = NULL,
-          "updatedAt" = CURRENT_TIMESTAMP
-      WHERE "key" = ${ipKey}
-    `;
-  }
 }
 
 async function reserveBucketAtomic(
@@ -486,15 +484,28 @@ export async function reserveLoginAttempt(
       minDistinctIps: MIN_DISTINCT_IPS_FOR_EMAIL_LOCK,
     }
   );
-  if (ip !== "unknown") {
-    await reserveBucketAtomic(
-      ipKey,
-      IP_BURST_WINDOW_MS,
-      MAX_FAILURES_PER_IP_BURST,
-      IP_BURST_LOCK_MS,
-      now
-    );
-  }
+  await reserveBucketAtomic(
+    ipKey,
+    IP_BURST_WINDOW_MS,
+    MAX_FAILURES_PER_IP_BURST,
+    IP_BURST_LOCK_MS,
+    now
+  );
+}
+
+/**
+ * Enforces an IP-keyed rate limit for unauthenticated public routes.
+ * Fails closed (`503 PROXY_IP_NOT_CONFIGURED`) in production when client IP cannot be verified.
+ */
+export async function enforceClientIpRateLimit(
+  ip: string,
+  scope: string,
+  maxRequests: number,
+  windowMs: number,
+  now: Date = new Date()
+): Promise<void> {
+  assertClientIpForRateLimit(ip);
+  await enforceActorRateLimit(ip, scope, maxRequests, windowMs, now);
 }
 
 /**

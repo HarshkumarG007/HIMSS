@@ -8,6 +8,9 @@ export interface AuthenticatedUser {
   role: UserRole;
   active: boolean;
   doctorId?: string | null;
+  organizationId?: string;
+  facilityId?: string;
+  departmentId?: string | null;
 }
 
 export type Permission =
@@ -17,11 +20,22 @@ export type Permission =
   | "doctors:manage"
   | "patients:read"
   | "patients:write"
+  | "patients:merge"
+  | "allergies:write"
+  | "vitals:write"
   | "appointments:read"
   | "appointments:write"
   | "appointments:status_own"
+  | "schedules:read"
+  | "schedules:manage"
+  | "kiosks:manage"
+  | "queue:read"
+  | "queue:operate"
+  | "queue:escalate"
   | "consultations:read"
   | "consultations:write"
+  | "consultations:amend"
+  | "waitlist:manage"
   | "wards:read"
   | "wards:manage"
   | "beds:status_manage"
@@ -44,10 +58,20 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "doctors:manage",
     "patients:read",
     "patients:write",
+    "patients:merge",
+    "allergies:write",
+    "vitals:write",
     "appointments:read",
     "appointments:write",
     "appointments:status_own",
+    "schedules:read",
+    "schedules:manage",
+    "kiosks:manage",
+    "queue:read",
+    "queue:operate",
+    "queue:escalate",
     "consultations:read",
+    "waitlist:manage",
     "wards:read",
     "wards:manage",
     "beds:status_manage",
@@ -67,9 +91,14 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "doctors:read",
     "patients:read",
     "patients:write",
+    "vitals:write",
     "appointments:read",
     "appointments:write",
     "appointments:status_own",
+    "schedules:read",
+    "queue:read",
+    "queue:operate",
+    "waitlist:manage",
     "wards:read",
     "admissions:read",
     "admissions:write",
@@ -83,10 +112,17 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "dashboard:read",
     "doctors:read",
     "patients:read",
+    "allergies:write",
+    "vitals:write",
     "appointments:read",
     "appointments:status_own",
+    "schedules:read",
+    "queue:read",
+    "queue:operate",
+    "queue:escalate",
     "consultations:read",
     "consultations:write",
+    "consultations:amend",
     "wards:read",
     "admissions:read",
   ],

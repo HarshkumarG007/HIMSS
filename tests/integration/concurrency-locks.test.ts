@@ -50,8 +50,14 @@ const { lockCalls, txState, txMock, prismaMock } = vi.hoisted(() => {
       activeReleases.push(release);
       return [{ id: String(vals[0] ?? "") }];
     }),
-    patient: { findUnique: vi.fn() },
-    doctor: { findUnique: vi.fn() },
+    patient: {
+      findUnique: vi.fn(),
+      findFirst: vi.fn((...args: unknown[]) => (txMock.patient.findUnique as (...a: unknown[]) => unknown)(...args)),
+    },
+    doctor: {
+      findUnique: vi.fn(),
+      findFirst: vi.fn((...args: unknown[]) => (txMock.doctor.findUnique as (...a: unknown[]) => unknown)(...args)),
+    },
     admission: {
       findFirst: vi.fn(),
       findUnique: vi.fn(),
@@ -61,6 +67,7 @@ const { lockCalls, txState, txMock, prismaMock } = vi.hoisted(() => {
     },
     bed: {
       findUnique: vi.fn(),
+      findFirst: vi.fn((...args: unknown[]) => (txMock.bed.findUnique as (...a: unknown[]) => unknown)(...args)),
       updateMany: vi.fn(),
       update: vi.fn(),
     },
@@ -82,14 +89,14 @@ const { lockCalls, txState, txMock, prismaMock } = vi.hoisted(() => {
       create: vi.fn(),
     },
     auditLog: { create: vi.fn() },
-  };
-
-  const prismaMock = {
-    ...txMock,
     appointment: {
       findFirst: vi.fn(),
       create: vi.fn(),
     },
+  };
+
+  const prismaMock = {
+    ...txMock,
     $transaction: vi.fn(async (cb: (tx: typeof txMock) => Promise<unknown>) => {
       const localReleases: Array<() => void> = [];
       const prevLen = activeReleases.length;
@@ -108,6 +115,13 @@ const { lockCalls, txState, txMock, prismaMock } = vi.hoisted(() => {
 vi.mock("@/lib/prisma", () => ({
   prisma: prismaMock,
   withTransaction: prismaMock.$transaction,
+  withTenantRead: vi.fn(async (_tenant: unknown, cb: (tx: typeof txMock) => Promise<unknown>) =>
+    cb(txMock)
+  ),
+  withTenantTransaction: vi.fn(
+    async (_tenant: unknown, cb: (tx: typeof txMock) => Promise<unknown>) =>
+      prismaMock.$transaction(cb)
+  ),
 }));
 
 import {
@@ -127,6 +141,8 @@ const recActor: AuthenticatedUser = {
   email: "rec1@hims.demo",
   role: "RECEPTION",
   active: true,
+  organizationId: "org_default",
+  facilityId: "fac_default",
 };
 const recActor2: AuthenticatedUser = {
   id: "rec_2",
@@ -134,6 +150,8 @@ const recActor2: AuthenticatedUser = {
   email: "rec2@hims.demo",
   role: "RECEPTION",
   active: true,
+  organizationId: "org_default",
+  facilityId: "fac_default",
 };
 
 describe("Batch B: Canonical row locking, concurrency safety, and rollback integrity", () => {
@@ -182,14 +200,18 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
         email: "rec@hims.demo",
         role: "RECEPTION",
         active: true,
+        organizationId: "org_default",
+        facilityId: "fac_default",
       }
     );
 
     expect(res.admission.status).toBe("DISCHARGED");
-    expect(lockCalls).toHaveLength(3);
+    expect(lockCalls).toHaveLength(4);
     expect(lockCalls[0]).toContain('FROM "Bill" WHERE "admissionId"');
     expect(lockCalls[1]).toContain('FROM "Admission" WHERE "id"');
     expect(lockCalls[2]).toContain('FROM "Bed" WHERE "id"');
+    expect(lockCalls[3]).toContain('FROM "Patient"');
+    expect(lockCalls[3]).toContain("FOR SHARE");
   });
 
   it("locks Bill row before mutating bill items or recording concurrent payments (no double payment)", async () => {
@@ -380,6 +402,8 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
           email: "rec@hims.demo",
           role: "RECEPTION",
           active: true,
+          organizationId: "org_default",
+          facilityId: "fac_default",
         }
       )
     ).rejects.toThrow("Simulated DB failure");
@@ -395,11 +419,13 @@ describe("Batch B: Canonical row locking, concurrency safety, and rollback integ
       bedNumber: "GW-101",
       status: "AVAILABLE",
     });
-    txMock.$queryRaw.mockRejectedValueOnce(
-      Object.assign(new Error("could not obtain lock on row in relation \"Bed\""), {
-        code: "55P03",
-      })
-    );
+    txMock.$queryRaw
+      .mockResolvedValueOnce([{ id: "pat_1" }])
+      .mockRejectedValueOnce(
+        Object.assign(new Error("could not obtain lock on row in relation \"Bed\""), {
+          code: "55P03",
+        })
+      );
 
     await expect(
       createAdmission(

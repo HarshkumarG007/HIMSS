@@ -1,34 +1,41 @@
+import { randomUUID } from "node:crypto";
 import { Prisma, type UserRole } from "@/generated/prisma/client";
-import { prisma, withTransaction } from "@/lib/prisma";
+import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
-import { lockActiveAdminsForUpdate } from "@/lib/db-locks";
-import { conflict, notFound, unprocessable } from "@/lib/errors";
+import { lockActiveAdminsForUpdate, lockActiveFacilityAdminsForUpdate } from "@/lib/db-locks";
+import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { requireTenantContext } from "@/lib/tenant";
 import { normalizePagination } from "@/validators/common";
 
 export async function listUsers(
   actor: AuthenticatedUser,
   params?: { page?: number; limit?: number }
 ) {
-  assertPermission(actor, "users:manage");
+  const verifiedActor = assertPermission(actor, "users:manage");
+  const tenant = requireTenantContext(verifiedActor);
   const { limit, skip } = normalizePagination(params, 100);
-  return prisma.user.findMany({
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      role: true,
-      active: true,
-      createdAt: true,
-      updatedAt: true,
-      doctorProfile: {
-        select: { id: true, department: true, speciality: true },
+  return withTenantRead(tenant, (tx) =>
+    tx.user.findMany({
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        active: true,
+        createdAt: true,
+        updatedAt: true,
+        doctorProfiles: {
+          where: { facilityId: tenant.facilityId },
+          select: { id: true, department: true, speciality: true },
+          take: 1,
+        },
       },
-    },
-    take: limit,
-    skip,
-    orderBy: { createdAt: "desc" },
-  });
+      take: limit,
+      skip,
+      orderBy: { createdAt: "desc" },
+    })
+  );
 }
 
 export async function createUser(
@@ -37,47 +44,88 @@ export async function createUser(
     email: string;
     password: string;
     role: UserRole;
+    departmentId?: string;
     active?: boolean;
   },
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "users:manage");
+  const tenant = requireTenantContext(verifiedActor);
   const actorUserId = verifiedActor.id;
-
-  const existing = await prisma.user.findUnique({
-    where: { email: input.email },
-    select: { id: true },
-  });
-  if (existing) {
-    throw conflict("A user with this email already exists", "EMAIL_EXISTS");
-  }
-
+  const active = input.active ?? true;
   const passwordHash = await hashPassword(input.password);
 
-  return withTransaction(async (tx) => {
-    let user;
+  return withTenantTransaction(tenant, async (tx) => {
+    const existing = await tx.user.findUnique({
+      where: { email: input.email },
+      select: { id: true },
+    });
+    if (existing) {
+      throw conflict("A user with this email already exists", "EMAIL_EXISTS");
+    }
+
+    let user: {
+      id: string;
+      name: string;
+      email: string;
+      role: UserRole;
+      active: boolean;
+      createdAt: Date;
+    };
+
     try {
-      user = await tx.user.create({
-        data: {
-          name: input.name,
-          email: input.email,
-          passwordHash,
-          role: input.role,
-          active: input.active ?? true,
-        },
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          role: true,
-          active: true,
-          createdAt: true,
-        },
-      });
+      if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
+        const userId = `c${randomUUID().replace(/-/g, "").slice(0, 24)}`;
+        const membershipId = `fm_${userId}`;
+        const rows = await tx.$queryRaw<
+          Array<{
+            id: string;
+            name: string;
+            email: string;
+            role: UserRole;
+            active: boolean;
+            createdAt: Date;
+          }>
+        >`
+          SELECT id, name, email, role, active, "createdAt"
+          FROM public.create_user_with_membership(
+            ${userId},
+            ${membershipId},
+            ${input.name},
+            ${input.email},
+            ${passwordHash},
+            ${input.role}::"UserRole",
+            ${active},
+            ${input.departmentId ?? null}
+          )
+        `;
+        user = rows[0];
+      } else {
+        user = await tx.user.create({
+          data: {
+            name: input.name,
+            email: input.email,
+            passwordHash,
+            role: input.role,
+            active,
+          },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            active: true,
+            createdAt: true,
+          },
+        });
+      }
     } catch (error) {
+      const msg = error instanceof Error ? error.message : "";
       if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
+        (error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === "P2002") ||
+        msg.includes("User_email_key") ||
+        msg.includes("duplicate key")
       ) {
         throw conflict("A user with this email already exists", "EMAIL_EXISTS");
       }
@@ -86,6 +134,8 @@ export async function createUser(
 
     await tx.auditLog.create({
       data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
         actorUserId,
         action: "USER_CREATED",
         entityType: "User",
@@ -109,6 +159,7 @@ export async function updateUser(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "users:manage");
+  const tenant = requireTenantContext(verifiedActor);
   const actorUserId = verifiedActor.id;
 
   if (id === actorUserId && input.active === false) {
@@ -122,38 +173,95 @@ export async function updateUser(
     ? await hashPassword(input.password)
     : undefined;
 
-  return withTransaction(async (tx) => {
+  return withTenantTransaction(tenant, async (tx) => {
     let existing = await tx.user.findUnique({
       where: { id },
-      select: { id: true, role: true, active: true, email: true },
+      select: { id: true, name: true, role: true, active: true, email: true },
     });
     if (!existing) {
       throw notFound("User not found");
     }
 
+    const canQueryMembership =
+      typeof (tx as { facilityMembership?: { findFirst?: unknown; count?: unknown; updateMany?: unknown } }).facilityMembership?.findFirst === "function";
+    let targetFm = canQueryMembership
+      ? await tx.facilityMembership.findFirst({
+          where: {
+            userId: id,
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+          },
+          select: { role: true, active: true },
+        })
+      : null;
+
+    if (canQueryMembership && !targetFm) {
+      throw notFound("User not found");
+    }
+
+    let effectiveRole = targetFm?.role ?? existing.role;
+    let effectiveActive = targetFm?.active ?? existing.active;
+
+    const wantsAdminRemoval =
+      input.active === false ||
+      (input.role !== undefined && input.role !== "ADMIN");
     const intendsAdminRemoval =
-      existing.role === "ADMIN" &&
-      existing.active &&
-      (input.active === false ||
-        (input.role !== undefined && input.role !== "ADMIN"));
+      ((existing.role === "ADMIN" && existing.active) ||
+        (effectiveRole === "ADMIN" && effectiveActive)) &&
+      wantsAdminRemoval;
 
     if (intendsAdminRemoval) {
       await lockActiveAdminsForUpdate(tx);
+      if (canQueryMembership) {
+        await lockActiveFacilityAdminsForUpdate(tx, tenant);
+      }
       const refreshed = await tx.user.findUnique({
         where: { id },
-        select: { id: true, role: true, active: true, email: true },
+        select: { id: true, name: true, role: true, active: true, email: true },
       });
       if (!refreshed) {
         throw notFound("User not found");
       }
       existing = refreshed;
 
-      if (
-        existing.role === "ADMIN" &&
-        existing.active &&
-        (input.active === false ||
-          (input.role !== undefined && input.role !== "ADMIN"))
-      ) {
+      if (canQueryMembership) {
+        const refreshedFm = await tx.facilityMembership.findFirst({
+          where: {
+            userId: id,
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+          },
+          select: { role: true, active: true },
+        });
+        if (!refreshedFm) {
+          throw notFound("User not found");
+        }
+        targetFm = refreshedFm;
+      }
+      effectiveRole = targetFm?.role ?? existing.role;
+      effectiveActive = targetFm?.active ?? existing.active;
+
+      // Enforce facility-scoped last-Admin floor inside the lock BEFORE calling the SECURITY DEFINER
+      // RPC (so a losing concurrent admin-vs-admin race returns 422 CANNOT_REMOVE_LAST_ADMIN rather
+      // than 42501 after the caller itself was just demoted/deactivated). Applies to both single-org
+      // and multi-org users since neither may leave the active facility with zero active ADMINs.
+      if (canQueryMembership && effectiveRole === "ADMIN" && effectiveActive) {
+        const fmAdmins = await tx.facilityMembership.count({
+          where: {
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            role: "ADMIN",
+            active: true,
+            user: { active: true },
+          },
+        });
+        if (fmAdmins <= 1) {
+          throw unprocessable(
+            "At least one active Admin must remain enabled",
+            "CANNOT_REMOVE_LAST_ADMIN"
+          );
+        }
+      } else if (!canQueryMembership && existing.role === "ADMIN" && existing.active) {
         const activeAdmins = await tx.user.count({
           where: { role: "ADMIN", active: true },
         });
@@ -166,10 +274,113 @@ export async function updateUser(
       }
     }
 
+    // Phase 17.2 / 17.3-C: Use narrow SECURITY DEFINER RPC (closes FORCE RLS blind spot) so an
+    // Org A admin cannot reset password or globally overwrite/deactivate a user active in another org.
+    if (
+      input.password !== undefined ||
+      input.active !== undefined ||
+      input.role !== undefined ||
+      input.name !== undefined
+    ) {
+      let hasOtherOrgMemberships = false;
+      if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
+        const rows = await tx.$queryRaw<Array<{ has_other_org?: boolean }>>`
+          SELECT public.user_has_other_org_membership(${id}) AS has_other_org
+        `;
+        hasOtherOrgMemberships = Boolean(rows[0]?.has_other_org);
+      } else if (
+        typeof (tx as { facilityMembership?: { count?: unknown } }).facilityMembership?.count === "function"
+      ) {
+        const otherOrgMemberships = await tx.facilityMembership.count({
+          where: {
+            userId: id,
+            active: true,
+            organizationId: { not: tenant.organizationId },
+          },
+        });
+        hasOtherOrgMemberships = otherOrgMemberships > 0;
+      }
+
+      if (hasOtherOrgMemberships && input.password !== undefined) {
+        throw forbidden(
+          "Cannot reset password globally for a user belonging to multiple organizations; use user-initiated password reset"
+        );
+      }
+      if (hasOtherOrgMemberships) {
+        const ignoredGlobalNameChange =
+          input.name !== undefined && input.name !== existing.name;
+        // Scope role/active changes strictly to this facility's FacilityMembership; never mutate global User row.
+        if (input.role !== undefined || input.active !== undefined) {
+          await tx.facilityMembership.updateMany({
+            where: {
+              userId: id,
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+            },
+            data: {
+              ...(input.role !== undefined ? { role: input.role } : {}),
+              ...(input.active !== undefined ? { active: input.active } : {}),
+            },
+          });
+        }
+        const nextRole = input.role ?? effectiveRole;
+        const nextActive = input.active ?? effectiveActive;
+        await tx.auditLog.create({
+          data: {
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            actorUserId,
+            action:
+              input.active !== undefined && input.active !== effectiveActive
+                ? "USER_STATUS_CHANGED"
+                : "USER_UPDATED",
+            entityType: "User",
+            entityId: id,
+            details: {
+              email: existing.email,
+              scopedToFacilityOnly: true,
+              ...(ignoredGlobalNameChange ? { ignoredGlobalNameChange: true } : {}),
+              previousRole: effectiveRole,
+              newRole: nextRole,
+              previousActive: effectiveActive,
+              active: nextActive,
+            },
+          },
+        });
+        return {
+          id: existing.id,
+          name: existing.name,
+          email: existing.email,
+          role: nextRole,
+          active: nextActive,
+          updatedAt: new Date(),
+        };
+      }
+    }
+
+    // E-M06: Single-org global last-Admin floor (evaluated strictly after multi-org early return)
+    if (
+      canQueryMembership &&
+      existing.role === "ADMIN" &&
+      existing.active &&
+      wantsAdminRemoval
+    ) {
+      const activeAdmins = await tx.user.count({
+        where: { role: "ADMIN", active: true },
+      });
+      if (activeAdmins <= 1) {
+        throw unprocessable(
+          "At least one active Admin must remain enabled",
+          "CANNOT_REMOVE_LAST_ADMIN"
+        );
+      }
+    }
+
     const shouldRevokeSessions =
       input.password !== undefined ||
       input.active === false ||
-      (input.role !== undefined && input.role !== existing.role);
+      (input.role !== undefined &&
+        (input.role !== existing.role || input.role !== effectiveRole));
 
     const updated = await tx.user.update({
       where: { id },
@@ -190,8 +401,27 @@ export async function updateUser(
       },
     });
 
+    if (
+      (input.role !== undefined || input.active !== undefined) &&
+      typeof (tx as { facilityMembership?: { updateMany?: unknown } }).facilityMembership?.updateMany === "function"
+    ) {
+      await tx.facilityMembership.updateMany({
+        where: {
+          userId: id,
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+        },
+        data: {
+          ...(input.role !== undefined ? { role: input.role } : {}),
+          ...(input.active !== undefined ? { active: input.active } : {}),
+        },
+      });
+    }
+
     await tx.auditLog.create({
       data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
         actorUserId,
         action:
           input.active !== undefined && input.active !== existing.active

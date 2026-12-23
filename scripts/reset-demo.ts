@@ -39,14 +39,34 @@ async function main() {
       await tx.billItem.deleteMany();
       await tx.bill.deleteMany();
       await tx.admission.deleteMany();
+      await tx.notificationDelivery.deleteMany();
+      await tx.waitlistEntry.deleteMany();
+      await tx.patientMergeLog.deleteMany();
+      await tx.consultationAmendment.deleteMany();
+      await tx.patientVital.deleteMany();
+      await tx.patientAllergy.deleteMany();
+      await tx.queueEvent.deleteMany();
+      await tx.queueToken.deleteMany();
       await tx.prescriptionItem.deleteMany();
       await tx.consultation.deleteMany();
       await tx.appointment.deleteMany();
+      await tx.kioskDevice.deleteMany();
       await tx.bed.deleteMany();
       await tx.ward.deleteMany();
+      await tx.queueSession.deleteMany();
+      await tx.slotInstance.deleteMany();
+      await tx.scheduleException.deleteMany();
+      await tx.scheduleTemplate.deleteMany();
+      await tx.priorityPolicy.deleteMany();
+      await tx.resource.deleteMany();
+      await tx.room.deleteMany();
       await tx.patient.deleteMany();
       await tx.doctor.deleteMany();
+      await tx.facilityMembership.deleteMany();
+      await tx.department.deleteMany();
       await tx.user.deleteMany();
+      await tx.facility.deleteMany();
+      await tx.organization.deleteMany();
       for (let year = 2026; year <= 2035; year++) {
         await tx.$executeRawUnsafe(
           `SELECT setval('public."uhid_${year}_seq"', 1, false)`

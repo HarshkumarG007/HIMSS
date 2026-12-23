@@ -129,7 +129,7 @@ describe("Login rate limiting", () => {
     bucketStore.clear();
   });
 
-  it("prefers trusted proxy headers over client-spoofed leftmost x-forwarded-for", () => {
+  it("fails closed against spoofed proxy headers and trusts only configured proxy headers", () => {
     const reqVercel = new NextRequest("http://localhost:3000/api/auth/login", {
       method: "POST",
       headers: {
@@ -137,15 +137,16 @@ describe("Login rate limiting", () => {
         "x-vercel-forwarded-for": "203.0.113.55",
       },
     });
-    expect(extractClientIp(reqVercel)).toBe("203.0.113.55");
+    // Without VERCEL=1, TRUST_PROXY_PLATFORM=vercel, TRUSTED_IP_HEADER, or TRUST_X_FORWARDED_FOR=true -> fail closed!
+    expect(extractClientIp(reqVercel)).toBe("unknown");
 
     const reqXffOnly = new NextRequest("http://localhost:3000/api/auth/login", {
       method: "POST",
       headers: { "x-forwarded-for": "203.0.113.10, 10.0.0.2" },
     });
-    expect(extractClientIp(reqXffOnly)).toBe("10.0.0.2");
+    expect(extractClientIp(reqXffOnly)).toBe("unknown");
 
-    // Non-Vercel default does not blindly trust cf-connecting-ip
+    // Non-Vercel default does not blindly trust cf-connecting-ip or x-real-ip
     const reqSpoofedCf = new NextRequest("http://localhost:3000/api/auth/login", {
       method: "POST",
       headers: {
@@ -153,7 +154,15 @@ describe("Login rate limiting", () => {
         "x-real-ip": "192.0.2.5",
       },
     });
-    expect(extractClientIp(reqSpoofedCf)).toBe("192.0.2.5");
+    expect(extractClientIp(reqSpoofedCf)).toBe("unknown");
+
+    // Explicit opt-in TRUST_X_FORWARDED_FOR=true reads rightmost hop only
+    vi.stubEnv("TRUST_X_FORWARDED_FOR", "true");
+    try {
+      expect(extractClientIp(reqXffOnly)).toBe("10.0.0.2");
+    } finally {
+      vi.unstubAllEnvs();
+    }
 
     // On Vercel (VERCEL=1), trust x-vercel-forwarded-for exclusively
     vi.stubEnv("VERCEL", "1");
@@ -269,10 +278,13 @@ describe("Login rate limiting", () => {
       checkLoginRateLimit("198.51.100.7", "admin@hims.demo", afterCooldown)
     ).resolves.toBeUndefined();
 
-    // Clearing removes ip+email and email locks immediately
+    // Clearing removes only the caller's (ip, email) bucket; global distributed email lock persists until cooldown
     await clearLoginFailures("198.51.100.7", "admin@hims.demo");
     await expect(
       checkLoginRateLimit("198.51.100.7", "admin@hims.demo", t0)
+    ).rejects.toMatchObject({ statusCode: 429, code: "RATE_LIMITED" });
+    await expect(
+      checkLoginRateLimit("198.51.100.7", "admin@hims.demo", afterCooldown)
     ).resolves.toBeUndefined();
   });
 

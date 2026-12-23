@@ -14,9 +14,33 @@ const PROTECTED_PREFIXES = [
   "/reports",
   "/users",
   "/audit-logs",
+  "/scheduling",
+  "/waitlist",
 ];
 
+// `/queue` is the protected Staff Queue Command Center, whereas `/queue/[code]` is the public zero-PII tracker.
+const PROTECTED_EXACT = new Set(["/queue"]);
+
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+const FACILITY_ASSERTION_EXEMPT_EXACT = new Set([
+  "/api/auth/login",
+  "/api/auth/logout",
+  "/api/auth/switch-facility",
+  "/api/auth/facilities",
+  "/api/health",
+]);
+
+const FACILITY_ASSERTION_EXEMPT_PREFIXES = [
+  "/api/public/",
+  "/api/kiosk/",
+  "/api/cron/",
+];
+
+function isFacilityAssertionExempt(pathname: string): boolean {
+  if (FACILITY_ASSERTION_EXEMPT_EXACT.has(pathname)) return true;
+  return FACILITY_ASSERTION_EXEMPT_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}
 
 export const API_CONTENT_SECURITY_POLICY = [
   "default-src 'none'",
@@ -51,17 +75,64 @@ export function buildPageContentSecurityPolicy(nonce: string): string {
   ].join("; ");
 }
 
+function getConfiguredAllowedOrigins(): Set<string> | null {
+  const raw = process.env.APP_ORIGIN?.trim();
+  if (!raw) return null;
+  const origins = new Set<string>();
+  for (const part of raw.split(",")) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        origins.add(parsed.origin);
+      }
+    } catch {
+      // Ignore malformed entries; empty set fails closed when APP_ORIGIN is set.
+    }
+  }
+  return origins;
+}
+
+function isTrustedForwardedHostPlatform(): boolean {
+  return (
+    process.env.VERCEL === "1" ||
+    process.env.TRUST_PROXY_PLATFORM === "vercel" ||
+    process.env.TRUST_X_FORWARDED_HOST === "true"
+  );
+}
+
 function isSameOrigin(request: NextRequest): boolean {
-  const forwardedHost = request.headers.get("x-forwarded-host");
-  const expectedHost =
-    (forwardedHost ? forwardedHost.split(",")[0]?.trim() : null) ??
-    request.headers.get("host");
+  const allowedOrigins = getConfiguredAllowedOrigins();
+  const hostHeader = request.headers.get("host");
+  const trustedForwardedHost = isTrustedForwardedHostPlatform()
+    ? request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || null
+    : null;
+  const expectedHost = trustedForwardedHost ?? hostHeader;
+  const forwardedProto = isTrustedForwardedHostPlatform()
+    ? request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase() || null
+    : null;
+  const expectedProtocol =
+    forwardedProto === "https" || forwardedProto === "http"
+      ? `${forwardedProto}:`
+      : request.nextUrl?.protocol || "http:";
+  const derivedExpectedOrigin = expectedHost ? `${expectedProtocol}//${expectedHost}` : null;
+
+  const isAllowedOrigin = (candidateOrigin: string): boolean => {
+    if (allowedOrigins !== null) {
+      return allowedOrigins.has(candidateOrigin);
+    }
+    if (!derivedExpectedOrigin) return false;
+    return candidateOrigin === derivedExpectedOrigin;
+  };
 
   const originHeader = request.headers.get("origin");
   if (originHeader) {
-    if (!expectedHost) return false;
+    if (originHeader.trim().toLowerCase() === "null") {
+      return false;
+    }
     try {
-      return new URL(originHeader).host === expectedHost;
+      return isAllowedOrigin(new URL(originHeader).origin);
     } catch {
       return false;
     }
@@ -75,12 +146,16 @@ function isSameOrigin(request: NextRequest): boolean {
 
   const refererHeader = request.headers.get("referer");
   if (refererHeader) {
-    if (!expectedHost) return false;
     try {
-      return new URL(refererHeader).host === expectedHost;
+      return isAllowedOrigin(new URL(refererHeader).origin);
     } catch {
       return false;
     }
+  }
+
+  // Optional strict browser-only enforcement when explicitly enabled
+  if (process.env.REQUIRE_ORIGIN_HEADER === "true") {
+    return false;
   }
 
   return true;
@@ -104,6 +179,39 @@ export async function proxy(request: NextRequest) {
         }
       );
     }
+
+    // E3-A.1: Centralized cross-tab facility assertion on all mutating session-bound API routes.
+    // Client-supplied X-Expected-Facility-Id is NEVER used for authorization; it is strictly
+    // asserted against the authenticated cookie JWT's active facility claim (`facId`).
+    if (
+      MUTATING_METHODS.has(request.method) &&
+      !isFacilityAssertionExempt(pathname) &&
+      request.headers.has("x-expected-facility-id")
+    ) {
+      const apiToken = readSessionCookieToken(request.cookies);
+      const apiSession = apiToken ? await verifySessionToken(apiToken) : null;
+      if (apiSession) {
+        const expectedFacilityId = request.headers.get("x-expected-facility-id")?.trim() ?? "";
+        if (!expectedFacilityId || expectedFacilityId !== apiSession.facId) {
+          return NextResponse.json(
+            {
+              error: {
+                code: "FACILITY_CONTEXT_CHANGED",
+                message:
+                  "Active facility changed in another tab or session. Reload this page and retry.",
+              },
+            },
+            {
+              status: 409,
+              headers: {
+                "Content-Security-Policy": API_CONTENT_SECURITY_POLICY,
+                "Cache-Control": "no-store",
+              },
+            }
+          );
+        }
+      }
+    }
     const apiRes = NextResponse.next();
     apiRes.headers.set("Content-Security-Policy", API_CONTENT_SECURITY_POLICY);
     return apiRes;
@@ -112,9 +220,11 @@ export async function proxy(request: NextRequest) {
   const token = readSessionCookieToken(request.cookies);
   const session = token ? await verifySessionToken(token) : null;
 
-  const isProtected = PROTECTED_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
-  );
+  const isProtected =
+    PROTECTED_EXACT.has(pathname) ||
+    PROTECTED_PREFIXES.some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+    );
 
   const nonce = generateCspNonce();
   const csp = buildPageContentSecurityPolicy(nonce);

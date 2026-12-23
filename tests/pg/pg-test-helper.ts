@@ -12,6 +12,8 @@ const SAFE_PG_TEST_HOSTS = new Set([
   "postgres",
   "ep-curly-heart-avdlu9j0-pooler.c-11.us-east-1.aws.neon.tech",
   "ep-curly-heart-avdlu9j0.c-11.us-east-1.aws.neon.tech",
+  "ep-aged-grass-aveynaz0-pooler.c-11.us-east-1.aws.neon.tech",
+  "ep-aged-grass-aveynaz0.c-11.us-east-1.aws.neon.tech",
 ]);
 
 export function assertSafePgTestDatabaseUrl(): string {
@@ -44,6 +46,41 @@ export function createTestPrismaClient(
     connectionTimeoutMillis: 5_000,
     ...options,
   });
+}
+
+/**
+ * Returns YYYY-MM-DD for `daysAhead` days after today in the given IANA timezone (default Asia/Kolkata).
+ * Keeps real PostgreSQL test fixtures permanently in the future and free of calendar-expiry failures.
+ */
+export function futureLocalDate(
+  daysAhead: number,
+  timeZone = "Asia/Kolkata"
+): string {
+  const target = new Date(Date.now() + daysAhead * 24 * 60 * 60_000);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(target);
+}
+
+/**
+ * Builds a future IST-aligned slot window whose `serviceDateLocal` matches `startAt` and `endAt`
+ * in Asia/Kolkata (+05:30), preventing both calendar expiry and midnight-IST date mismatch.
+ */
+export function futureSlotWindow(
+  daysAhead: number,
+  istHour: number,
+  istMinute = 0,
+  durationMinutes = 30
+): { serviceDateLocal: string; startAt: Date; endAt: Date } {
+  const serviceDateLocal = futureLocalDate(daysAhead, "Asia/Kolkata");
+  const hh = String(istHour).padStart(2, "0");
+  const mm = String(istMinute).padStart(2, "0");
+  const startAt = new Date(`${serviceDateLocal}T${hh}:${mm}:00+05:30`);
+  const endAt = new Date(startAt.getTime() + durationMinutes * 60_000);
+  return { serviceDateLocal, startAt, endAt };
 }
 
 /**

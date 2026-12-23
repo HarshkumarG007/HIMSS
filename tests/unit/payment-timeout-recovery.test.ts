@@ -18,6 +18,15 @@ vi.mock("@/lib/prisma", () => ({
     },
   },
   withTransaction: mocks.withTransaction,
+  withTenantRead: vi.fn(async (_tenant: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+    cb({
+      payment: { findUnique: mocks.paymentFindUnique },
+      bill: { findUnique: mocks.billFindUnique },
+    })
+  ),
+  withTenantTransaction: vi.fn(
+    async (_tenant: unknown, cb: (tx: unknown) => Promise<unknown>) => mocks.withTransaction(cb)
+  ),
 }));
 
 import {
@@ -32,6 +41,8 @@ const receptionActor: AuthenticatedUser = {
   role: "RECEPTION",
   active: true,
   doctorId: null,
+  organizationId: "org_default",
+  facilityId: "fac_default",
 };
 
 function makeP2028Error() {

@@ -1,4 +1,4 @@
-import { prisma, withTransaction } from "@/lib/prisma";
+import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { lockPatientForUpdate, lockPatientIdentity } from "@/lib/db-locks";
 import { badRequest, conflict, forbidden, notFound } from "@/lib/errors";
 import { getIstYear } from "@/lib/ist";
@@ -8,6 +8,7 @@ import {
 } from "@/lib/patient-identity";
 import { formatUhid, nextUhidSequence } from "@/lib/uhid";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { requireTenantContext } from "@/lib/tenant";
 import { normalizePagination } from "@/validators/common";
 import type { Gender } from "@/generated/prisma/client";
 
@@ -22,6 +23,7 @@ export async function listPatients(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "patients:read");
+  const tenant = requireTenantContext(verifiedActor);
   const q = (params.q ?? "").trim();
   const { page, limit, skip } = normalizePagination(params, 20);
 
@@ -43,7 +45,7 @@ export async function listPatients(
   const doctorFilter = isDoctor
     ? {
         OR: [
-          { appointments: { some: { doctorId } } },
+          { appointments: { some: { doctorId, status: { not: "CANCELLED" as const } } } },
           { consultations: { some: { doctorId } } },
           { admissions: { some: { attendingDoctorId: doctorId } } },
         ],
@@ -55,8 +57,8 @@ export async function listPatients(
       ? { AND: [searchFilter, doctorFilter] }
       : searchFilter ?? doctorFilter ?? {};
 
-  const [patients, total] = await Promise.all([
-    prisma.patient.findMany({
+  const [patients, total] = await withTenantRead(tenant, async (tx) => {
+    const rows = await tx.patient.findMany({
       where,
       orderBy: { createdAt: "desc" },
       skip,
@@ -73,9 +75,10 @@ export async function listPatients(
             },
           }
         : {}),
-    }),
-    prisma.patient.count({ where }),
-  ]);
+    });
+    const count = await tx.patient.count({ where });
+    return [rows, count] as const;
+  });
 
   return { patients, total, page, limit };
 }
@@ -96,6 +99,7 @@ export async function createPatient(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "patients:write");
+  const tenant = requireTenantContext(verifiedActor);
   const actorUserId = verifiedActor.id;
   const canonicalPhone = normalizeCanonicalPhone(input.phone);
   const canonicalName = normalizeCanonicalName(input.fullName);
@@ -109,7 +113,7 @@ export async function createPatient(
     );
   }
 
-  return withTransaction(async (tx) => {
+  return withTenantTransaction(tenant, async (tx) => {
     await lockPatientIdentity(tx, canonicalName, canonicalPhone);
 
     const candidates = await tx.patient.findMany({
@@ -142,6 +146,8 @@ export async function createPatient(
 
     const patient = await tx.patient.create({
       data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
         uhid,
         fullName: cleanName,
         canonicalName,
@@ -158,6 +164,8 @@ export async function createPatient(
 
     await tx.auditLog.create({
       data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
         actorUserId: actorUserId ?? null,
         action: duplicate ? "PATIENT_DUPLICATE_CONFIRMED" : "PATIENT_CREATED",
         entityType: "Patient",
@@ -183,13 +191,15 @@ export async function getPatientProfile(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "patients:read");
+  const tenant = requireTenantContext(verifiedActor);
   const actorRole = verifiedActor.role;
   const actorDoctorId = verifiedActor.doctorId ?? "__unlinked_doctor__";
 
+  return withTenantRead(tenant, async (tx) => {
   if (actorRole === "DOCTOR") {
     // Scope relations and omit billing/contact columns inside SQL so unrelated
     // clinical records and financial tables are never loaded from Postgres.
-    const scopedPatient = await prisma.patient.findUnique({
+    const scopedPatient = await tx.patient.findUnique({
       where: { id },
       select: {
         id: true,
@@ -241,7 +251,9 @@ export async function getPatientProfile(
     }
 
     const hasCareRelation =
-      scopedPatient.appointments.some((a) => a.doctor.id === actorDoctorId) ||
+      scopedPatient.appointments.some(
+        (a) => a.doctor.id === actorDoctorId && a.status !== "CANCELLED"
+      ) ||
       scopedPatient.consultations.some((c) => c.doctor.id === actorDoctorId) ||
       scopedPatient.admissions.some((adm) => adm.attendingDoctor.id === actorDoctorId);
 
@@ -275,7 +287,7 @@ export async function getPatientProfile(
 
   if (actorRole === "RECEPTION") {
     // Omit clinical consultation text and prescription rows inside SQL for RECEPTION.
-    const receptionPatient = await prisma.patient.findUnique({
+    const receptionPatient = await tx.patient.findUnique({
       where: { id },
       include: {
         appointments: {
@@ -356,7 +368,7 @@ export async function getPatientProfile(
     };
   }
 
-  const patient = await prisma.patient.findUnique({
+  const patient = await tx.patient.findUnique({
     where: { id },
     include: {
       appointments: {
@@ -414,6 +426,7 @@ export async function getPatientProfile(
   }
 
   return patient;
+  });
 }
 
 export async function updatePatient(
@@ -433,6 +446,7 @@ export async function updatePatient(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "patients:write");
+  const tenant = requireTenantContext(verifiedActor);
   const actorUserId = verifiedActor.id;
   const reviewReason = input.duplicateReviewReason?.trim() || null;
   if (input.confirmDuplicate && (!reviewReason || reviewReason.length < 10)) {
@@ -442,15 +456,45 @@ export async function updatePatient(
     );
   }
 
-  return withTransaction(async (tx) => {
+  return withTenantTransaction(tenant, async (tx) => {
+    const needsIdentityLock = input.fullName !== undefined || input.phone !== undefined;
+    let lockedCanonicalName: string | null = null;
+    let lockedCanonicalPhone: string | null = null;
+
+    // Enforce global lock order (E-M01): pg_advisory_xact_lock(patient_identity) -> Patient FOR UPDATE
+    // matching `matchOrCreatePatientInTx` to eliminate 40P01 deadlocks.
+    if (needsIdentityLock) {
+      const preview = await tx.patient.findFirst({
+        where: { id, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+        select: { id: true, fullName: true, phone: true, mergedIntoPatientId: true },
+      });
+      if (!preview) {
+        throw notFound("Patient not found");
+      }
+      if (preview.mergedIntoPatientId) {
+        throw conflict("Cannot modify demographics of a merged patient record", "PATIENT_MERGED");
+      }
+      const candidateName = (input.fullName ?? preview.fullName)
+        .normalize("NFKC")
+        .trim()
+        .replace(/\s+/g, " ");
+      const candidatePhone = (input.phone ?? preview.phone).trim();
+      lockedCanonicalName = normalizeCanonicalName(candidateName);
+      lockedCanonicalPhone = normalizeCanonicalPhone(candidatePhone);
+      await lockPatientIdentity(tx, lockedCanonicalName, lockedCanonicalPhone);
+    }
+
     await lockPatientForUpdate(tx, id);
 
-    const existing = await tx.patient.findUnique({
-      where: { id },
-      select: { id: true, uhid: true, fullName: true, phone: true },
+    const existing = await tx.patient.findFirst({
+      where: { id, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+      select: { id: true, uhid: true, fullName: true, phone: true, mergedIntoPatientId: true },
     });
     if (!existing) {
       throw notFound("Patient not found");
+    }
+    if (existing.mergedIntoPatientId) {
+      throw conflict("Cannot modify demographics of a merged patient record", "PATIENT_MERGED");
     }
 
     const nextName = (input.fullName ?? existing.fullName)
@@ -462,8 +506,13 @@ export async function updatePatient(
     const canonicalPhone = normalizeCanonicalPhone(nextPhone);
 
     let duplicateMatchedUhid: string | null = null;
-    if (input.fullName !== undefined || input.phone !== undefined) {
-      await lockPatientIdentity(tx, canonicalName, canonicalPhone);
+    if (needsIdentityLock) {
+      if (canonicalName !== lockedCanonicalName || canonicalPhone !== lockedCanonicalPhone) {
+        throw conflict(
+          "Patient record was updated concurrently; please retry",
+          "CONCURRENT_PATIENT_UPDATE"
+        );
+      }
 
       const candidates = await tx.patient.findMany({
         where: {
@@ -525,6 +574,8 @@ export async function updatePatient(
 
     await tx.auditLog.create({
       data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
         actorUserId: actorUserId ?? null,
         action: duplicateMatchedUhid
           ? "PATIENT_DUPLICATE_CONFIRMED"

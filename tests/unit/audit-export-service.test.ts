@@ -24,6 +24,12 @@ const { prismaMock } = vi.hoisted(() => {
 vi.mock("@/lib/prisma", () => ({
   prisma: prismaMock,
   withTransaction: vi.fn(),
+  withTenantRead: vi.fn(async (_tenant: unknown, cb: (tx: typeof prismaMock) => Promise<unknown>) =>
+    cb(prismaMock)
+  ),
+  withTenantTransaction: vi.fn(
+    async (_tenant: unknown, cb: (tx: typeof prismaMock) => Promise<unknown>) => cb(prismaMock)
+  ),
 }));
 
 import { exportAuditLogsSnapshot } from "@/services/dashboard-service";
@@ -34,6 +40,8 @@ const ADMIN: AuthenticatedUser = {
   email: "admin@hims.demo",
   role: "ADMIN",
   active: true,
+  organizationId: "org_default",
+  facilityId: "fac_default",
 };
 
 const SAMPLE_ROWS = [
@@ -82,6 +90,7 @@ describe("UI-triggered audit export snapshot service (exportAuditLogsSnapshot)",
     expect(snap.keyCustody.runtimeSigned).toBe(false);
     expect(snap.keyCustody.algorithm).toBe("unsigned");
     expect(snap.publicKeyPem).toBeNull();
+    expect("records" in snap).toBe(false);
     expect(snap.totalRecords).toBe(2);
     expect(snap.truncated).toBe(false);
 

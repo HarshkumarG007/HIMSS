@@ -75,12 +75,61 @@ export async function clearSessionCookie() {
   });
 }
 
+import { isValidTenantId } from "./tenant";
+
+interface SessionContextRow {
+  user_id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  active: boolean;
+  session_version: number;
+  organization_id: string;
+  facility_id: string;
+  department_id: string | null;
+  doctor_id: string | null;
+}
+
 const loadVerifiedUser = cache(async (token: string): Promise<AuthenticatedUser | null> => {
   const payload = await verifySessionToken(token);
-  if (!payload) {
+  if (!payload || !isValidTenantId(payload.orgId) || !isValidTenantId(payload.facId)) {
     return null;
   }
 
+  // Prefer the narrow SECURITY DEFINER RPC in real Postgres so revoked FacilityMembership,
+  // Facility, Organization, or User fails closed even under FORCE ROW LEVEL SECURITY.
+  if (typeof (prisma as unknown as { $queryRaw?: unknown }).$queryRaw === "function") {
+    const rows = await prisma.$queryRaw<SessionContextRow[]>`
+      SELECT
+        user_id, name, email, role, active, session_version,
+        organization_id, facility_id, department_id, doctor_id
+      FROM public.load_session_user_context(
+        ${payload.sub},
+        ${payload.orgId},
+        ${payload.facId}
+      )
+    `;
+    const row = rows[0];
+    if (!row || !row.active || row.role !== payload.role) {
+      return null;
+    }
+    if ((payload.ver ?? 1) !== (row.session_version ?? 1)) {
+      return null;
+    }
+    return {
+      id: row.user_id,
+      name: row.name,
+      email: row.email,
+      role: row.role,
+      active: row.active,
+      doctorId: row.role === "DOCTOR" ? row.doctor_id : null,
+      organizationId: row.organization_id,
+      facilityId: row.facility_id,
+      departmentId: row.department_id,
+    };
+  }
+
+  // Mock-only fallback for offline Vitest unit suites lacking $queryRaw
   const includeDoctorProfile = payload.role === "DOCTOR";
   const user = await prisma.user.findUnique({
     where: { id: payload.sub },
@@ -91,7 +140,15 @@ const loadVerifiedUser = cache(async (token: string): Promise<AuthenticatedUser 
       role: true,
       active: true,
       sessionVersion: true,
-      ...(includeDoctorProfile ? { doctorProfile: { select: { id: true } } } : {}),
+      ...(includeDoctorProfile
+        ? {
+            doctorProfiles: {
+              where: { facilityId: payload.facId },
+              select: { id: true },
+              take: 1,
+            },
+          }
+        : {}),
     },
   });
 
@@ -104,10 +161,10 @@ const loadVerifiedUser = cache(async (token: string): Promise<AuthenticatedUser 
     return null;
   }
 
-  const doctorId =
-    includeDoctorProfile && "doctorProfile" in user
-      ? ((user as { doctorProfile?: { id: string } | null }).doctorProfile?.id ?? null)
-      : null;
+  const profiles =
+    includeDoctorProfile && "doctorProfiles" in user
+      ? ((user as { doctorProfiles?: Array<{ id: string }> }).doctorProfiles ?? [])
+      : [];
 
   return {
     id: user.id,
@@ -115,7 +172,10 @@ const loadVerifiedUser = cache(async (token: string): Promise<AuthenticatedUser 
     email: user.email,
     role: user.role,
     active: user.active,
-    doctorId,
+    doctorId: profiles[0]?.id ?? null,
+    organizationId: payload.orgId,
+    facilityId: payload.facId,
+    departmentId: null,
   };
 });
 
@@ -141,6 +201,64 @@ export async function requireRole(
 ): Promise<AuthenticatedUser> {
   const user = await requireAuth();
   return assertRole(user, allowedRoles);
+}
+
+export interface UserFacilityOption {
+  organizationId: string;
+  organizationName: string;
+  facilityId: string;
+  facilityCode: string;
+  facilityName: string;
+  timezone: string;
+  role: UserRole;
+  departmentId: string | null;
+  doctorId: string | null;
+}
+
+interface UserFacilityRow {
+  organization_id: string;
+  organization_name: string;
+  facility_id: string;
+  facility_code: string;
+  facility_name: string;
+  timezone: string;
+  role: UserRole;
+  department_id: string | null;
+  doctor_id: string | null;
+}
+
+export async function listUserFacilities(userId: string): Promise<UserFacilityOption[]> {
+  if (typeof (prisma as unknown as { $queryRaw?: unknown }).$queryRaw !== "function") {
+    return [];
+  }
+  const rows =
+    typeof (prisma as unknown as { $transaction?: unknown }).$transaction === "function"
+      ? await prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT set_config('app.current_user_id', ${userId}, true)`;
+          return tx.$queryRaw<UserFacilityRow[]>`
+            SELECT
+              organization_id, organization_name, facility_id, facility_code,
+              facility_name, timezone, role, department_id, doctor_id
+            FROM public.list_user_facilities(${userId})
+          `;
+        })
+      : await prisma.$queryRaw<UserFacilityRow[]>`
+          SELECT
+            organization_id, organization_name, facility_id, facility_code,
+            facility_name, timezone, role, department_id, doctor_id
+          FROM public.list_user_facilities(${userId})
+        `;
+  return rows.map((r) => ({
+    organizationId: r.organization_id,
+    organizationName: r.organization_name,
+    facilityId: r.facility_id,
+    facilityCode: r.facility_code,
+    facilityName: r.facility_name,
+    timezone: r.timezone,
+    role: r.role,
+    departmentId: r.department_id,
+    doctorId: r.doctor_id,
+  }));
 }
 
 export async function requirePermission(

@@ -17,13 +17,35 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   Bill: ["INSERT", "SELECT", "UPDATE"],
   BillItem: ["DELETE", "INSERT", "SELECT", "UPDATE"],
   Consultation: ["INSERT", "SELECT"],
+  ConsultationAmendment: ["INSERT", "SELECT"],
+  Department: ["INSERT", "SELECT", "UPDATE"],
   Discharge: ["INSERT", "SELECT"],
   Doctor: ["INSERT", "SELECT", "UPDATE"],
+  Facility: ["INSERT", "SELECT", "UPDATE"],
+  FacilityMembership: ["INSERT", "SELECT", "UPDATE"],
+  KioskDevice: ["INSERT", "SELECT", "UPDATE"],
   LoginAttempt: ["DELETE", "INSERT", "SELECT", "UPDATE"],
+  NotificationConsent: ["INSERT", "SELECT", "UPDATE"],
+  NotificationDelivery: ["INSERT", "SELECT", "UPDATE"],
+  Organization: ["INSERT", "SELECT", "UPDATE"],
+  OtpChallenge: ["INSERT", "SELECT", "UPDATE"],
   Patient: ["INSERT", "SELECT", "UPDATE"],
+  PatientAllergy: ["INSERT", "SELECT", "UPDATE"],
+  PatientMergeLog: ["INSERT", "SELECT"],
+  PatientVital: ["INSERT", "SELECT"],
   Payment: ["INSERT", "SELECT"],
   PrescriptionItem: ["INSERT", "SELECT"],
+  PriorityPolicy: ["INSERT", "SELECT", "UPDATE"],
+  QueueEvent: ["INSERT", "SELECT"],
+  QueueSession: ["INSERT", "SELECT", "UPDATE"],
+  QueueToken: ["INSERT", "SELECT", "UPDATE"],
+  Resource: ["INSERT", "SELECT", "UPDATE"],
+  Room: ["INSERT", "SELECT", "UPDATE"],
+  ScheduleException: ["INSERT", "SELECT", "UPDATE"],
+  ScheduleTemplate: ["INSERT", "SELECT", "UPDATE"],
+  SlotInstance: ["INSERT", "SELECT", "UPDATE"],
   User: ["INSERT", "SELECT", "UPDATE"],
+  WaitlistEntry: ["INSERT", "SELECT", "UPDATE"],
   Ward: ["INSERT", "SELECT", "UPDATE"],
   _prisma_migrations: [],
 };
@@ -86,7 +108,20 @@ async function main() {
           FROM information_schema.routine_privileges
           WHERE routine_schema = 'public'
             AND grantee = 'hims_app'
-            AND routine_name IN ('next_uhid_seq', 'next_bill_seq')
+            AND routine_name IN (
+              'next_uhid_seq',
+              'next_bill_seq',
+              'lookup_user_for_login',
+              'load_session_user_context',
+              'list_user_facilities',
+              'record_anonymous_login_failure',
+              'create_user_with_membership',
+              'resolve_kiosk_device',
+              'resolve_queue_token_by_code',
+              'resolve_active_facility_by_code',
+              'list_active_facility_contexts',
+              'user_has_other_org_membership'
+            )
           ORDER BY routine_name
         `,
         prisma.$queryRaw<Array<{ routine_name: string; privilege_type: string }>>`
@@ -171,8 +206,9 @@ async function main() {
     assert(publicTables.length === 0, `PUBLIC still holds table grants: ${JSON.stringify(publicTables)}`);
     assert(publicFuncs.length === 0, `PUBLIC still holds function grants: ${JSON.stringify(publicFuncs)}`);
     assert(
-      appFuncs.map((f) => f.routine_name).join(",") === "next_bill_seq,next_uhid_seq",
-      `hims_app must hold EXECUTE on next_bill_seq and next_uhid_seq, got ${JSON.stringify(appFuncs)}`
+      appFuncs.map((f) => f.routine_name).join(",") ===
+        "create_user_with_membership,list_active_facility_contexts,list_user_facilities,load_session_user_context,lookup_user_for_login,next_bill_seq,next_uhid_seq,record_anonymous_login_failure,resolve_active_facility_by_code,resolve_kiosk_device,resolve_queue_token_by_code,user_has_other_org_membership",
+      `hims_app must hold EXECUTE on all 12 SECURITY DEFINER helpers, got ${JSON.stringify(appFuncs)}`
     );
     assert(readerFuncs.length === 0, `hims_audit_reader must hold zero function grants: ${JSON.stringify(readerFuncs)}`);
     assert(publicSchema.length === 1, "Failed reading schema privileges");
@@ -223,7 +259,7 @@ async function main() {
     }
 
     console.log(
-      `PRIVILEGES OK: hims_app (16 operational tables; 6 append-only; 2 deletable; ${sequencePrivs.length} USAGE-only sequences; 2 SECURITY DEFINER sequence helpers; 0 _prisma_migrations) & hims_audit_reader (AuditLog + AuditExport SELECT-only) verified.`
+      `PRIVILEGES OK: hims_app (38 operational/tenant tables; 10 append-only; 2 deletable; ${sequencePrivs.length} USAGE-only sequences; 12 SECURITY DEFINER helpers; 0 _prisma_migrations) & hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
     );
   } finally {
     await prisma.$disconnect();

@@ -66,8 +66,12 @@ jobs:
           --health-retries=10
     env:
       AUTH_SECRET: ci-only-placeholder-secret-at-least-32-chars-long
+      PHONE_HASH_SECRET: ci-only-phone-hmac-secret-at-least-32-chars
+      OTP_HASH_SECRET: ci-only-otp-hmac-secret-at-least-32-chars
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/himss_ci
       PG_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/himss_ci
+      PG_APP_TEST_DATABASE_URL: postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci
+      PG_AUDIT_READER_TEST_DATABASE_URL: postgresql://hims_audit_reader:hims_audit_ci_pass@localhost:5432/himss_ci
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -105,10 +109,14 @@ jobs:
         run: npx prisma db seed
 
       - name: Run unmocked PostgreSQL concurrency and security suite (Pass 1 of 2)
-        run: npx vitest run --config vitest.pg.config.ts
+        run: |
+          npx vitest run --config vitest.pg.config.ts --exclude tests/pg/e3a1-invariants.pg.test.ts --exclude tests/pg/batch-e3b.pg.test.ts
+          DATABASE_URL="$PG_APP_TEST_DATABASE_URL" npx vitest run --config vitest.pg.config.ts tests/pg/e3a1-invariants.pg.test.ts tests/pg/batch-e3b.pg.test.ts
 
       - name: Run unmocked PostgreSQL concurrency and security suite (Pass 2 of 2)
-        run: npx vitest run --config vitest.pg.config.ts
+        run: |
+          npx vitest run --config vitest.pg.config.ts --exclude tests/pg/e3a1-invariants.pg.test.ts --exclude tests/pg/batch-e3b.pg.test.ts
+          DATABASE_URL="$PG_APP_TEST_DATABASE_URL" npx vitest run --config vitest.pg.config.ts tests/pg/e3a1-invariants.pg.test.ts tests/pg/batch-e3b.pg.test.ts
 
       - name: Reconcile AuditExport checkpoints & verify database/billing invariants
         run: |
@@ -117,7 +125,7 @@ jobs:
 
       - name: Export and offline-verify hash-chained AuditLog bundle (Milestone 03 + Batch 1)
         run: |
-          AUDIT_EXPORT_DATABASE_URL="postgresql://hims_audit_reader:hims_audit_ci_pass@localhost:5432/himss_ci" npm run audit:export -- --out-dir /tmp/himss-audit-ci --generate-ephemeral-key
+          AUDIT_EXPORT_DATABASE_URL="postgresql://hims_audit_reader:hims_audit_ci_pass@localhost:5432/himss_ci" npm run audit:export -- --org-id org_default --facility-id fac_default --out-dir /tmp/himss-audit-ci --generate-ephemeral-key
           env -u DATABASE_URL -u PG_TEST_DATABASE_URL -u AUDIT_EXPORT_DATABASE_URL npm run audit:verify -- --dir /tmp/himss-audit-ci --public-key /tmp/himss-audit-ci/public-key.pem --require-signature
           node -e "const fs=require('fs'),p='/tmp/himss-audit-ci/manifest.json',m=JSON.parse(fs.readFileSync(p,'utf8')); m.signature={algorithm:'unsigned',keyId:null,value:null}; fs.mkdirSync('/tmp/himss-audit-unsigned',{recursive:true}); fs.copyFileSync('/tmp/himss-audit-ci/records.jsonl','/tmp/himss-audit-unsigned/records.jsonl'); fs.writeFileSync('/tmp/himss-audit-unsigned/manifest.json',JSON.stringify(m));"
           if ! UNSIGNED_OUT=$(env -u DATABASE_URL -u PG_TEST_DATABASE_URL -u AUDIT_EXPORT_DATABASE_URL npm run audit:verify -- --dir /tmp/himss-audit-unsigned 2>&1); then
@@ -150,18 +158,28 @@ jobs:
 
       - name: Run Neon staging compatibility & scale checks (when secret is configured)
         env:
+          AUTH_SECRET: ci-only-placeholder-secret-at-least-32-chars-long
+          DATABASE_URL: ${{ secrets.PG_STAGING_TEST_DATABASE_URL }}
           PG_TEST_DATABASE_URL: ${{ secrets.PG_STAGING_TEST_DATABASE_URL }}
+          PG_APP_TEST_DATABASE_URL: ${{ secrets.PG_STAGING_APP_TEST_URL }}
           PG_AUDIT_READER_TEST_DATABASE_URL: ${{ secrets.PG_STAGING_AUDIT_READER_URL }}
+          PHONE_HASH_SECRET: ci-only-phone-hmac-secret-at-least-32-chars
+          OTP_HASH_SECRET: ci-only-otp-hmac-secret-at-least-32-chars
         run: |
           if [ -z "$PG_TEST_DATABASE_URL" ]; then
             echo "::notice::PG_STAGING_TEST_DATABASE_URL not configured; skipping nightly Neon compatibility run."
             exit 0
           fi
-          DATABASE_URL="$PG_TEST_DATABASE_URL" npm run verify:pg-objects
-          DATABASE_URL="$PG_TEST_DATABASE_URL" npm run verify:privileges
-          npx vitest run --config vitest.pg.config.ts
+          npm run verify:pg-objects
+          npm run verify:privileges
+          if [ -n "$PG_APP_TEST_DATABASE_URL" ] && [ -n "$PG_AUDIT_READER_TEST_DATABASE_URL" ]; then
+            npx vitest run --config vitest.pg.config.ts --exclude tests/pg/e3a1-invariants.pg.test.ts --exclude tests/pg/batch-e3b.pg.test.ts
+            DATABASE_URL="$PG_APP_TEST_DATABASE_URL" npx vitest run --config vitest.pg.config.ts tests/pg/e3a1-invariants.pg.test.ts tests/pg/batch-e3b.pg.test.ts
+          else
+            echo "::notice::PG_STAGING_APP_TEST_URL or PG_STAGING_AUDIT_READER_URL not configured; skipping multi-role PG suites on staging."
+          fi
           npm run verify:audit-scale
-          DATABASE_URL="$PG_TEST_DATABASE_URL" npm run verify:invariants
+          npm run verify:invariants
 
   browser-verify:
     runs-on: ubuntu-latest
@@ -217,7 +235,7 @@ jobs:
 
       - name: Run Playwright browser E2E, responsive (375/768/1280) & WCAG suite against hims_app
         run: |
-          DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" nohup npx next start -H 127.0.0.1 -p 3100 > /tmp/next-browser-e2e.log 2>&1 &
+          DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PHONE_HASH_SECRET="ci-only-phone-hmac-secret-at-least-32-chars" OTP_HASH_SECRET="ci-only-otp-hmac-secret-at-least-32-chars" APP_ORIGIN="http://127.0.0.1:3100" TRUSTED_IP_HEADER="x-real-ip" NEXT_PUBLIC_ENABLE_DEMO_LOGIN="true" nohup npx next start -H 127.0.0.1 -p 3100 > /tmp/next-browser-e2e.log 2>&1 &
           NEXT_PID=$!
           trap "kill $NEXT_PID || true" EXIT
           for i in $(seq 1 40); do
@@ -227,7 +245,8 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:3100/api/health
-          BASE_URL=http://127.0.0.1:3100 python tests/e2e/verify_browser_e2e.py
+          BASE_URL=http://127.0.0.1:3100 BROWSER_E2E_CLIENT_IP=127.0.0.1 python tests/e2e/verify_browser_e2e.py
+          BASE_URL=http://127.0.0.1:3100 FACILITY_CODE=MAIN python tests/e2e/verify_hindi_responsive.py
 
       - name: Verify database invariants & least-privilege grants post-browser-E2E
         run: |

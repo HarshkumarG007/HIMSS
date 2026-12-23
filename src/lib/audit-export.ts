@@ -1,11 +1,16 @@
-import { createHash, createHmac, generateKeyPairSync, sign, verify } from "node:crypto";
+import { createHash, createHmac, generateKeyPairSync, sign, timingSafeEqual, verify } from "node:crypto";
 
 export const AUDIT_EXPORT_SCHEMA_VERSION = "1.0.0" as const;
+export const AUDIT_EXPORT_SCHEMA_VERSION_V2 = "2.0.0" as const;
+export type AuditHashVersion = 1 | 2;
 export const AUDIT_GENESIS_PREV_HASH = "0".repeat(64);
 
 export interface AuditRecordInput {
   id: string;
   dbSeq?: number | bigint;
+  organizationId?: string | null;
+  facilityId?: string | null;
+  hashVersion?: AuditHashVersion;
   actorUserId: string | null;
   action: string;
   entityType: string;
@@ -17,6 +22,9 @@ export interface AuditRecordInput {
 export interface SerializedAuditExportRecord {
   seq: number;
   dbSeq?: string;
+  hashVersion?: AuditHashVersion;
+  organizationId?: string | null;
+  facilityId?: string | null;
   id: string;
   createdAt: string;
   actorUserId: string | null;
@@ -40,7 +48,8 @@ export interface AuditExportManifest {
   metadata: {
     exportId: string;
     exportedAt: string;
-    schemaVersion: typeof AUDIT_EXPORT_SCHEMA_VERSION;
+    schemaVersion: typeof AUDIT_EXPORT_SCHEMA_VERSION | typeof AUDIT_EXPORT_SCHEMA_VERSION_V2;
+    hashVersion?: AuditHashVersion;
     chainAlgorithm: "SHA-256";
     ordering: AuditOrderingMode;
     sourceRole: string;
@@ -81,7 +90,7 @@ export interface AuditBundleVerificationResult {
   errors: string[];
 }
 
-function normalizeJsonValue(value: unknown): unknown {
+export function normalizeJsonValue(value: unknown): unknown {
   if (value === null || value === undefined) {
     return null;
   }
@@ -126,7 +135,7 @@ export function sha256Hex(input: string | Buffer): string {
   return createHash("sha256").update(input).digest("hex");
 }
 
-function normalizeIsoTimestamp(value: Date | string): string {
+export function normalizeIsoTimestamp(value: Date | string): string {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) {
     throw new Error(`Invalid audit record timestamp: ${String(value)}`);
@@ -172,7 +181,23 @@ export function sortAuditRecordsByDbSeq<T extends AuditRecordInput>(
   });
 }
 
-export function serializeCanonicalAuditPayload(record: AuditRecordInput): string {
+export function serializeCanonicalAuditPayload(
+  record: AuditRecordInput,
+  hashVersion: AuditHashVersion = record.hashVersion ?? 1
+): string {
+  if (hashVersion === 2) {
+    return canonicalizeJson({
+      action: record.action,
+      actorUserId: record.actorUserId ?? null,
+      createdAt: normalizeIsoTimestamp(record.createdAt),
+      details: record.details ?? null,
+      entityId: record.entityId,
+      entityType: record.entityType,
+      facilityId: record.facilityId ?? null,
+      id: record.id,
+      organizationId: record.organizationId ?? null,
+    });
+  }
   return canonicalizeJson({
     id: record.id,
     createdAt: normalizeIsoTimestamp(record.createdAt),
@@ -187,9 +212,11 @@ export function serializeCanonicalAuditPayload(record: AuditRecordInput): string
 export function computeAuditRecordHash(
   seq: number | bigint,
   canonicalPayload: string,
-  prevHash: string
+  prevHash: string,
+  hashVersion: AuditHashVersion = 1
 ): string {
-  return sha256Hex(`HIMSS-AUDIT-RECORD-v1|${String(seq)}|${canonicalPayload}|${prevHash}`);
+  const prefix = hashVersion === 2 ? "HIMSS-AUDIT-RECORD-v2" : "HIMSS-AUDIT-RECORD-v1";
+  return sha256Hex(`${prefix}|${String(seq)}|${canonicalPayload}|${prevHash}`);
 }
 
 export function computeDbAuditRecordHash(
@@ -199,10 +226,12 @@ export function computeDbAuditRecordHash(
   if (record.dbSeq === undefined || record.dbSeq === null) {
     throw new Error("dbSeq is required to compute database ledger recordHash");
   }
+  const version: AuditHashVersion = record.hashVersion === 2 ? 2 : 1;
   return computeAuditRecordHash(
     BigInt(record.dbSeq),
-    serializeCanonicalAuditPayload(record),
-    dbPrevHash
+    serializeCanonicalAuditPayload(record, version),
+    dbPrevHash,
+    version
   );
 }
 
@@ -214,17 +243,34 @@ export interface DbAuditChainRow extends AuditRecordInput {
 
 export function verifyDbAuditChain(
   rows: readonly DbAuditChainRow[],
-  options?: { requireContiguousLinks?: boolean; expectedInitialPrevHash?: string }
+  options?: {
+    requireContiguousLinks?: boolean;
+    expectedInitialPrevHash?: string;
+    expectedInitialVersion?: AuditHashVersion;
+    disallowVersionDowngrade?: boolean;
+  }
 ): { ok: boolean; verifiedCount: number; errors: string[] } {
   const errors: string[] = [];
   let verifiedCount = 0;
+  let prevVersion: AuditHashVersion | undefined = options?.expectedInitialVersion;
 
   for (let idx = 0; idx < rows.length; idx++) {
     const row = rows[idx];
-    const expectedHash = computeDbAuditRecordHash(row, row.dbPrevHash);
+    const rawVersion = row.hashVersion ?? 1;
+    if (rawVersion !== 1 && rawVersion !== 2) {
+      errors.push(`DB_HASH_VERSION_INVALID: seq=${String(row.dbSeq)} hashVersion=${String(rawVersion)}`);
+      continue;
+    }
+    const rowVersion: AuditHashVersion = rawVersion;
+    if (options?.disallowVersionDowngrade !== false && prevVersion === 2 && rowVersion === 1) {
+      errors.push(`DB_HASH_VERSION_DOWNGRADE: seq=${String(row.dbSeq)} downgraded from v2 to v1`);
+      continue;
+    }
+
+    const expectedHash = computeDbAuditRecordHash({ ...row, hashVersion: rowVersion }, row.dbPrevHash);
     if (row.dbRecordHash !== expectedHash) {
       errors.push(
-        `DB_HASH_MISMATCH: seq=${String(row.dbSeq)} id=${row.id} stored=${row.dbRecordHash} expected=${expectedHash}`
+        `DB_HASH_MISMATCH: seq=${String(row.dbSeq)} v=${rowVersion} id=${row.id} stored=${row.dbRecordHash} expected=${expectedHash}`
       );
       continue;
     }
@@ -240,6 +286,12 @@ export function verifyDbAuditChain(
 
     if (idx > 0 && options?.requireContiguousLinks !== false) {
       const prev = rows[idx - 1];
+      if (BigInt(row.dbSeq) <= BigInt(prev.dbSeq)) {
+        errors.push(
+          `DB_SEQ_REUSE_OR_OUT_OF_ORDER: seq=${String(row.dbSeq)} <= prior=${String(prev.dbSeq)}`
+        );
+        continue;
+      }
       if (row.dbPrevHash !== prev.dbRecordHash) {
         errors.push(
           `DB_CHAIN_BREAK: seq=${String(row.dbSeq)} prevHash=${row.dbPrevHash} != prior=${prev.dbRecordHash}`
@@ -248,6 +300,7 @@ export function verifyDbAuditChain(
       }
     }
 
+    prevVersion = rowVersion;
     verifiedCount += 1;
   }
 
@@ -305,6 +358,7 @@ export function buildAuditExportBundle(
     verificationCommand?: string;
     startSeq?: number;
     ordering?: AuditOrderingMode;
+    hashVersion?: AuditHashVersion;
     signing: AuditSigningConfig;
   }
 ): {
@@ -312,6 +366,7 @@ export function buildAuditExportBundle(
   manifest: AuditExportManifest;
   records: SerializedAuditExportRecord[];
 } {
+  const hashVersion: AuditHashVersion = options.hashVersion === 2 ? 2 : 1;
   const ordering: AuditOrderingMode = options.ordering ?? "createdAt ASC, id ASC";
   const ordered =
     ordering === "seq ASC"
@@ -328,16 +383,26 @@ export function buildAuditExportBundle(
     const row = ordered[idx];
     const seq = startSeq + idx;
     const createdAtIso = normalizeIsoTimestamp(row.createdAt);
-    const canonicalPayload = serializeCanonicalAuditPayload({
-      ...row,
-      createdAt: createdAtIso,
-    });
-    const recordHash = computeAuditRecordHash(seq, canonicalPayload, prevHash);
+    const canonicalPayload = serializeCanonicalAuditPayload(
+      {
+        ...row,
+        createdAt: createdAtIso,
+      },
+      hashVersion
+    );
+    const recordHash = computeAuditRecordHash(seq, canonicalPayload, prevHash, hashVersion);
 
     const serialized: SerializedAuditExportRecord = {
       seq,
       ...(ordering === "seq ASC" && row.dbSeq !== undefined
         ? { dbSeq: String(row.dbSeq) }
+        : {}),
+      ...(hashVersion === 2
+        ? {
+            hashVersion: 2 as const,
+            organizationId: row.organizationId ?? null,
+            facilityId: row.facilityId ?? null,
+          }
         : {}),
       id: row.id,
       createdAt: createdAtIso,
@@ -368,7 +433,8 @@ export function buildAuditExportBundle(
   const metadata: AuditExportManifest["metadata"] = {
     exportId: options.exportId,
     exportedAt: normalizeIsoTimestamp(options.exportedAt ?? new Date()),
-    schemaVersion: AUDIT_EXPORT_SCHEMA_VERSION,
+    schemaVersion: hashVersion === 2 ? AUDIT_EXPORT_SCHEMA_VERSION_V2 : AUDIT_EXPORT_SCHEMA_VERSION,
+    ...(hashVersion === 2 ? { hashVersion: 2 as const } : {}),
     chainAlgorithm: "SHA-256",
     ordering,
     sourceRole: options.sourceRole ?? "hims_audit_reader",
@@ -556,17 +622,38 @@ export function verifyAuditExportBundle(input: {
       );
     }
 
+    const manifestVersion: AuditHashVersion =
+      manifest.metadata.schemaVersion === AUDIT_EXPORT_SCHEMA_VERSION_V2 ||
+      manifest.metadata.hashVersion === 2
+        ? 2
+        : 1;
+    const rowVersion: AuditHashVersion =
+      parsed.hashVersion === 2 ? 2 : parsed.hashVersion === 1 ? 1 : manifestVersion;
+
+    if (manifestVersion === 2 && rowVersion !== 2) {
+      errors.push(
+        `HASH_VERSION_MISMATCH: record '${parsed.id}' uses v${rowVersion} inside v2 manifest`
+      );
+      continue;
+    }
+
     let canonicalPayload: string;
     try {
-      canonicalPayload = serializeCanonicalAuditPayload({
-        id: parsed.id,
-        createdAt: parsed.createdAt,
-        actorUserId: parsed.actorUserId ?? null,
-        action: parsed.action,
-        entityType: parsed.entityType,
-        entityId: parsed.entityId,
-        details: parsed.details ?? null,
-      });
+      canonicalPayload = serializeCanonicalAuditPayload(
+        {
+          id: parsed.id,
+          organizationId: parsed.organizationId ?? null,
+          facilityId: parsed.facilityId ?? null,
+          hashVersion: rowVersion,
+          createdAt: parsed.createdAt,
+          actorUserId: parsed.actorUserId ?? null,
+          action: parsed.action,
+          entityType: parsed.entityType,
+          entityId: parsed.entityId,
+          details: parsed.details ?? null,
+        },
+        rowVersion
+      );
     } catch (err) {
       errors.push(
         `CANONICAL_ERROR: record '${parsed.id}' invalid (${err instanceof Error ? err.message : "unknown"})`
@@ -577,7 +664,8 @@ export function verifyAuditExportBundle(input: {
     const expectedRecordHash = computeAuditRecordHash(
       parsed.seq,
       canonicalPayload,
-      parsed.prevHash
+      parsed.prevHash,
+      rowVersion
     );
     if (parsed.recordHash !== expectedRecordHash) {
       errors.push(
@@ -663,7 +751,9 @@ export function verifyAuditExportBundle(input: {
       const expectedMac = createHmac("sha256", input.hmacSecret)
         .update(digestBuffer)
         .digest("hex");
-      if (sig.value !== expectedMac) {
+      const a = Buffer.from(sig.value, "utf8");
+      const b = Buffer.from(expectedMac, "utf8");
+      if (a.length !== b.length || !timingSafeEqual(a, b)) {
         errors.push("SIGNATURE_INVALID: HMAC-SHA256 manifest signature verification failed");
       }
     }

@@ -32,3 +32,22 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* Thermal receipt print support for /kiosk (80mm / 58mm friendly, zero inline styles) */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .thermal-receipt {
+    width: 78mm !important;
+    max-width: 100% !important;
+    margin: 0 auto !important;
+    padding: 4mm !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+}

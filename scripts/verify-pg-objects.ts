@@ -16,18 +16,115 @@ const REQUIRED_PARTIAL_INDEXES = [
 const REQUIRED_E1_INDEXES = [
   "LoginAttempt_lockedUntil_idx",
   "LoginAttempt_updatedAt_idx",
-  "Patient_canonicalName_canonicalPhone_idx",
+  "Patient_org_fac_canon_name_phone_idx",
   "Consultation_authoredByUserId_idx",
 ] as const;
 
 const REQUIRED_GATE3_INDEXES = [
-  "Patient_createdAt_idx",
-  "Appointment_scheduledAt_idx",
+  "Patient_organizationId_facilityId_createdAt_idx",
+  "Appointment_organizationId_facilityId_scheduledAt_idx",
   "Admission_attendingDoctorId_admissionAt_idx",
-  "Bill_createdAt_idx",
+  "Bill_organizationId_facilityId_createdAt_idx",
   "idx_bill_open_balance",
   "Discharge_dischargeAt_idx",
   "AuditLog_createdAt_idx",
+] as const;
+
+const REQUIRED_TENANT_INDEXES = [
+  "Organization_slug_key",
+  "Facility_organizationId_code_key",
+  "Department_facilityId_code_key",
+  "FacilityMembership_userId_facilityId_key",
+  "Doctor_facilityId_userId_key",
+  "Doctor_organizationId_facilityId_department_active_idx",
+  "Patient_organizationId_uhid_key",
+  "Ward_facilityId_name_key",
+  "Bill_facilityId_billNumber_key",
+  "AuditLog_organizationId_facilityId_createdAt_idx",
+  "AuditExport_organizationId_facilityId_createdAt_idx",
+  "Room_facilityId_code_key",
+  "Room_org_fac_status_idx",
+  "Resource_facilityId_code_key",
+  "Resource_org_fac_kind_status_idx",
+  "PriorityPolicy_org_fac_active_idx",
+  "uniq_priority_policy_fac_default",
+  "uniq_priority_policy_dept_active",
+  "SchedTpl_fac_doc_day_start_key",
+  "SchedTpl_org_fac_day_active_idx",
+  "SchedExc_org_fac_date_idx",
+  "SlotInst_fac_doc_start_key",
+  "SlotInst_org_fac_date_stat_idx",
+  "QueueSess_fac_doc_date_key",
+  "QueueSess_org_fac_date_stat_idx",
+  "KioskDevice_tokenHash_key",
+  "KioskDevice_fac_code_key",
+  "KioskDevice_org_fac_act_idx",
+  "Appointment_fac_idem_key",
+  "Appointment_slotId_idx",
+  "uniq_active_patient_slot",
+  "QueueTok_appointmentId_key",
+  "QueueTok_accessCodeHash_key",
+  "QueueTok_sess_seq_key",
+  "QueueTok_org_fac_sess_stat_idx",
+  "QueueTok_queue_order_idx",
+  "QueueTok_fac_slot_stat_idx",
+  "QueueEvt_org_fac_tok_idx",
+  "QueueEvt_sess_created_idx",
+  "PatientAllergy_org_fac_pat_idx",
+  "PatientVital_org_fac_pat_idx",
+  "ConsultAmend_org_fac_con_idx",
+  "MergeLog_org_fac_src_idx",
+  "MergeLog_org_fac_tgt_idx",
+  "Waitlist_offerTokenHash_key",
+  "Waitlist_acceptedApptId_key",
+  "Waitlist_fac_idem_key",
+  "Waitlist_org_fac_stat_date_idx",
+  "NotifDeliv_fac_idem_key",
+  "NotifDeliv_org_fac_stat_idx",
+  "NotifDeliv_org_fac_ext_idx",
+  "OtpChal_org_fac_phone_idx",
+  "NotifConsent_fac_phone_ch_key",
+  "NotifConsent_org_fac_ch_idx",
+] as const;
+
+const REQUIRED_RLS_TABLES = [
+  "Organization",
+  "Facility",
+  "Department",
+  "FacilityMembership",
+  "User",
+  "Doctor",
+  "Patient",
+  "Appointment",
+  "Consultation",
+  "PrescriptionItem",
+  "Ward",
+  "Bed",
+  "Admission",
+  "Bill",
+  "BillItem",
+  "Payment",
+  "Discharge",
+  "AuditLog",
+  "AuditExport",
+  "Room",
+  "Resource",
+  "PriorityPolicy",
+  "ScheduleTemplate",
+  "ScheduleException",
+  "SlotInstance",
+  "QueueSession",
+  "KioskDevice",
+  "QueueToken",
+  "QueueEvent",
+  "PatientAllergy",
+  "PatientVital",
+  "ConsultationAmendment",
+  "PatientMergeLog",
+  "WaitlistEntry",
+  "NotificationDelivery",
+  "OtpChallenge",
+  "NotificationConsent",
 ] as const;
 
 const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [
@@ -60,8 +157,77 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "Discharge_override_reason_required",
   "AuditChainState_singleton",
   "AuditChainState_hash_hex",
+  "AuditChainState_hwm_ge_last",
   "AuditLog_prev_hash_hex",
   "AuditLog_record_hash_hex",
+  "AuditLog_hash_version_valid",
+  "AuditExport_hash_version_valid",
+  "AuditLog_tenant_or_anon_login",
+  "Room_capacity_positive",
+  "Resource_max_concurrent_positive",
+  "PriorityPolicy_pct_bounds",
+  "PriorityPolicy_release_bounds",
+  "PriorityPolicy_consecutive_bounds",
+  "PriorityPolicy_grace_bounds",
+  "PriorityPolicy_guest_cap_bounds",
+  "SchedTpl_weekday_bounds",
+  "SchedTpl_minute_bounds",
+  "SchedTpl_slot_dur_bounds",
+  "SchedTpl_capacity_bounds",
+  "SchedTpl_release_bounds",
+  "SchedTpl_version_positive",
+  "SchedExc_date_format",
+  "SchedExc_minute_pair",
+  "SchedExc_override_nonneg",
+  "SchedExc_reason_len",
+  "SlotInst_date_format",
+  "SlotInst_window_valid",
+  "SlotInst_quota_bounds",
+  "SlotInst_booked_no_oversell",
+  "SlotInst_version_positive",
+  "QueueSess_date_format",
+  "QueueSess_prefix_len",
+  "QueueSess_counters_valid",
+  "KioskDev_token_hash_hex",
+  "KioskDev_code_len",
+  "Appt_actor_provenance",
+  "Appt_idem_hash_pair",
+  "QueueTok_seq_positive",
+  "QueueTok_call_count_nonneg",
+  "QueueTok_access_hash_hex",
+  "QueueTok_bucket_valid",
+  "QueueTok_emergency_reason",
+  "QueueTok_expiry_after_created",
+  "Patient_no_self_merge",
+  "Consult_allergy_ack_reason",
+  "Allergy_substance_len",
+  "Allergy_resolve_reason",
+  "Vital_bp_bounds",
+  "Vital_hr_bounds",
+  "Vital_temp_bounds",
+  "Vital_spo2_bounds",
+  "Vital_rr_bounds",
+  "Vital_weight_bounds",
+  "Vital_height_bounds",
+  "ConsultAmend_reason_len",
+  "ConsultAmend_text_len",
+  "MergeLog_distinct_ids",
+  "MergeLog_reason_len",
+  "MergeLog_activity_nonneg",
+  "MergeLog_review_notes",
+  "Waitlist_date_format",
+  "Waitlist_offer_expiry",
+  "Waitlist_expire_attempts_nonneg",
+  "Waitlist_dead_letter_attempts",
+  "NotifDeliv_attempts_bounds",
+  "NotifDeliv_state_timestamps",
+  "OtpChal_attempts_bounds",
+  "OtpChal_expiry_after_created",
+  "OtpChal_hash_hex",
+  "OtpChal_single_terminal",
+  "NotifConsent_channel_valid",
+  "NotifConsent_hash_hex",
+  "NotifConsent_state_timestamps",
 ] as const;
 
 const REQUIRED_SEQUENCES = [
@@ -75,10 +241,51 @@ const REQUIRED_FUNCTIONS = [
   "next_bill_seq",
   "audit_log_seal_chain",
   "audit_log_purge_sync",
+  "guard_audit_chain_state",
+  "prevent_append_only_mutation",
+  "lookup_user_for_login",
+  "load_session_user_context",
+  "list_user_facilities",
+  "record_anonymous_login_failure",
+  "create_user_with_membership",
+  "resolve_kiosk_device",
+  "resolve_queue_token_by_code",
+  "resolve_active_facility_by_code",
+  "list_active_facility_contexts",
+  "user_has_other_org_membership",
+] as const;
+
+const REQUIRED_APPEND_ONLY_TRIGGERS = [
+  "AuditLog:trg_audit_log_immutable",
+  "AuditLog:trg_audit_log_seal_chain",
+  "AuditLog:trg_audit_log_purge_sync",
+  "AuditChainState:trg_audit_chain_state_guard",
+  "AuditExport:trg_audit_export_immutable",
+  "Consultation:trg_consultation_immutable",
+  "PrescriptionItem:trg_prescription_item_immutable",
+  "ConsultationAmendment:trg_consultation_amendment_immutable",
+  "PatientVital:trg_patient_vital_immutable",
+  "PatientMergeLog:trg_patient_merge_log_immutable",
+  "Payment:trg_payment_immutable",
+  "Discharge:trg_discharge_immutable",
+  "QueueEvent:trg_queue_event_immutable",
+] as const;
+
+const APPEND_ONLY_TABLES = [
+  "AuditLog",
+  "AuditExport",
+  "Consultation",
+  "PrescriptionItem",
+  "ConsultationAmendment",
+  "PatientVital",
+  "PatientMergeLog",
+  "Payment",
+  "Discharge",
+  "QueueEvent",
 ] as const;
 
 async function main() {
-  const [indexes, checks, triggers, fks, triggerFns, seqHelpers, sequences] = await Promise.all([
+  const [indexes, checks, triggers, fks, triggerFns, seqHelpers, sequences, rlsTables, rlsPolicies, v2Cols] = await Promise.all([
     prisma.$queryRaw<Array<{ indexname: string }>>`
       SELECT "indexname"
       FROM pg_indexes
@@ -115,12 +322,51 @@ async function main() {
       FROM pg_proc p
       JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE n.nspname = 'public'
-        AND p.proname IN ('next_uhid_seq', 'next_bill_seq', 'audit_log_seal_chain', 'audit_log_purge_sync')
+        AND p.proname IN (
+          'next_uhid_seq',
+          'next_bill_seq',
+          'audit_log_seal_chain',
+          'audit_log_purge_sync',
+          'guard_audit_chain_state',
+          'prevent_append_only_mutation',
+          'lookup_user_for_login',
+          'load_session_user_context',
+          'list_user_facilities',
+          'record_anonymous_login_failure',
+          'create_user_with_membership',
+          'resolve_kiosk_device',
+          'resolve_queue_token_by_code',
+          'resolve_active_facility_by_code',
+          'list_active_facility_contexts',
+          'user_has_other_org_membership'
+        )
     `,
     prisma.$queryRaw<Array<{ sequencename: string }>>`
       SELECT sequencename::text AS sequencename
       FROM pg_sequences
       WHERE schemaname = 'public'
+    `,
+    prisma.$queryRaw<Array<{ relname: string; relrowsecurity: boolean; relforcerowsecurity: boolean }>>`
+      SELECT c.relname::text AS relname, c.relrowsecurity, c.relforcerowsecurity
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public'
+        AND c.relkind = 'r'
+    `,
+    prisma.$queryRaw<Array<{ tablename: string; policyname: string }>>`
+      SELECT tablename::text AS tablename, policyname::text AS policyname
+      FROM pg_policies
+      WHERE schemaname = 'public'
+    `,
+    prisma.$queryRaw<Array<{ table_name: string; column_name: string }>>`
+      SELECT table_name::text AS table_name, column_name::text AS column_name
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND (
+          (table_name = 'AuditLog' AND column_name = 'hashVersion')
+          OR (table_name = 'AuditExport' AND column_name = 'hashVersion')
+          OR (table_name = 'AuditChainState' AND column_name = 'highWaterSeq')
+        )
     `,
   ]);
 
@@ -141,17 +387,25 @@ async function main() {
   }
 
   const helperMap = new Map(seqHelpers.map((r) => [r.proname, r]));
+  const triggerOnlyInvokerFns = new Set(["guard_audit_chain_state", "prevent_append_only_mutation"]);
   for (const fnName of REQUIRED_FUNCTIONS) {
     const fn = helperMap.get(fnName);
     if (!fn) {
       throw new Error(`MISSING POSTGRES FUNCTION: ${fnName}`);
     }
-    if (!fn.prosecdef) {
+    if (!triggerOnlyInvokerFns.has(fnName) && !fn.prosecdef) {
       throw new Error(`Sequence helper ${fnName} must be SECURITY DEFINER`);
     }
     const hasPinnedPath = (fn.proconfig ?? []).some((c) => c.startsWith("search_path=public"));
     if (!hasPinnedPath) {
       throw new Error(`Sequence helper ${fnName} missing pinned search_path`);
+    }
+  }
+
+  const v2ColSet = new Set(v2Cols.map((c) => `${c.table_name}.${c.column_name}`));
+  for (const requiredCol of ["AuditLog.hashVersion", "AuditExport.hashVersion", "AuditChainState.highWaterSeq"]) {
+    if (!v2ColSet.has(requiredCol)) {
+      throw new Error(`MISSING AUDIT V2 COLUMN: ${requiredCol}`);
     }
   }
 
@@ -161,9 +415,27 @@ async function main() {
     ...REQUIRED_GATE3_INDEXES,
     ...REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES,
     ...REQUIRED_BATCH1_INDEXES,
+    ...REQUIRED_TENANT_INDEXES,
   ]) {
     if (!indexSet.has(idx)) {
       throw new Error(`MISSING POSTGRES INDEX: ${idx}`);
+    }
+  }
+
+  const rlsTableMap = new Map(rlsTables.map((r) => [r.relname, r]));
+  const policiesByTable = new Map<string, number>();
+  for (const p of rlsPolicies) {
+    policiesByTable.set(p.tablename, (policiesByTable.get(p.tablename) ?? 0) + 1);
+  }
+  for (const tbl of REQUIRED_RLS_TABLES) {
+    const row = rlsTableMap.get(tbl);
+    if (!row || !row.relrowsecurity || !row.relforcerowsecurity) {
+      throw new Error(
+        `RLS VIOLATION on "${tbl}": relrowsecurity=${row?.relrowsecurity ?? "missing"}, relforcerowsecurity=${row?.relforcerowsecurity ?? "missing"}`
+      );
+    }
+    if ((policiesByTable.get(tbl) ?? 0) < 1) {
+      throw new Error(`RLS VIOLATION on "${tbl}": zero policies in pg_policies`);
     }
   }
 
@@ -173,14 +445,25 @@ async function main() {
     }
   }
 
-  if (!triggerSet.has("AuditLog:trg_audit_log_immutable")) {
-    throw new Error("MISSING POSTGRES TRIGGER: AuditLog:trg_audit_log_immutable");
+  for (const trig of REQUIRED_APPEND_ONLY_TRIGGERS) {
+    if (!triggerSet.has(trig)) {
+      throw new Error(`MISSING POSTGRES TRIGGER: ${trig}`);
+    }
   }
-  if (!triggerSet.has("AuditLog:trg_audit_log_seal_chain")) {
-    throw new Error("MISSING POSTGRES TRIGGER: AuditLog:trg_audit_log_seal_chain");
+
+  const auditTriggerBodies = await prisma.$queryRaw<Array<{ proname: string; prosrc: string }>>`
+    SELECT p.proname::text AS proname, p.prosrc
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.proname IN ('audit_log_seal_chain', 'audit_log_purge_sync')
+  `;
+  const sealBody = auditTriggerBodies.find((r) => r.proname === "audit_log_seal_chain")?.prosrc ?? "";
+  const purgeBody = auditTriggerBodies.find((r) => r.proname === "audit_log_purge_sync")?.prosrc ?? "";
+  if (!sealBody.includes("HIMSS-AUDIT-RECORD-v2") || !sealBody.includes("organizationId") || !sealBody.includes("facilityId")) {
+    throw new Error("audit_log_seal_chain missing v2 tenant-bound preimage");
   }
-  if (!triggerSet.has("AuditLog:trg_audit_log_purge_sync")) {
-    throw new Error("MISSING POSTGRES TRIGGER: AuditLog:trg_audit_log_purge_sync");
+  if (!purgeBody.includes("highWaterSeq") || !purgeBody.includes("AuditExport")) {
+    throw new Error("audit_log_purge_sync missing highWaterSeq / exported-range protection");
   }
 
   if (fkMap.get("AuditLog_actorUserId_fkey") !== "n") {
@@ -217,7 +500,7 @@ async function main() {
     );
   }
 
-  // R4: Assert runtime hims_app holds zero UPDATE/DELETE/TRUNCATE on append-only AuditLog & AuditExport
+  // R4 / Phase 17.3-B: Assert runtime hims_app holds zero UPDATE/DELETE/TRUNCATE on ALL 10 append-only ledgers
   const appMutGrants = await prisma.$queryRaw<
     Array<{ table_name: string; privilege_type: string }>
   >`
@@ -225,17 +508,17 @@ async function main() {
     FROM information_schema.role_table_grants
     WHERE table_schema = 'public'
       AND grantee = 'hims_app'
-      AND table_name IN ('AuditLog', 'AuditExport')
+      AND table_name = ANY(${[...APPEND_ONLY_TABLES]}::text[])
       AND privilege_type IN ('UPDATE', 'DELETE', 'TRUNCATE')
   `;
   if (appMutGrants.length > 0) {
     throw new Error(
-      `AUDIT APPEND-ONLY VIOLATION: hims_app holds prohibited grants: ${JSON.stringify(appMutGrants)}`
+      `APPEND-ONLY VIOLATION: hims_app holds prohibited grants: ${JSON.stringify(appMutGrants)}`
     );
   }
 
   console.log(
-    `PG_OBJECTS OK: ${REQUIRED_PARTIAL_INDEXES.length} partial unique indexes, ${REQUIRED_E1_INDEXES.length} security/identity indexes, ${REQUIRED_GATE3_INDEXES.length} Gate 3 performance indexes, ${REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES.length} payment idempotency unique index, ${REQUIRED_CHECK_CONSTRAINTS.length} CHECK constraints, ${REQUIRED_SEQUENCES.length} sequences (headroom through ${Math.min(maxUhidYear, maxBillYear)}), ${REQUIRED_FUNCTIONS.length} SECURITY DEFINER helpers, AuditLog immutability trigger, AuditExport append-only grant check, and nullable ON DELETE SET NULL FKs verified.`
+    `PG_OBJECTS OK: ${REQUIRED_PARTIAL_INDEXES.length} partial unique indexes, ${REQUIRED_E1_INDEXES.length} security/identity indexes, ${REQUIRED_GATE3_INDEXES.length} Gate 3 performance indexes, ${REQUIRED_TENANT_INDEXES.length} tenant unique/composite indexes, ${REQUIRED_RLS_TABLES.length} ENABLE+FORCE RLS tables with policies, ${REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES.length} payment idempotency indexes, ${REQUIRED_CHECK_CONSTRAINTS.length} CHECK constraints, ${REQUIRED_SEQUENCES.length} sequences (headroom through ${Math.min(maxUhidYear, maxBillYear)}), ${REQUIRED_FUNCTIONS.length} pinned DB functions, ${REQUIRED_APPEND_ONLY_TRIGGERS.length} immutability/chain triggers, ${APPEND_ONLY_TABLES.length} append-only grant checks, Audit v2 columns, and nullable ON DELETE SET NULL FKs verified.`
   );
 }
 

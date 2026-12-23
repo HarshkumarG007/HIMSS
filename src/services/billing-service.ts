@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { prisma, withTransaction } from "@/lib/prisma";
+import { withTenantRead, withTenantTransaction, type prisma as PrismaInstance } from "@/lib/prisma";
 import { extractP2002TargetString } from "@/lib/prisma-factory";
-import { lockBillForUpdate } from "@/lib/db-locks";
+import { lockBillForUpdate, lockPatientForShare } from "@/lib/db-locks";
 import {
   calculateBillTotals,
   computeLineTotalPaise,
@@ -11,6 +11,7 @@ import { getIstYear } from "@/lib/ist";
 import { formatBillNumber, nextBillSequence } from "@/lib/uhid";
 import { conflict, notFound, unprocessable } from "@/lib/errors";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { assertValidTenantContext, requireTenantContext, type TenantContext } from "@/lib/tenant";
 import { normalizePagination } from "@/validators/common";
 import { idempotencyKeySchema } from "@/validators/billing";
 import {
@@ -68,7 +69,7 @@ export function computePaymentRequestHash(input: {
 }
 
 async function fetchFullBill(
-  client: Prisma.TransactionClient | typeof prisma,
+  client: Prisma.TransactionClient | typeof PrismaInstance,
   billId: string
 ) {
   const bill = await client.bill.findUnique({
@@ -83,7 +84,7 @@ async function fetchFullBill(
 }
 
 async function findIdempotentPayment(
-  client: Prisma.TransactionClient | typeof prisma,
+  client: Prisma.TransactionClient | typeof PrismaInstance,
   billId: string,
   idempotencyKey: string | null
 ) {
@@ -198,11 +199,13 @@ export async function listBills(
   },
   actor: AuthenticatedUser
 ) {
-  assertPermission(actor, "billing:read");
+  const verifiedActor = assertPermission(actor, "billing:read");
+  const tenant = requireTenantContext(verifiedActor);
   const q = (params.q ?? "").trim();
   const { limit, skip } = normalizePagination(params, 100);
 
-  return prisma.bill.findMany({
+  return withTenantRead(tenant, (tx) =>
+    tx.bill.findMany({
     where: {
       ...(params.paymentStatus ? { paymentStatus: params.paymentStatus } : {}),
       ...(q
@@ -228,12 +231,15 @@ export async function listBills(
     take: limit,
     skip,
     orderBy: { createdAt: "desc" },
-  });
+  })
+  );
 }
 
 export async function getBillById(id: string, actor: AuthenticatedUser) {
-  assertPermission(actor, "billing:read");
-  const bill = await prisma.bill.findUnique({
+  const verifiedActor = assertPermission(actor, "billing:read");
+  const tenant = requireTenantContext(verifiedActor);
+  const bill = await withTenantRead(tenant, (tx) =>
+    tx.bill.findUnique({
     where: { id },
     include: {
       patient: {
@@ -265,7 +271,8 @@ export async function getBillById(id: string, actor: AuthenticatedUser) {
         include: { recordedBy: { select: { id: true, name: true, role: true } } },
       },
     },
-  });
+  })
+  );
 
   if (!bill) {
     throw notFound("Bill not found");
@@ -290,9 +297,13 @@ export interface CreateBillInput {
 
 export async function createBillInTx(
   tx: Prisma.TransactionClient,
-  input: CreateBillInput
+  input: CreateBillInput,
+  tenant: TenantContext
 ) {
+  const validTenant = assertValidTenantContext(tenant);
   const computedItems = input.items.map((item) => ({
+    organizationId: validTenant.organizationId,
+    facilityId: validTenant.facilityId,
     category: item.category,
     description: item.description,
     quantity: item.quantity,
@@ -314,6 +325,8 @@ export async function createBillInTx(
   try {
     return await tx.bill.create({
       data: {
+        organizationId: validTenant.organizationId,
+        facilityId: validTenant.facilityId,
         billNumber,
         patientId: input.patientId,
         admissionId: input.admissionId ?? null,
@@ -362,14 +375,19 @@ export async function createBill(
   input: CreateBillInput,
   actor: AuthenticatedUser
 ) {
-  assertPermission(actor, "billing:write");
-  return withTransaction(async (tx) => {
-    const patient = await tx.patient.findUnique({
-      where: { id: input.patientId },
-      select: { id: true },
+  const verifiedActor = assertPermission(actor, "billing:write");
+  const tenant = requireTenantContext(verifiedActor);
+  return withTenantTransaction(tenant, async (tx) => {
+    await lockPatientForShare(tx, tenant, input.patientId);
+    const patient = await tx.patient.findFirst({
+      where: { id: input.patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+      select: { id: true, mergedIntoPatientId: true },
     });
     if (!patient) {
       throw notFound("Selected patient not found");
+    }
+    if (patient.mergedIntoPatientId) {
+      throw conflict("Cannot create bill on a merged patient record", "PATIENT_MERGED");
     }
 
     if (input.admissionId) {
@@ -410,7 +428,7 @@ export async function createBill(
       }
     }
 
-    return createBillInTx(tx, input);
+    return createBillInTx(tx, input, tenant);
   });
 }
 
@@ -424,13 +442,16 @@ export async function addBillItem(
   },
   actor: AuthenticatedUser
 ) {
-  assertPermission(actor, "billing:write");
-  return withTransaction(async (tx) => {
+  const verifiedActor = assertPermission(actor, "billing:write");
+  const tenant = requireTenantContext(verifiedActor);
+  return withTenantTransaction(tenant, async (tx) => {
     await assertBillMutable(tx, billId);
 
     const totalPaise = computeLineTotalPaise(item.quantity, item.unitPricePaise);
     await tx.billItem.create({
       data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
         billId,
         category: item.category,
         description: item.description,
@@ -456,8 +477,9 @@ export async function updateBillItem(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "billing:write");
+  const tenant = requireTenantContext(verifiedActor);
   const actorUserId = verifiedActor.id;
-  return withTransaction(async (tx) => {
+  return withTenantTransaction(tenant, async (tx) => {
     await assertBillMutable(tx, billId);
 
     const existing = await tx.billItem.findFirst({
@@ -487,6 +509,8 @@ export async function updateBillItem(
     if (actorUserId) {
       await tx.auditLog.create({
         data: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
           actorUserId,
           action: "BILL_ITEM_UPDATED",
           entityType: "Bill",
@@ -510,8 +534,9 @@ export async function deleteBillItem(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "billing:write");
+  const tenant = requireTenantContext(verifiedActor);
   const actorUserId = verifiedActor.id;
-  return withTransaction(async (tx) => {
+  return withTenantTransaction(tenant, async (tx) => {
     await assertBillMutable(tx, billId);
 
     const existing = await tx.billItem.findFirst({
@@ -527,6 +552,8 @@ export async function deleteBillItem(
     if (actorUserId) {
       await tx.auditLog.create({
         data: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
           actorUserId,
           action: "BILL_ITEM_DELETED",
           entityType: "Bill",
@@ -550,8 +577,9 @@ export async function updateBillAdjustments(
   actor: AuthenticatedUser
 ) {
   const verifiedActor = assertPermission(actor, "billing:write");
+  const tenant = requireTenantContext(verifiedActor);
   const actorUserId = verifiedActor.id;
-  return withTransaction(async (tx) => {
+  return withTenantTransaction(tenant, async (tx) => {
     const previous = await assertBillMutable(tx, billId);
 
     const updatedBill = await recalculateBillInTx(tx, billId, {
@@ -566,6 +594,8 @@ export async function updateBillAdjustments(
     if (actorUserId) {
       await tx.auditLog.create({
         data: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
           actorUserId,
           action: "BILL_ADJUSTMENTS_UPDATED",
           entityType: "Bill",
@@ -602,6 +632,7 @@ export async function recordPaymentWithStatus(
     actor,
     kind === "REFUND" ? "payments:refund" : "payments:record"
   );
+  const tenant = requireTenantContext(verifiedActor);
   const actorUserId = verifiedActor.id;
   const cleanReason = kind === "REFUND" ? (input.reason?.trim() || null) : null;
   if (kind === "REFUND" && (!cleanReason || cleanReason.length < 5)) {
@@ -636,11 +667,13 @@ export async function recordPaymentWithStatus(
     );
   }
 
-  // Fast-path lock-free read for already-committed idempotent retries (single query; no TX held)
-  const preExisting =
-    cleanIdempotencyKey &&
-    typeof (prisma.payment as { findUnique?: unknown }).findUnique === "function"
-      ? await prisma.payment.findUnique({
+  // Fast-path lock-free read for already-committed idempotent retries (strictly RLS-scoped)
+  const preExisting = cleanIdempotencyKey
+    ? await withTenantRead(tenant, async (tx) => {
+        if (typeof (tx.payment as { findUnique?: unknown }).findUnique !== "function") {
+          return null;
+        }
+        return tx.payment.findUnique({
           where: {
             billId_idempotencyKey: {
               billId,
@@ -653,18 +686,23 @@ export async function recordPaymentWithStatus(
             bill: { include: FULL_BILL_INCLUDE },
           },
           relationLoadStrategy: "join",
-        })
-      : null;
+        });
+      })
+    : null;
   if (preExisting) {
     assertMatchingRequestHash(preExisting.requestHash, requestHash);
+    const immutablePayment =
+      preExisting.bill.payments.find((p) => p.id === preExisting.id) ?? null;
     return {
       bill: preExisting.bill,
-      replayed: true,
+      payment: immutablePayment,
+      replaySemantics: "IMMUTABLE_PAYMENT_LIVE_BILL" as const,
+      replayed: true as const,
     };
   }
 
   try {
-    return await withTransaction(async (tx) => {
+    return await withTenantTransaction(tenant, async (tx) => {
       await lockBillForUpdate(tx, billId);
 
       // Single joined read inside lock checks idempotent replay and supplies calculation inputs
@@ -679,7 +717,12 @@ export async function recordPaymentWithStatus(
             existingIdempotent.requestHash ?? null,
             requestHash
           );
-          return { replayed: true as const, bill };
+          return {
+            replayed: true as const,
+            bill,
+            payment: existingIdempotent,
+            replaySemantics: "IMMUTABLE_PAYMENT_LIVE_BILL" as const,
+          };
         }
       }
 
@@ -716,12 +759,15 @@ export async function recordPaymentWithStatus(
       }
 
       const cleanReference = input.reference?.trim() || null;
+      let createdPaymentId: string | null = null;
 
       if (cleanIdempotencyKey) {
         const paymentId = `c${randomUUID().replace(/-/g, "").slice(0, 24)}`;
         const inserted = await tx.$queryRaw<Array<{ id: string }>>`
           INSERT INTO "Payment" (
             "id",
+            "organizationId",
+            "facilityId",
             "billId",
             "kind",
             "amountPaise",
@@ -736,6 +782,8 @@ export async function recordPaymentWithStatus(
           )
           VALUES (
             ${paymentId},
+            ${tenant.organizationId},
+            ${tenant.facilityId},
             ${billId},
             ${kind}::"PaymentKind",
             ${input.amountPaise}::integer,
@@ -761,16 +809,26 @@ export async function recordPaymentWithStatus(
           if (racedExisting) {
             assertMatchingRequestHash(racedExisting.requestHash, requestHash);
             const replayBill = await fetchFullBill(tx, billId);
-            return { replayed: true as const, bill: replayBill };
+            const replayPayment =
+              replayBill.payments.find((p) => p.id === racedExisting.id) ?? null;
+            return {
+              replayed: true as const,
+              bill: replayBill,
+              payment: replayPayment,
+              replaySemantics: "IMMUTABLE_PAYMENT_LIVE_BILL" as const,
+            };
           }
           throw conflict(
             "Duplicate payment idempotency key conflict occurred",
             "IDEMPOTENCY_CONFLICT"
           );
         }
+        createdPaymentId = inserted[0]?.id ?? paymentId;
       } else {
-        await tx.payment.create({
+        const createdPay = await tx.payment.create({
           data: {
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
             billId,
             kind,
             amountPaise: input.amountPaise,
@@ -780,7 +838,9 @@ export async function recordPaymentWithStatus(
             paidAt,
             recordedById: actorUserId,
           },
+          select: { id: true },
         });
+        createdPaymentId = createdPay.id;
       }
 
       const computed = calculateBillTotals({
@@ -810,6 +870,8 @@ export async function recordPaymentWithStatus(
 
       await tx.auditLog.create({
         data: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
           actorUserId,
           action: kind === "REFUND" ? "PAYMENT_REFUNDED" : "PAYMENT_RECORDED",
           entityType: "Bill",
@@ -827,21 +889,39 @@ export async function recordPaymentWithStatus(
 
       // Read full bill inside the same TX connection to avoid post-commit pool contention bursts
       const updatedBill = await fetchFullBill(tx, billId);
-      return { replayed: false as const, bill: updatedBill };
+      const createdPayment =
+        (createdPaymentId
+          ? updatedBill.payments.find((p) => p.id === createdPaymentId)
+          : undefined) ?? null;
+      return {
+        replayed: false as const,
+        bill: updatedBill,
+        payment: createdPayment,
+        replaySemantics: "IMMUTABLE_PAYMENT_LIVE_BILL" as const,
+      };
     });
   } catch (error) {
     if (cleanIdempotencyKey && isTxTimeoutError(error)) {
-      const committedDuringWait = await findIdempotentPayment(
-        prisma,
-        billId,
-        cleanIdempotencyKey
-      );
-      if (committedDuringWait) {
+      const recovered = await withTenantRead(tenant, async (tx) => {
+        const committedDuringWait = await findIdempotentPayment(
+          tx,
+          billId,
+          cleanIdempotencyKey
+        );
+        if (!committedDuringWait) return null;
         assertMatchingRequestHash(committedDuringWait.requestHash, requestHash);
+        const recoveredBill = await fetchFullBill(tx, billId);
+        const recoveredPayment =
+          recoveredBill.payments.find((p) => p.id === committedDuringWait.id) ?? null;
         return {
-          bill: await fetchFullBill(prisma, billId),
-          replayed: true,
+          bill: recoveredBill,
+          payment: recoveredPayment,
+          replaySemantics: "IMMUTABLE_PAYMENT_LIVE_BILL" as const,
+          replayed: true as const,
         };
+      });
+      if (recovered) {
+        return recovered;
       }
     }
     throw error;

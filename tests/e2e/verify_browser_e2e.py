@@ -357,7 +357,12 @@ def run_suite() -> None:
 
     with sync_playwright() as p:
         browser = launch_browser(p)
-        context = browser.new_context(viewport={"width": 1280, "height": 800})
+        client_ip = os.environ.get("BROWSER_E2E_CLIENT_IP", "").strip()
+        extra_headers = {"x-real-ip": client_ip} if client_ip else None
+        context = browser.new_context(
+            viewport={"width": 1280, "height": 800},
+            extra_http_headers=extra_headers,
+        )
         page = context.new_page()
         page.set_default_timeout(TIMEOUT_MS)
         page.add_init_script(

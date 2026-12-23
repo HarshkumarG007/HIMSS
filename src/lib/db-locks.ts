@@ -14,8 +14,12 @@ function getRawClient(tx: Prisma.TransactionClient): RawQueryClient | null {
 
 /**
  * Global Lock Hierarchy across HIS transactional workflows (deadlock prevention):
+ *   - Inpatient & financial   : Bill -> Admission -> Bed -> Patient (FOR SHARE on discharge)
+ *   - Patient merge guard     : Patient (FOR SHARE) on writers; sorted Patient IDs (FOR UPDATE) on merge/unmerge
+ *   - Guest booking domain    : OtpChallenge (FOR UPDATE) -> guest_cap advisory -> SlotInstance -> patient_identity advisory -> Patient (FOR SHARE) -> QueueSession -> Appointment -> QueueToken
  *   - Patient identity domain : pg_advisory_xact_lock(patient_identity) -> Patient
- *   - Clinical consultation   : Appointment (FOR UPDATE) -> Consultation
+ *   - OPD queue & token domain: SlotInstance -> WaitlistEntry (when applicable) -> QueueSession -> Appointment -> QueueToken -> Patient (FOR SHARE)
+ *   - Clinical consultation   : QueueSession -> Appointment -> QueueToken (if queued; else Appointment) -> Patient (FOR SHARE) -> Consultation
  *   - Inpatient & financial   : Bill -> Admission -> Bed (createAdmission acquires Bed NOWAIT before inserting new Admission/Bill rows)
  *   - Admin governance domain : Active ADMIN User rows (ORDER BY id ASC FOR UPDATE)
  */
@@ -74,6 +78,54 @@ export async function lockPatientForUpdate(
 }
 
 /**
+ * Row-level FOR SHARE lock on a tenant-scoped Patient row so concurrent merge/unmerge
+ * (FOR UPDATE) strictly serializes against booking, token issuance, clinical charting,
+ * waitlist enrollment, admissions, and billing writes.
+ */
+export async function lockPatientForShare(
+  tx: Prisma.TransactionClient,
+  tenant: { organizationId: string; facilityId: string },
+  patientId: string
+): Promise<void> {
+  const client = getRawClient(tx);
+  if (!client) return;
+  await client.$queryRaw!`
+    SELECT "id" FROM "Patient"
+    WHERE "id" = ${patientId}
+      AND "organizationId" = ${tenant.organizationId}
+      AND "facilityId" = ${tenant.facilityId}
+    FOR SHARE
+  `;
+}
+
+export async function lockSlotInstanceForUpdate(
+  tx: Prisma.TransactionClient,
+  slotId: string
+): Promise<void> {
+  const client = getRawClient(tx);
+  if (!client) return;
+  await client.$queryRaw!`SELECT "id" FROM "SlotInstance" WHERE "id" = ${slotId} FOR UPDATE`;
+}
+
+export async function lockQueueSessionForUpdate(
+  tx: Prisma.TransactionClient,
+  queueSessionId: string
+): Promise<void> {
+  const client = getRawClient(tx);
+  if (!client) return;
+  await client.$queryRaw!`SELECT "id" FROM "QueueSession" WHERE "id" = ${queueSessionId} FOR UPDATE`;
+}
+
+export async function lockQueueTokenForUpdate(
+  tx: Prisma.TransactionClient,
+  tokenId: string
+): Promise<void> {
+  const client = getRawClient(tx);
+  if (!client) return;
+  await client.$queryRaw!`SELECT "id" FROM "QueueToken" WHERE "id" = ${tokenId} FOR UPDATE`;
+}
+
+/**
  * Serializes patient registration/updates strictly for the same canonical (name, phone)
  * without globally locking other patients or blocking distinct family members sharing a phone.
  */
@@ -103,6 +155,28 @@ export async function lockActiveAdminsForUpdate(
   await client.$queryRaw!`
     SELECT "id" FROM "User"
     WHERE "role" = 'ADMIN' AND "active" = true
+    ORDER BY "id" ASC
+    FOR UPDATE
+  `;
+}
+
+/**
+ * Locks active ADMIN FacilityMembership rows for the active tenant deterministically
+ * (sorted id ASC) so concurrent demotions/deactivations of facility admins whose global
+ * User.role is non-ADMIN cannot leave a facility with zero active administrators.
+ */
+export async function lockActiveFacilityAdminsForUpdate(
+  tx: Prisma.TransactionClient,
+  tenant: { organizationId: string; facilityId: string }
+): Promise<void> {
+  const client = getRawClient(tx);
+  if (!client) return;
+  await client.$queryRaw!`
+    SELECT "id" FROM "FacilityMembership"
+    WHERE "organizationId" = ${tenant.organizationId}
+      AND "facilityId" = ${tenant.facilityId}
+      AND "role" = 'ADMIN'
+      AND "active" = true
     ORDER BY "id" ASC
     FOR UPDATE
   `;

@@ -7,6 +7,7 @@ import {
   recordPaymentWithStatus,
 } from "@/services/billing-service";
 import type { AuthenticatedUser } from "@/lib/rbac";
+import { DEFAULT_FACILITY_ID, DEFAULT_ORG_ID } from "@/lib/tenant";
 import {
   assertSafePgTestDatabaseUrl,
   createTestPrismaClient,
@@ -34,6 +35,8 @@ async function createTestBillFixture(prefix: string, amountPaise = 150_000) {
   const suffix = String(ts).slice(-5);
   const pat = await prisma.patient.create({
     data: {
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
       id: `m1-${prefix}-pat-${ts}`,
       uhid: `M1-${prefix}-${ts}`,
       fullName: `M1 ${prefix} Patient ${ts}`,
@@ -81,6 +84,8 @@ describe("Milestone 01 — Real PostgreSQL Payment Idempotency & Retry Safety", 
       role: rec.role,
       active: rec.active,
       doctorId: null,
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
     };
   });
 
@@ -357,6 +362,8 @@ describe("Milestone 01 — Real PostgreSQL Payment Idempotency & Retry Safety", 
       withTransaction(async (tx) => {
         await tx.payment.create({
           data: {
+            organizationId: DEFAULT_ORG_ID,
+            facilityId: DEFAULT_FACILITY_ID,
             billId: bill.id,
             amountPaise: 150_000,
             mode: "UPI",
@@ -409,24 +416,24 @@ describe("Milestone 01 — Real PostgreSQL Payment Idempotency & Retry Safety", 
     // Duplicate (billId, idempotencyKey) rejected by PostgreSQL 23505
     await expect(
       prisma.$executeRaw`
-        INSERT INTO "Payment" ("id", "billId", "amountPaise", "mode", "idempotencyKey", "requestHash", "recordedById")
-        VALUES (${`raw-dup-${Date.now()}`}, ${bill.id}, 10000, 'CASH'::"PaymentMode", ${key}, ${validHash}, ${receptionActor.id})
+        INSERT INTO "Payment" ("id", "organizationId", "facilityId", "billId", "amountPaise", "mode", "idempotencyKey", "requestHash", "recordedById")
+        VALUES (${`raw-dup-${Date.now()}`}, ${DEFAULT_ORG_ID}, ${DEFAULT_FACILITY_ID}, ${bill.id}, 10000, 'CASH'::"PaymentMode", ${key}, ${validHash}, ${receptionActor.id})
       `
     ).rejects.toThrow(/23505|unique/i);
 
     // Short / invalid idempotencyKey rejected by CHECK Payment_idempotency_key_len
     await expect(
       prisma.$executeRaw`
-        INSERT INTO "Payment" ("id", "billId", "amountPaise", "mode", "idempotencyKey", "requestHash", "recordedById")
-        VALUES (${`raw-short-${Date.now()}`}, ${bill.id}, 10000, 'CASH'::"PaymentMode", 'tiny', ${validHash}, ${receptionActor.id})
+        INSERT INTO "Payment" ("id", "organizationId", "facilityId", "billId", "amountPaise", "mode", "idempotencyKey", "requestHash", "recordedById")
+        VALUES (${`raw-short-${Date.now()}`}, ${DEFAULT_ORG_ID}, ${DEFAULT_FACILITY_ID}, ${bill.id}, 10000, 'CASH'::"PaymentMode", 'tiny', ${validHash}, ${receptionActor.id})
       `
     ).rejects.toThrow(/Payment_idempotency_key_len|check constraint|23514/i);
 
     // Non-null key without 64-char requestHash rejected by CHECK Payment_request_hash_present
     await expect(
       prisma.$executeRaw`
-        INSERT INTO "Payment" ("id", "billId", "amountPaise", "mode", "idempotencyKey", "requestHash", "recordedById")
-        VALUES (${`raw-nohash-${Date.now()}`}, ${bill.id}, 10000, 'CASH'::"PaymentMode", ${`pay_nohash_${Date.now()}`}, NULL, ${receptionActor.id})
+        INSERT INTO "Payment" ("id", "organizationId", "facilityId", "billId", "amountPaise", "mode", "idempotencyKey", "requestHash", "recordedById")
+        VALUES (${`raw-nohash-${Date.now()}`}, ${DEFAULT_ORG_ID}, ${DEFAULT_FACILITY_ID}, ${bill.id}, 10000, 'CASH'::"PaymentMode", ${`pay_nohash_${Date.now()}`}, NULL, ${receptionActor.id})
       `
     ).rejects.toThrow(/Payment_request_hash_present|check constraint|23514/i);
   });
@@ -511,6 +518,8 @@ describe("Milestone 01 — Real PostgreSQL Payment Idempotency & Retry Safety", 
       });
       await tx.payment.create({
         data: {
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           billId: bill.id,
           amountPaise: 60_000,
           mode: "CARD",

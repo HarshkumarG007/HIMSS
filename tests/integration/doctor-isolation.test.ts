@@ -10,6 +10,8 @@ const { mockState, prismaMock } = vi.hoisted(() => {
       role: "ADMIN" | "RECEPTION" | "DOCTOR";
       active: boolean;
       doctorId?: string | null;
+      organizationId?: string;
+      facilityId?: string;
     },
   };
 
@@ -59,6 +61,12 @@ vi.mock("@/lib/auth", async (importOriginal) => {
 vi.mock("@/lib/prisma", () => ({
   prisma: prismaMock,
   withTransaction: vi.fn(),
+  withTenantRead: vi.fn(async (_tenant: unknown, cb: (tx: typeof prismaMock) => Promise<unknown>) =>
+    cb(prismaMock)
+  ),
+  withTenantTransaction: vi.fn(
+    async (_tenant: unknown, cb: (tx: typeof prismaMock) => Promise<unknown>) => cb(prismaMock)
+  ),
 }));
 
 import { GET as getPatients } from "@/app/api/patients/route";
@@ -79,6 +87,8 @@ describe("R-01: Strict Doctor clinical & financial data isolation", () => {
       role: "DOCTOR",
       active: true,
       doctorId: "doc_sharma",
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
   });
 
@@ -217,6 +227,8 @@ describe("R-01: Strict Doctor clinical & financial data isolation", () => {
       email: "reception@hims.demo",
       role: "RECEPTION",
       active: true,
+      organizationId: "org_default",
+      facilityId: "fac_default",
     };
     prismaMock.appointment.findMany.mockResolvedValueOnce([
       {

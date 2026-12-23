@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { createPgPrismaClient } from "@/lib/prisma-factory";
 import type { AuthenticatedUser } from "@/lib/rbac";
+import { DEFAULT_FACILITY_ID, DEFAULT_ORG_ID } from "@/lib/tenant";
 import {
   computeDbAuditRecordHash,
   verifyDbAuditChain,
@@ -33,10 +34,22 @@ async function execAsApp<T>(
   fn: (client: Prisma.TransactionClient | PrismaClient) => Promise<T>
 ): Promise<T> {
   if (appPrisma) {
-    return fn(appPrisma);
+    return appPrisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT
+          set_config('app.current_org_id', ${DEFAULT_ORG_ID}, true),
+          set_config('app.current_facility_id', ${DEFAULT_FACILITY_ID}, true)
+      `;
+      return fn(tx);
+    });
   }
   return prisma.$transaction(async (tx) => {
     await tx.$executeRawUnsafe('SET LOCAL ROLE "hims_app"');
+    await tx.$queryRaw`
+      SELECT
+        set_config('app.current_org_id', ${DEFAULT_ORG_ID}, true),
+        set_config('app.current_facility_id', ${DEFAULT_FACILITY_ID}, true)
+    `;
     return fn(tx);
   });
 }
@@ -71,6 +84,8 @@ describe("Increment 2 — PaymentKind Refunds, Atomic Rate-Limit Reservation & A
       email: adm.email,
       role: "ADMIN",
       active: true,
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
     };
     receptionActor = {
       id: rec.id,
@@ -78,6 +93,8 @@ describe("Increment 2 — PaymentKind Refunds, Atomic Rate-Limit Reservation & A
       email: rec.email,
       role: "RECEPTION",
       active: true,
+      organizationId: DEFAULT_ORG_ID,
+      facilityId: DEFAULT_FACILITY_ID,
     };
   });
 
@@ -128,6 +145,8 @@ describe("Increment 2 — PaymentKind Refunds, Atomic Rate-Limit Reservation & A
     const ts = Date.now();
     const pat = await prisma.patient.create({
       data: {
+        organizationId: DEFAULT_ORG_ID,
+        facilityId: DEFAULT_FACILITY_ID,
         id: `inc2-pat-${ts}-${uniq}`,
         uhid: `INC2-${ts}-${uniq}`,
         fullName: `Increment2 Patient ${ts}-${uniq}`,
@@ -204,8 +223,8 @@ describe("Increment 2 — PaymentKind Refunds, Atomic Rate-Limit Reservation & A
     // 4. SQL CHECK constraint blocks raw REFUND without >=5 char reason even bypassing service
     await expect(
       prisma.$executeRaw`
-        INSERT INTO "Payment" ("id", "billId", "kind", "amountPaise", "mode", "reason", "recordedById")
-        VALUES (${`raw-ref-${ts}`}, ${bill.id}, 'REFUND'::"PaymentKind", 10000, 'CASH'::"PaymentMode", 'no', ${adminActor.id})
+        INSERT INTO "Payment" ("id", "organizationId", "facilityId", "billId", "kind", "amountPaise", "mode", "reason", "recordedById")
+        VALUES (${`raw-ref-${ts}`}, ${DEFAULT_ORG_ID}, ${DEFAULT_FACILITY_ID}, ${bill.id}, 'REFUND'::"PaymentKind", 10000, 'CASH'::"PaymentMode", 'no', ${adminActor.id})
       `
     ).rejects.toThrow(/Payment_refund_reason_required|23514/i);
 
@@ -319,6 +338,8 @@ describe("Increment 2 — PaymentKind Refunds, Atomic Rate-Limit Reservation & A
       c.auditLog.create({
         data: {
           id: edgeIds[0],
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           actorUserId: null,
           action: "AUDIT_PARITY_EDGE_KEYS",
           entityType: "Patient",
@@ -348,6 +369,9 @@ describe("Increment 2 — PaymentKind Refunds, Atomic Rate-Limit Reservation & A
         {
           id: edgeRow.id,
           dbSeq: edgeRow.seq,
+          organizationId: edgeRow.organizationId,
+          facilityId: edgeRow.facilityId,
+          hashVersion: edgeRow.hashVersion === 2 ? 2 : 1,
           actorUserId: edgeRow.actorUserId,
           action: edgeRow.action,
           entityType: edgeRow.entityType,
@@ -366,6 +390,8 @@ describe("Increment 2 — PaymentKind Refunds, Atomic Rate-Limit Reservation & A
           c.auditLog.create({
             data: {
               id,
+              organizationId: DEFAULT_ORG_ID,
+              facilityId: DEFAULT_FACILITY_ID,
               actorUserId: idx % 2 === 0 ? adminActor.id : null,
               action: `AUDIT_CONCURRENT_CHAIN_${idx}`,
               entityType: "Bill",
@@ -397,6 +423,9 @@ describe("Increment 2 — PaymentKind Refunds, Atomic Rate-Limit Reservation & A
       concRows.map((r) => ({
         id: r.id,
         dbSeq: r.seq,
+        organizationId: r.organizationId,
+        facilityId: r.facilityId,
+        hashVersion: r.hashVersion === 2 ? 2 : 1,
         actorUserId: r.actorUserId,
         action: r.action,
         entityType: r.entityType,
@@ -420,6 +449,8 @@ describe("Increment 2 — PaymentKind Refunds, Atomic Rate-Limit Reservation & A
         await tx.auditLog.create({
           data: {
             id: `inc2-aborted-${uniq}`,
+            organizationId: DEFAULT_ORG_ID,
+            facilityId: DEFAULT_FACILITY_ID,
             actorUserId: adminActor.id,
             action: "AUDIT_ABORTED_ROLLBACK_PROBE",
             entityType: "Bill",
@@ -437,6 +468,8 @@ describe("Increment 2 — PaymentKind Refunds, Atomic Rate-Limit Reservation & A
       c.auditLog.create({
         data: {
           id: postAbortId,
+          organizationId: DEFAULT_ORG_ID,
+          facilityId: DEFAULT_FACILITY_ID,
           actorUserId: adminActor.id,
           action: "AUDIT_POST_ABORT_CONTINUITY",
           entityType: "Bill",

@@ -27,6 +27,11 @@ export function isSecureSessionRequest(
   if (process.env.COOKIE_SECURE === "false") {
     return false;
   }
+  // Phase 17.3-D: Default COOKIE_SECURE=true in production unless explicitly opted out
+  // via COOKIE_SECURE=false for loopback/CI HTTP verification.
+  if (process.env.NODE_ENV === "production") {
+    return true;
+  }
   if (!reqOrHeaders) {
     return false;
   }
@@ -86,10 +91,16 @@ export function resolveSessionCookieConfig(
 export function readSessionCookieToken(cookies: {
   get(name: string): { value: string } | undefined;
 }): string | undefined {
-  return (
-    cookies.get(HOST_SESSION_COOKIE_NAME)?.value ||
-    cookies.get(SESSION_COOKIE_NAME)?.value
-  );
+  const hostVal = cookies.get(HOST_SESSION_COOKIE_NAME)?.value;
+  if (hostVal) return hostVal;
+  // In strict secure production mode, refuse unprefixed shadow cookies.
+  if (
+    process.env.COOKIE_SECURE === "true" ||
+    (process.env.NODE_ENV === "production" && process.env.COOKIE_SECURE !== "false")
+  ) {
+    return undefined;
+  }
+  return cookies.get(SESSION_COOKIE_NAME)?.value;
 }
 
 let warnedShortSecret = false;
@@ -99,6 +110,8 @@ export interface SessionPayload {
   role: SessionRole;
   name: string;
   ver?: number;
+  orgId?: string;
+  facId?: string;
 }
 
 /** Resolves the HS256 JWT signing key from `AUTH_SECRET` with production length safeguards. */
@@ -132,6 +145,8 @@ export async function signSessionToken(payload: SessionPayload): Promise<string>
     role: payload.role,
     name: payload.name,
     ver: payload.ver ?? 1,
+    ...(payload.orgId ? { orgId: payload.orgId } : {}),
+    ...(payload.facId ? { facId: payload.facId } : {}),
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuer(JWT_ISSUER)
@@ -148,12 +163,14 @@ export async function verifySessionToken(
 ): Promise<SessionPayload | null> {
   try {
     const { payload } = await jwtVerify(token, getJwtSecretKey(), {
+      algorithms: ["HS256"],
       issuer: JWT_ISSUER,
       audience: JWT_AUDIENCE,
     });
     if (
       typeof payload.sub !== "string" ||
       typeof payload.role !== "string" ||
+      (payload.role !== "ADMIN" && payload.role !== "RECEPTION" && payload.role !== "DOCTOR") ||
       typeof payload.name !== "string"
     ) {
       return null;
@@ -163,6 +180,8 @@ export async function verifySessionToken(
       role: payload.role as SessionRole,
       name: payload.name,
       ver: typeof payload.ver === "number" ? payload.ver : 1,
+      ...(typeof payload.orgId === "string" ? { orgId: payload.orgId } : {}),
+      ...(typeof payload.facId === "string" ? { facId: payload.facId } : {}),
     };
   } catch {
     return null;

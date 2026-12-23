@@ -51,11 +51,12 @@ function main() {
   const jsonlContent = readFileSync(jsonlPath, "utf8");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as AuditExportManifest;
 
+  const requireSig = hasFlag("--require-signature");
   const publicKeyPem =
     process.env.AUDIT_SIGNING_PUBLIC_KEY_PEM ||
     (resolvedExplicitPubKey
       ? readFileSync(resolvedExplicitPubKey, "utf8")
-      : resolvedDefaultPubKey
+      : !requireSig && resolvedDefaultPubKey
         ? readFileSync(resolvedDefaultPubKey, "utf8")
         : undefined);
   const hmacSecret = process.env.AUDIT_EXPORT_HMAC_KEY;
@@ -70,9 +71,15 @@ function main() {
     const prevManifest = JSON.parse(
       readFileSync(path.resolve(process.cwd(), prevManifestPath), "utf8")
     ) as AuditExportManifest;
+    const priorLastHash = prevManifest.integrity?.lastRecordHash ?? null;
+    if (!priorLastHash && prevManifest.metadata?.chainStartAnchor !== AUDIT_GENESIS_PREV_HASH) {
+      console.error(
+        `AUDIT VERIFY FAILED:\n  - INVALID_PREV_MANIFEST: empty continuation manifest has non-genesis chainStartAnchor '${prevManifest.metadata?.chainStartAnchor ?? "missing"}'`
+      );
+      process.exit(1);
+    }
     checkpoint = {
-      expectedPrevHashBeforeFirst:
-        prevManifest.integrity.lastRecordHash ?? AUDIT_GENESIS_PREV_HASH,
+      expectedPrevHashBeforeFirst: priorLastHash ?? AUDIT_GENESIS_PREV_HASH,
     };
   }
 

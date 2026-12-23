@@ -18,7 +18,8 @@ export const API_SECURITY_HEADERS = {
  */
 export async function readJsonBody(
   request: Request,
-  maxBytes = DEFAULT_MAX_JSON_BYTES
+  maxBytes = DEFAULT_MAX_JSON_BYTES,
+  allowEmpty = false
 ): Promise<unknown> {
   const contentLengthHeader = request.headers?.get("content-length");
   if (contentLengthHeader !== null && contentLengthHeader !== undefined) {
@@ -74,6 +75,9 @@ export async function readJsonBody(
     }
   }
 
+  if (allowEmpty && rawText.trim().length === 0) {
+    return {};
+  }
   return JSON.parse(rawText);
 }
 
@@ -224,7 +228,21 @@ export function handleApiError(error: unknown) {
       })
     );
   } else {
-    console.error("[API_ERROR]", rawMessage);
+    // E-M16: Never emit raw exception/Prisma messages that may carry query fragments or PII.
+    const errName = error instanceof Error ? error.name : "UnknownError";
+    const rawCode =
+      error && typeof error === "object" && "code" in error && typeof error.code === "string"
+        ? error.code
+        : undefined;
+    const errCode = rawCode && /^[A-Z0-9_.-]{1,40}$/i.test(rawCode) ? rawCode : undefined;
+    console.error(
+      "[API_ERROR]",
+      JSON.stringify({
+        name: errName,
+        ...(errCode ? { code: errCode } : {}),
+        timestamp: new Date().toISOString(),
+      })
+    );
   }
 
   return NextResponse.json(
