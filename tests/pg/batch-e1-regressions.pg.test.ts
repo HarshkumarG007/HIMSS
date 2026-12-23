@@ -9,13 +9,8 @@ import {
   kioskRegisterAndIssueToken,
   sendGuestVerificationChallenge,
 } from "@/services/patient-access-service";
-import {
-  createConsultationAmendment,
-  listPatientAllergies,
-  mergeDuplicatePatients,
-  recordPatientAllergy,
-  unmergePatientRecord,
-} from "@/services/clinical-safety-service";
+import { createConsultationAmendment, listPatientAllergies, mergeDuplicatePatients, recordPatientAllergy, unmergePatientRecord } from "@/services/clinical-safety-service";
+import { processDischarge } from "@/services/discharge-service";
 import { updatePatient } from "@/services/patient-service";
 import {
   callNextToken,
@@ -225,6 +220,13 @@ describe("Batch E1 — Real PostgreSQL Regressions (E-H02, E-H03, E-H12b, E-M01)
         await tx.loginAttempt.deleteMany({ where: { key: { contains: ip } } });
         await tx.loginAttempt.deleteMany({ where: { key: { startsWith: "rl:guest_" } } });
         await tx.auditLog.deleteMany({ where: { organizationId: orgId } });
+        await tx.discharge.deleteMany({ where: { organizationId: orgId } });
+        await tx.payment.deleteMany({ where: { organizationId: orgId } });
+        await tx.billItem.deleteMany({ where: { organizationId: orgId } });
+        await tx.bill.deleteMany({ where: { organizationId: orgId } });
+        await tx.admission.deleteMany({ where: { organizationId: orgId } });
+        await tx.bed.deleteMany({ where: { organizationId: orgId } });
+        await tx.ward.deleteMany({ where: { organizationId: orgId } });
         await tx.consultationAmendment.deleteMany({ where: { organizationId: orgId } });
         await tx.prescriptionItem.deleteMany({ where: { organizationId: orgId } });
         await tx.consultation.deleteMany({ where: { organizationId: orgId } });
@@ -680,5 +682,161 @@ describe("Batch E1 — Real PostgreSQL Regressions (E-H02, E-H03, E-H12b, E-M01)
       }
     }
     expect(race.some((r) => r.status === "fulfilled")).toBe(true);
+  });
+
+  it("E-M12: processDischarge and unmergePatientRecord serialize via FOR SHARE with zero 40P01 deadlocks and enforce clinical-review gate", async () => {
+    const src = await ownerPrisma.patient.create({
+      data: {
+        organizationId: orgId,
+        facilityId: facId,
+        uhid: `HIMS-EM12-S-${tag}`,
+        fullName: "Discharge Merge Source",
+        canonicalName: "discharge merge source",
+        ageYears: 52,
+        gender: "MALE",
+        phone: "9888800001",
+        canonicalPhone: "9888800001",
+        address: "Synthetic",
+        emergencyContactName: "EC",
+        emergencyContactPhone: "9888800001",
+      },
+    });
+    const tgt = await ownerPrisma.patient.create({
+      data: {
+        organizationId: orgId,
+        facilityId: facId,
+        uhid: `HIMS-EM12-T-${tag}`,
+        fullName: "Discharge Merge Target",
+        canonicalName: "discharge merge target",
+        ageYears: 52,
+        gender: "MALE",
+        phone: "9888800002",
+        canonicalPhone: "9888800002",
+        address: "Synthetic",
+        emergencyContactName: "EC",
+        emergencyContactPhone: "9888800002",
+      },
+    });
+
+    await mergeDuplicatePatients(
+      { sourcePatientId: src.id, targetPatientId: tgt.id, reason: "Synthetic duplicate merge for E-M12 discharge barrier" },
+      adminUser
+    );
+
+    const ward = await ownerPrisma.ward.create({
+      data: { organizationId: orgId, facilityId: facId, name: `EM12 Ward ${tag}`, type: "GENERAL", dailyRatePaise: 100000 },
+    });
+    const bed = await ownerPrisma.bed.create({
+      data: {
+        organizationId: orgId,
+        facilityId: facId,
+        wardId: ward.id,
+        roomNumber: "101",
+        bedNumber: `B${tag.slice(0, 4)}`,
+        type: "GENERAL",
+        status: "OCCUPIED",
+        dailyRatePaise: 100000,
+      },
+    });
+    const adm = await ownerPrisma.admission.create({
+      data: {
+        organizationId: orgId,
+        facilityId: facId,
+        patientId: tgt.id,
+        attendingDoctorId: doctorId,
+        department: "General Medicine",
+        bedId: bed.id,
+        createdById: adminUser.id,
+        admissionAt: new Date(Date.now() - 24 * 60 * 60_000),
+        reason: "Synthetic E-M12 observation",
+        status: "ADMITTED",
+      },
+    });
+    const bill = await ownerPrisma.bill.create({
+      data: {
+        organizationId: orgId,
+        facilityId: facId,
+        billNumber: `BIL-EM12-${tag}`,
+        patientId: tgt.id,
+        admissionId: adm.id,
+        subtotalPaise: 100000,
+        discountPaise: 0,
+        taxRateBps: 0,
+        taxPaise: 0,
+        grandTotalPaise: 100000,
+        amountPaidPaise: 100000,
+        balancePaise: 0,
+        paymentStatus: "PAID",
+      },
+    });
+    await ownerPrisma.billItem.create({
+      data: {
+        organizationId: orgId,
+        facilityId: facId,
+        billId: bill.id,
+        category: "ROOM_BED",
+        description: "1-day bed stay",
+        quantity: 1,
+        unitPricePaise: 100000,
+        totalPaise: 100000,
+      },
+    });
+
+    // Race processDischarge (on target) vs unmergePatientRecord (without reviewConfirmed)
+    const race = await runWithBarrier<unknown>([
+      () =>
+        processDischarge(
+          {
+            admissionId: adm.id,
+            diagnosis: "Stable",
+            summary: "Completed synthetic observation",
+            advice: "Follow up as needed",
+          },
+          adminUser
+        ),
+      () =>
+        unmergePatientRecord(
+          {
+            sourcePatientId: src.id,
+            reason: "Attempting unmerge concurrently with discharge",
+          },
+          adminUser
+        ),
+    ]);
+
+    for (const r of race) {
+      if (r.status === "rejected") {
+        expect(String(r.reason)).not.toMatch(/40P01|deadlock detected/i);
+      }
+    }
+    expect(race[0].status).toBe("fulfilled");
+
+    // Verify database state is consistent: discharge exists, bed released, and if unmerge ran first
+    // it would have succeeded before discharge; if discharge committed first, unmerge was blocked 409.
+    const postAdm = await ownerPrisma.admission.findUniqueOrThrow({
+      where: { id: adm.id },
+      include: { bed: true, discharge: true },
+    });
+    expect(postAdm.status).toBe("DISCHARGED");
+    expect(postAdm.bed.status).toBe("AVAILABLE");
+    expect(postAdm.discharge).not.toBeNull();
+
+    if (race[1].status === "rejected") {
+      expect((race[1] as PromiseRejectedResult).reason).toMatchObject({
+        statusCode: 409,
+        code: "UNMERGE_REQUIRES_CLINICAL_REVIEW",
+      });
+      // Confirm explicit clinical review succeeds post-discharge
+      const unmerged = await unmergePatientRecord(
+        {
+          sourcePatientId: src.id,
+          reason: "Post-discharge reviewed reversal",
+          reviewConfirmed: true,
+          reviewNotes: "Reviewed synthetic discharge record created on target post-merge",
+        },
+        adminUser
+      );
+      expect(unmerged.source.id).toBe(src.id);
+    }
   });
 });

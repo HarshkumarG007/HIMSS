@@ -107,6 +107,29 @@ export class DemoNoOpNotificationProvider implements NotificationProvider {
   }
 }
 
+/**
+ * Production fail-closed notification provider (E-H10).
+ * Returned when NODE_ENV === "production" with zero SMS/WhatsApp provider variables configured
+ * (unless ALLOW_DEMO_NOTIFICATIONS === "true" is explicitly opted in for synthetic demos).
+ */
+export class UnconfiguredProductionNotificationProvider implements NotificationProvider {
+  public readonly name = "UNCONFIGURED_NOTIFIER";
+  public readonly isDemoStub = false;
+
+  public async enqueue(msg: NotificationMessage): Promise<NotificationResult> {
+    void msg;
+    return {
+      queued: false,
+      provider: this.name,
+      isDemoStub: false,
+      externalMessageId: null,
+      dltTemplateId: null,
+      providerStatus: "REJECTED",
+      error: "NOTIFICATION_PROVIDER_NOT_CONFIGURED",
+    };
+  }
+}
+
 function parseTemplateMap(raw: string | undefined): Record<string, string> {
   if (!raw?.trim()) return {};
   try {
@@ -488,6 +511,12 @@ export function getNotificationProvider(): NotificationProvider {
   ].some((v) => Boolean(v?.trim()));
   if (hasAnySmsOrWhatsAppConfig) {
     return new CompositeNotificationProvider();
+  }
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.ALLOW_DEMO_NOTIFICATIONS !== "true"
+  ) {
+    return new UnconfiguredProductionNotificationProvider();
   }
   return new DemoNoOpNotificationProvider();
 }
