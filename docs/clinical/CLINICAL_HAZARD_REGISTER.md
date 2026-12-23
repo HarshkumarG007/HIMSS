@@ -24,3 +24,30 @@
 | Hazard ID | Reviewer Name & Registration # | Role / Specialty | Date (IST) | Synthetic Scenarios Tested | Signature / Reference | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `CH-01`–`CH-07` | _Pending_ | _Practicing Doctor / Nurse / Pharmacist_ | _Pending_ | _Pending_ | _Pending_ | **`UNVALIDATED`** |
+
+---
+
+## Phase 18+ Planned Hazards — HIC (Not in Batch E3 Scope)
+
+> **Design hazards for the Holistic & Integrative Care module (`ADR-032`, `PROPOSED — NOT IMPLEMENTED`).**
+> None are exercised by the Batch E3 pilot (`fde536a`). Gate 6 clinicians sign off **`CH-01`–`CH-07` only**.
+> Do **not** mark any hazard below `VALIDATED` before its corresponding phase opens and independent clinician sign-off is completed.
+
+| ID | Clinical Hazard | Severity | Mitigation Design (Proposed) | Planned Code Control (Phase 18–21) | Planned Automated Verification | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **CH-08** | **Diet or lifestyle advice conflicts with medication or disease management** (e.g., warfarin + high vitamin K, fasting on insulin, protein load in CKD) | Critical | Physician review gate on plan finalization for flagged cohorts; conflict surfaced, never auto-resolved; allied plans never mutate `PrescriptionItem` | `CarePlanReview`, `requiresPhysicianReview`, `409 PLAN_REQUIRES_PHYSICIAN_REVIEW` | `hic-nutrition.pg.test.ts`, `hic-conflict.test.ts` | **`UNVALIDATED`** |
+| **CH-09** | **Unqualified practitioner represented as licensed** ("nutritionist" as Dietitian, unregistered yoga therapist, unregulated counsellor as psychologist) | High | First-class `PractitionerCredential` (`issuingBody`, `regNo`, `jurisdiction`, `expiresAt`, lifecycle states, verifier); `PSYCHIATRIST_MD` / `CLINICAL_PSYCHOLOGIST_RCI` / `COUNSELLOR_UNREGULATED` split; pre-cutover-only `legacyGrandfathered*`; immediate booking & signing recheck | `409 CREDENTIAL_UNVERIFIED` (distinct reason for `EXPIRED`/`SUSPENDED`), `assertPractitionerCapability`, `verify:credentials` | `hic-credentials.test.ts`, `hic-credentials.pg.test.ts` | **`UNVALIDATED`** |
+| **CH-10** | **Food allergen missed in diet plan** | Critical | Dedicated food-allergen synonym map (never reusing `DRUG_CLASS_SYNONYMS`) + replay-proof digest/ack contract, parity with `CH-02` | `409 FOOD_ALLERGY_CONFLICT_REQUIRES_ACK`, `409 FOOD_ACK_STALE_OR_MISMATCH` | `hic-food-allergen.test.ts`, `hic-food-allergen.pg.test.ts` | **`UNVALIDATED`** |
+| **CH-11** | **Unsafe naturopathy or yoga intervention for a contraindication** (e.g., fasting, hydrotherapy, inversions) | High | Condition-flag contraindication screening table + explicit clinician ack with reason | `409 CONTRAINDICATION_REQUIRES_ACK` | `hic-contraindication.test.ts` | **`UNVALIDATED`** |
+| **CH-12** | **Wrong patient charted in a group wellness session** | High | Per-attendee QR check-in with opaque token hash; roster locked at session start | `GroupSessionAttendee.accessCodeHash`, `409 ROSTER_LOCKED` | `hic-group-session.pg.test.ts` | **`UNVALIDATED`** |
+| **CH-13** | **Screening instrument total misread as clinical diagnosis** (e.g., PHQ-9 / GAD-7) | High | Store instrument version + total + band labelled *"screening band, not diagnosis"*; licensing & EN/HI validation required before enablement; zero interpretation text | `WellnessAssessment.instrumentVersion` | `hic-instrument.test.ts` | **`UNVALIDATED`** |
+| **CH-14** | **Mental-health crisis response not escalated** | Critical | Operational protocol in `CLINICAL_SAFETY_MANUAL` (named duty clinician, fallback contact, logged outcome); crisis flag raises blocking banner and requires documented escalation record before encounter close | `crisisFlag`, `escalationOutcome`, `escalatedToUserId`, `escalatedAt`, `409 ESCALATION_REQUIRED` | `hic-crisis.pg.test.ts` | **`UNVALIDATED`** |
+| **CH-15** | **Patient coerced into optional services or charged without consent** | Medium | Unchecked defaults; `CareService.feePaise` shown before `CareConsent`; refusal (`>=5`-char reason) audited; mandatory review never forces treatment; emergency override; decline after prepay emits idempotent `REFUND` | `CareConsent` (distinct from `NotificationConsent`), `CARE_REFERRAL_DECLINED`, `PaymentKind.REFUND` | `hic-consent.test.ts`, `hic-billing.pg.test.ts` | **`UNVALIDATED`** |
+| **CH-16** | **Unauthorized access to sensitive mental-health notes** | High | Separate `MentalHealthNote` table with dedicated `withMentalHealthTransaction(ctx)` + restrictive role-scoped RLS (assigned treating practitioner only; no standing `ADMIN` `SELECT`); time-bounded `MH_ACCESS_GRANT` break-glass; `MH_NOTE_READ`/`EXPORT`/`AMEND` audit with IDs/hashes only; immutable audit trail; legal review for patient access & MHCA 2017 exceptions | `MentalHealthNote` RLS + `MH_ACCESS_GRANT` (Phase 21) | `hic-mh-rls.pg.test.ts` | **`UNVALIDATED`** |
+| **CH-17** | **Conflicting care plans between multidisciplinary professionals** | High | Versioned, append-only `CarePlan` (`version`, `supersedesPlanId`, `authorCredentialId`, `reviewStatus`) with cross-professional conflict detection flags (no automated resolution) | `CarePlanReview`, `prevent_append_only_mutation()` trigger | `hic-conflict.test.ts`, `hic-careplan.pg.test.ts` | **`UNVALIDATED`** |
+
+### Phase 18+ Sign-Off Record Template (Do NOT Populate Before Phase Opens)
+
+| Hazard ID | Phase | Reviewer Name & Registration # | Role / Specialty | Date (IST) | Synthetic Scenarios Tested | Signature / Reference | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `CH-08`–`CH-17` | `18–21` | _Pending (Phase not started)_ | _Practicing Clinician / RCI / RD / AYUSH / Legal_ | _Pending_ | _Pending_ | _Pending_ | **`UNVALIDATED`** |
