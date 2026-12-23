@@ -274,39 +274,40 @@ export async function updateUser(
       }
     }
 
-    // Phase 17.2 / 17.3-C: Use narrow SECURITY DEFINER RPC (closes FORCE RLS blind spot) so an
-    // Org A admin cannot reset password or globally overwrite/deactivate a user active in another org.
+    // Phase 17.2 / 17.3-C / Track 3 T3.4: Use narrow SECURITY DEFINER RPC (closes FORCE RLS blind spot)
+    // so a Facility A admin cannot reset password or globally overwrite/deactivate a user active in
+    // ANY other active facility (same organization OR different organization).
     if (
       input.password !== undefined ||
       input.active !== undefined ||
       input.role !== undefined ||
       input.name !== undefined
     ) {
-      let hasOtherOrgMemberships = false;
+      let hasOtherFacilityMemberships = false;
       if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
-        const rows = await tx.$queryRaw<Array<{ has_other_org?: boolean }>>`
-          SELECT public.user_has_other_org_membership(${id}) AS has_other_org
+        const rows = await tx.$queryRaw<Array<{ has_other_facility?: boolean }>>`
+          SELECT public.user_has_other_facility_membership(${id}) AS has_other_facility
         `;
-        hasOtherOrgMemberships = Boolean(rows[0]?.has_other_org);
+        hasOtherFacilityMemberships = Boolean(rows[0]?.has_other_facility);
       } else if (
         typeof (tx as { facilityMembership?: { count?: unknown } }).facilityMembership?.count === "function"
       ) {
-        const otherOrgMemberships = await tx.facilityMembership.count({
+        const otherFacilityMemberships = await tx.facilityMembership.count({
           where: {
             userId: id,
             active: true,
-            organizationId: { not: tenant.organizationId },
+            facilityId: { not: tenant.facilityId },
           },
         });
-        hasOtherOrgMemberships = otherOrgMemberships > 0;
+        hasOtherFacilityMemberships = otherFacilityMemberships > 0;
       }
 
-      if (hasOtherOrgMemberships && input.password !== undefined) {
+      if (hasOtherFacilityMemberships && input.password !== undefined) {
         throw forbidden(
-          "Cannot reset password globally for a user belonging to multiple organizations; use user-initiated password reset"
+          "Cannot reset password globally for a user belonging to multiple facilities or organizations; use user-initiated password reset"
         );
       }
-      if (hasOtherOrgMemberships) {
+      if (hasOtherFacilityMemberships) {
         const ignoredGlobalNameChange =
           input.name !== undefined && input.name !== existing.name;
         // Scope role/active changes strictly to this facility's FacilityMembership; never mutate global User row.

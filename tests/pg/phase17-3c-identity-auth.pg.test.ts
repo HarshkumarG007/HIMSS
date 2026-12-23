@@ -24,6 +24,7 @@ let auditReaderPrisma!: PrismaClient;
 const tag = randomUUID().slice(0, 8);
 const orgAId = `org_p173c_a_${tag}`;
 const facAId = `fac_p173c_a_${tag}`;
+const facA2Id = `fac_p173c_a2_${tag}`;
 const depAId = `dep_p173c_a_${tag}`;
 const orgBId = `org_p173c_b_${tag}`;
 const facBId = `fac_p173c_b_${tag}`;
@@ -33,6 +34,7 @@ let receptionA!: AuthenticatedUser;
 let doctorA!: AuthenticatedUser;
 let docAId = "";
 let uMultiId = "";
+let uSameOrgMultiId = "";
 let uForeignBId = "";
 let originalMultiPwHash = "";
 let patTargetId = "";
@@ -81,6 +83,7 @@ describe("Phase 17.3-C — Identity Merge Locking, Cross-Org Auth & Appointment 
       await tx.facility.createMany({
         data: [
           { id: facAId, organizationId: orgAId, code: `P3CA${tag.slice(0, 3).toUpperCase()}`, name: "Fac A", timezone: "Asia/Kolkata" },
+          { id: facA2Id, organizationId: orgAId, code: `P3C2${tag.slice(0, 3).toUpperCase()}`, name: "Fac A2", timezone: "Asia/Kolkata" },
           { id: facBId, organizationId: orgBId, code: `P3CB${tag.slice(0, 3).toUpperCase()}`, name: "Fac B", timezone: "Asia/Kolkata" },
         ],
       });
@@ -95,8 +98,10 @@ describe("Phase 17.3-C — Identity Merge Locking, Cross-Org Auth & Appointment 
       const uRecA = await tx.user.create({ data: { name: "Rec A", email: `p173c.reca.${tag}@hims.test`, passwordHash: pwHash, role: "RECEPTION" } });
       const uDocA = await tx.user.create({ data: { name: "Doc A", email: `p173c.doca.${tag}@hims.test`, passwordHash: pwHash, role: "DOCTOR" } });
       const uMulti = await tx.user.create({ data: { name: "Multi User", email: `p173c.multi.${tag}@hims.test`, passwordHash: pwHash, role: "DOCTOR" } });
+      const uSameOrgMulti = await tx.user.create({ data: { name: "Same Org Multi", email: `p173c.sameorg.${tag}@hims.test`, passwordHash: pwHash, role: "DOCTOR" } });
       const uForeignB = await tx.user.create({ data: { name: "Foreign B", email: `p173c.forb.${tag}@hims.test`, passwordHash: pwHash, role: "ADMIN" } });
       uMultiId = uMulti.id;
+      uSameOrgMultiId = uSameOrgMulti.id;
       uForeignBId = uForeignB.id;
 
       const docA = await tx.doctor.create({
@@ -115,6 +120,8 @@ describe("Phase 17.3-C — Identity Merge Locking, Cross-Org Auth & Appointment 
           { userId: uDocA.id, organizationId: orgAId, facilityId: facAId, role: "DOCTOR" },
           { userId: uMulti.id, organizationId: orgAId, facilityId: facAId, role: "DOCTOR" },
           { userId: uMulti.id, organizationId: orgBId, facilityId: facBId, role: "ADMIN" },
+          { userId: uSameOrgMulti.id, organizationId: orgAId, facilityId: facAId, role: "DOCTOR" },
+          { userId: uSameOrgMulti.id, organizationId: orgAId, facilityId: facA2Id, role: "DOCTOR" },
           { userId: uForeignB.id, organizationId: orgBId, facilityId: facBId, role: "ADMIN" },
         ],
       });
@@ -422,5 +429,83 @@ describe("Phase 17.3-C — Identity Merge Locking, Cross-Org Auth & Appointment 
         await tx.organization.deleteMany({ where: { id: orgR } });
       });
     }
+  });
+
+  it("5. Track 3 / T3.4: enforces user_has_other_facility_membership and blocks same-org cross-facility global takeover", async () => {
+    for (const caller of [receptionA, doctorA]) {
+      await expectErrorMatching(
+        () =>
+          appPrisma.$transaction(async (tx) => {
+            await tx.$queryRaw`
+              SELECT set_config('app.current_org_id', ${orgAId}, true),
+                     set_config('app.current_facility_id', ${facAId}, true),
+                     set_config('app.current_user_id', ${caller.id}, true)
+            `;
+            await tx.$queryRaw`SELECT public.user_has_other_facility_membership(${uSameOrgMultiId})`;
+          }),
+        /42501|Active tenant ADMIN caller required/i
+      );
+    }
+
+    await expectErrorMatching(
+      () =>
+        appPrisma.$transaction(async (tx) => {
+          await tx.$queryRaw`
+            SELECT set_config('app.current_org_id', ${orgAId}, true),
+                   set_config('app.current_facility_id', ${facAId}, true),
+                   set_config('app.current_user_id', ${adminA.id}, true)
+          `;
+          await tx.$queryRaw`SELECT public.user_has_other_facility_membership(${uForeignBId})`;
+        }),
+      /42501|Target user does not belong to active tenant/i
+    );
+
+    await expectErrorMatching(
+      () => auditReaderPrisma.$queryRaw`SELECT public.user_has_other_facility_membership(${uSameOrgMultiId})`,
+      /42501|permission denied/i
+    );
+
+    const [rpcCheck] = await appPrisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT set_config('app.current_org_id', ${orgAId}, true),
+               set_config('app.current_facility_id', ${facAId}, true),
+               set_config('app.current_user_id', ${adminA.id}, true)
+      `;
+      return tx.$queryRaw<Array<{ other_org: boolean; other_fac: boolean }>>`
+        SELECT
+          public.user_has_other_org_membership(${uSameOrgMultiId}) AS other_org,
+          public.user_has_other_facility_membership(${uSameOrgMultiId}) AS other_fac
+      `;
+    });
+    expect(rpcCheck.other_org).toBe(false);
+    expect(rpcCheck.other_fac).toBe(true);
+
+    // Facility A ADMIN cannot globally reset password for same-org multi-facility user -> 403
+    await expect(
+      updateUser(uSameOrgMultiId, { password: "HijackedSameOrg@123" }, adminA)
+    ).rejects.toMatchObject({ statusCode: 403 });
+
+    // Role/status/name update mutates ONLY Facility A membership; global User & Facility A2 stay intact!
+    await updateUser(
+      uSameOrgMultiId,
+      { name: "Renamed Globally", role: "RECEPTION", active: false },
+      adminA
+    );
+    const userAfter = await ownerPrisma.user.findUniqueOrThrow({ where: { id: uSameOrgMultiId } });
+    expect(userAfter.name).toBe("Same Org Multi");
+    expect(userAfter.role).toBe("DOCTOR");
+    expect(userAfter.active).toBe(true);
+    expect(userAfter.passwordHash).toBe(originalMultiPwHash);
+
+    const fmA = await ownerPrisma.facilityMembership.findFirstOrThrow({
+      where: { userId: uSameOrgMultiId, organizationId: orgAId, facilityId: facAId },
+    });
+    const fmA2 = await ownerPrisma.facilityMembership.findFirstOrThrow({
+      where: { userId: uSameOrgMultiId, organizationId: orgAId, facilityId: facA2Id },
+    });
+    expect(fmA.role).toBe("RECEPTION");
+    expect(fmA.active).toBe(false);
+    expect(fmA2.role).toBe("DOCTOR");
+    expect(fmA2.active).toBe(true);
   });
 });

@@ -120,7 +120,8 @@ async function main() {
               'resolve_queue_token_by_code',
               'resolve_active_facility_by_code',
               'list_active_facility_contexts',
-              'user_has_other_org_membership'
+              'user_has_other_org_membership',
+              'user_has_other_facility_membership'
             )
           ORDER BY routine_name
         `,
@@ -207,8 +208,8 @@ async function main() {
     assert(publicFuncs.length === 0, `PUBLIC still holds function grants: ${JSON.stringify(publicFuncs)}`);
     assert(
       appFuncs.map((f) => f.routine_name).join(",") ===
-        "create_user_with_membership,list_active_facility_contexts,list_user_facilities,load_session_user_context,lookup_user_for_login,next_bill_seq,next_uhid_seq,record_anonymous_login_failure,resolve_active_facility_by_code,resolve_kiosk_device,resolve_queue_token_by_code,user_has_other_org_membership",
-      `hims_app must hold EXECUTE on all 12 SECURITY DEFINER helpers, got ${JSON.stringify(appFuncs)}`
+        "create_user_with_membership,list_active_facility_contexts,list_user_facilities,load_session_user_context,lookup_user_for_login,next_bill_seq,next_uhid_seq,record_anonymous_login_failure,resolve_active_facility_by_code,resolve_kiosk_device,resolve_queue_token_by_code,user_has_other_facility_membership,user_has_other_org_membership",
+      `hims_app must hold EXECUTE on all 13 SECURITY DEFINER helpers, got ${JSON.stringify(appFuncs)}`
     );
     assert(readerFuncs.length === 0, `hims_audit_reader must hold zero function grants: ${JSON.stringify(readerFuncs)}`);
     assert(publicSchema.length === 1, "Failed reading schema privileges");
@@ -259,7 +260,7 @@ async function main() {
     }
 
     console.log(
-      `PRIVILEGES OK: hims_app (38 operational/tenant tables; 10 append-only; 2 deletable; ${sequencePrivs.length} USAGE-only sequences; 12 SECURITY DEFINER helpers; 0 _prisma_migrations) & hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
+      `PRIVILEGES OK: hims_app (38 operational/tenant tables; 10 append-only; 2 deletable; ${sequencePrivs.length} USAGE-only sequences; 13 SECURITY DEFINER helpers; 0 _prisma_migrations) & hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
     );
   } finally {
     await prisma.$disconnect();

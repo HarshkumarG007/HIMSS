@@ -190,6 +190,10 @@ BEGIN
     EXECUTE 'REVOKE ALL ON FUNCTION public.user_has_other_org_membership(text) FROM PUBLIC, "hims_audit_reader"';
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.user_has_other_org_membership(text) TO "hims_app"';
   END IF;
+  IF to_regprocedure('public.user_has_other_facility_membership(text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.user_has_other_facility_membership(text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.user_has_other_facility_membership(text) TO "hims_app"';
+  END IF;
 
   -- 5) hims_audit_reader: Read-only SELECT strictly on AuditLog & AuditExport (0 PII/PHI/credential tables, 0 sequences, 0 mutations)
   EXECUTE 'GRANT SELECT ON "AuditLog", "AuditExport" TO "hims_audit_reader"';
