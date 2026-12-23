@@ -76,6 +76,7 @@ describe("Batch E1 — Security, Clinical Safety & Integrity Regressions", () =>
     expect(src).toContain("Active Allergies:");
     expect(src).toContain("a.substance");
     expect(src).not.toContain("a.allergen");
+    expect(src).toContain("if (a.id === selectedId)");
     expect(src).not.toMatch(/\.catch\(\(\)\s*=>\s*\{\s*\}\)/);
 
     const safetySvc = fs.readFileSync(

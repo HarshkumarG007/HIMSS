@@ -461,6 +461,12 @@ function ConsultationsContent() {
                   type="button"
                   disabled={saving}
                   onClick={() => {
+                    if (a.id === selectedId) {
+                      if (detailError || loadedAppointmentId !== selectedId) {
+                        setDetailRetryTick((n) => n + 1);
+                      }
+                      return;
+                    }
                     resetConsultationForm();
                     setSelectedId(a.id);
                   }}
