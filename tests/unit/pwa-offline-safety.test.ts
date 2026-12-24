@@ -76,4 +76,48 @@ describe("Track 1 (ADR-033) — Zero-PHI PWA Shell & Tauri 2 Hardening Checks", 
     expect(registrar).toContain('register("/sw.js"');
     expect(registrar).toContain('protocol !== "https:"');
   });
+
+  it("ships raster PWA/iPadOS icons and Tauri 2 desktop bundle icons with safe-area viewport metadata", () => {
+    const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    for (const rel of [
+      "public/icons/apple-touch-icon.png",
+      "public/icons/icon-192.png",
+      "public/icons/icon-512.png",
+      "src-tauri/icons/32x32.png",
+      "src-tauri/icons/128x128.png",
+      "src-tauri/icons/128x128@2x.png",
+      "src-tauri/icons/icon.ico",
+    ]) {
+      const full = path.resolve(process.cwd(), rel);
+      expect(fs.existsSync(full), `missing icon ${rel}`).toBe(true);
+      if (rel.endsWith(".png")) {
+        expect(fs.readFileSync(full).subarray(0, 8).equals(pngSig)).toBe(true);
+      }
+    }
+
+    const manifest = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), "public/manifest.webmanifest"), "utf8")
+    );
+    const sizes = manifest.icons.map((i: { sizes: string }) => i.sizes);
+    expect(sizes).toContain("192x192");
+    expect(sizes).toContain("512x512");
+
+    const layout = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/layout.tsx"),
+      "utf8"
+    );
+    expect(layout).toContain('viewportFit: "cover"');
+    expect(layout).toContain("appleWebApp:");
+    expect(layout).toContain("/icons/apple-touch-icon.png");
+
+    const conf = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), "src-tauri/tauri.conf.json"), "utf8")
+    );
+    expect(conf.bundle.icon).toEqual([
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico",
+    ]);
+  });
 });
