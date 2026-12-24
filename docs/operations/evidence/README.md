@@ -4,19 +4,19 @@
 >
 > **Cost Policy (`2026-12-23`):** Strict **₹0 free-tier-only** until a real hospital signs/purchases a deployment. Paid controls (`VAPT`, `DLT/SMS`, `India PG18 host`, `WORM/SIEM`, `Vercel Pro`, `clinician workshops`) are scoped ready to execute at sale. Overall production verdict stays **`FAIL` (HARD RELEASE HOLD)**.
 
-Track status in [BATCH_E3_RELEASE_RECOVERY_PLAN.md](../BATCH_E3_RELEASE_RECOVERY_PLAN.md).
+Track status in [SIX_GATE_RELEASE_TRACKER.md](SIX_GATE_RELEASE_TRACKER.md) *(Draft PR `#4` @ `98ec0f0`, CI `3/3` green; `himss2-dev` upgraded `27→32` + Preview `dpl_BhUBkPnqGJkSuNpi8W3pMQwShC8H` bypass-free + Gate 6 synthetic fixtures provisioned; `production` remains at `16`)* and [BATCH_E3_RELEASE_RECOVERY_PLAN.md](../BATCH_E3_RELEASE_RECOVERY_PLAN.md).
 
 ## Subdirectories & Artifacts
 
 | Folder | Gate / Phase | Current Artifact(s) | Status |
 |---|---|---|---|
-| `00-containment/` | Phase A (Containment & Secret Hygiene) | `github-vercel-readonly-audit.md`, `a03-vercel-decoupling.md`, `github-protection-hardening.md`, `preview-db-isolation.md`, `secret-rotation-checklist.md` | **`PASS`** *(all containment, secret rotation & owner-confirmed Vercel cleanup complete)* |
-| `01-vapt/` | Gate 1 (External VAPT) | `vapt-scope-sheet.md` *(₹0 vendor-ready scope: `76` files / `103` handlers, `23` pages)* | **`READY TO QUOTE` / `BLOCKED`** *(paid vendor test pending hospital sale)* |
-| `02-messaging/` | Gate 2 (TRAI-DLT / WhatsApp) | Template pack in `05-residency-dpdp/dlt-whatsapp-dpdp-templates.md` *(₹0 drafts)* | **`DRAFT READY` / `BLOCKED`** *(live DLT/WA pending buyer entity)* |
-| `03-dr-pitr/` | Gate 3 (27-Mig DR / PITR) | `dr-drill-report.md` *(PITR `16→27` `PASS`: RTO `~17.3s` ready / `4m 00.2s` verified, RPO `0s` vs `04:56:06Z`)* | **`PARTIAL`** *(snapshot-based restore `UNVALIDATED` — Free tier `1/1` cap `HTTP 422`; reviewer `_Pending_`)* |
-| `04-neon-siem/` | Gate 4 (Neon `E-M18` & SIEM) | `gate4-baseline-audit.md` *(live `free_v3` `HTTP 422` protected-branch + zero-India-region proof)*, `deployment-blueprint-and-cost-matrix.md` *(₹0 buyer blueprint)* | **`BLUEPRINT READY` / `BLOCKED`** *(paid infra pending hospital sale)* |
-| `05-residency-dpdp/` | Gate 5 (India / DPDP) | `dlt-whatsapp-dpdp-templates.md` *(₹0 subprocessor matrix, Privacy Notice outline, 6h CERT-In skeleton — Counsel review required)* | **`DRAFT READY` / `BLOCKED`** *(non-Neon India PG18 + legal sign-off pending sale)* |
-| `06-clinical/` | Gate 6 (`CH-01`–`CH-07`) | `clinician-walkthrough-kit.md` *(₹0 runnable-today Preview script + `E-M14` SOP + EN/HI + manual AT + sign-off sheet)* | **`KIT READY` / `UNVALIDATED`** *(awaiting practicing clinicians)* |
+| `00-containment/` | Phase A (Containment & Secret Hygiene) | `github-vercel-readonly-audit.md`, `a03-vercel-decoupling.md`, `github-protection-hardening.md`, `preview-db-isolation.md`, `secret-rotation-checklist.md` | **`PASS`** *(incl. `MFA_HMAC_KEY`/`MFA_ENCRYPTION_KEY`, `himss2-dev` `27→32`, `14/14 PASS`, bypass removed + `dpl_BhUBkPnqGJkSuNpi8W3pMQwShC8H`, `2026-12-24 IST`)* |
+| `01-vapt/` | Gate 1 (External VAPT) | `vapt-scope-sheet.md` *(₹0 vendor-ready scope synced to `98ec0f0`: `83` route files, `110` handlers, `26` pages, `41` RLS tables, `32` migrations, MFA/reset delta)* | **`READY TO QUOTE` / `PENDING`** *(paid vendor test pending hospital sale)* |
+| `02-messaging/` | Gate 2 (TRAI-DLT / WhatsApp / Email / Cron) | [02-messaging/README.md](02-messaging/README.md) + templates in `05-residency-dpdp/dlt-whatsapp-dpdp-templates.md` *(₹0 drafts; `E-H10` fixed in PR `#4`)* | **`DRAFT READY` / `PENDING`** *(live DLT/WA/email pending buyer entity)* |
+| `03-dr-pitr/` | Gate 3 (`32`-Mig DR / PITR & Snapshot) | `dr-drill-report.md` *(Option A PITR `16→27` `PASS`: RTO `~17.3s` ready / `4m 00.2s` verified, RPO `0s` vs `04:56:06Z`)* | **`PARTIAL` / `PENDING`** *(snapshot-based restore `UNVALIDATED` — Free tier `1/1` cap `HTTP 422`; must re-drill `16→32`; reviewer `_Pending_`)* |
+| `04-neon-siem/` | Gate 4 (Neon `E-M18` & SIEM) | `gate4-baseline-audit.md` *(live `free_v3` `HTTP 422` protected-branch + zero-India-region proof)*, `deployment-blueprint-and-cost-matrix.md` *(₹0 buyer blueprint)* | **`BLUEPRINT READY` / `PENDING`** *(paid infra pending hospital sale)* |
+| `05-residency-dpdp/` | Gate 5 (India / DPDP) | `dlt-whatsapp-dpdp-templates.md` *(₹0 subprocessor matrix, Privacy Notice outline, 6h CERT-In skeleton — Counsel review required)* | **`DRAFT READY` / `PENDING`** *(non-Neon India PG18 + legal sign-off pending sale)* |
+| `06-clinical/` | Gate 6 (`CH-01`–`CH-07`) | `clinician-walkthrough-kit.md` *(₹0 runnable-today Preview script + `4` non-`.demo` `@walkthrough.himss.invalid` accounts + `org_g6_west`/`fac_g6_west` + `7` synthetic patients provisioned on `himss2-dev`)* | **`READY FOR WALKTHROUGH` / `UNVALIDATED` (`7/7`)** *(awaiting practicing clinicians)* |
 
 ## Per-Artifact Required Metadata
 
