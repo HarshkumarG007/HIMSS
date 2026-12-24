@@ -120,8 +120,6 @@ const APPEND_ONLY_TABLES = [
   "MentalHealthNote",
   "WellnessAssessment",
   "CarePlanReview",
-  "PatientCondition",
-  "ActiveMedication",
   "PatientDocument",
 ] as const;
 
