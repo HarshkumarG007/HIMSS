@@ -6,8 +6,8 @@
 
 | Field | Value |
 |---|---|
-| **Target Repo / Baseline Commit** | `HarshkumarG007/HIMSS` · `feat/himss-2-clinical-foundation` @ `fde536a` (PR `#1`) |
-| **Attack Surface Size** | **`76`** API route files · **`103`** HTTP handlers · **`23`** UI pages · **`37`** forced-RLS PostgreSQL `18` tables · **`3`** RBAC roles (`ADMIN`, `RECEPTION`, `DOCTOR`) + Kiosk Device Token + Cron Bearer + Public Guest |
+| **Target Repo / Baseline Commit** | `HarshkumarG007/HIMSS` · `feature/e3-auth-security-hardening` @ `98ec0f0` (Draft PR `#4`; supersedes `fde536a` PR `#1`) |
+| **Attack Surface Size** | **`83`** API route files · **`110`** HTTP handlers · **`26`** UI pages · **`41`** forced-RLS PostgreSQL `18` tables (`32` migrations) · **`29`** `SECURITY DEFINER` RPCs (`+2` zero-exec trigger fns) · **`3`** RBAC roles (`ADMIN`, `RECEPTION`, `DOCTOR`) + Kiosk Device Token + Cron Bearer + Public Guest |
 | **Out of Scope** | Real patient PHI (none exists), DoS against third-party SaaS (Vercel/Neon/SMS carriers), Phase 18+ HIC code (not yet implemented; Draft PR `#2` is docs-only) |
 | **Pass Criteria** | Signed report + retest certificate: **`0` open Critical**, **`0` open High**, every Medium fixed or risk-accepted in writing |
 | **Status** | **`READY TO QUOTE — NO EXTERNAL VAPT EXECUTED YET (`BLOCKED`)`** |
@@ -16,9 +16,9 @@
 
 ## 2. Priority Threat-Model & Test Focus Areas
 
-1. **Multi-Tenant Isolation & IDOR:** Cross-org/cross-facility access across all `37` forced-RLS tables, `FacilityMembership` checks, `DOCTOR` care-relationship enforcement (`CANCELLED` exclusion), `X-Expected-Facility-Id` header enforcement (`409 FACILITY_CONTEXT_CHANGED`), same-org multi-facility `updateUser` (`E-M06`).
-2. **Database Privilege & `SECURITY DEFINER` RPCs:** Verify `hims_app` (`NOBYPASSRLS`) cannot mutate append-only tables (`42501`), read `_prisma_migrations`, or abuse `SECURITY DEFINER` helpers (`create_user_with_membership`, `list_user_facilities`, `resolve_queue_token_by_code`, `resolve_kiosk_device`, `lookup_user_for_login`, `load_session_user_context`, `user_has_other_org_membership`).
-3. **Authentication, OTP, Sessions & CSRF:** HS256 `__Host-hims_session` cookie flags/signing/revocation (`sessionVersion`), login lockout & timing equalization, DB-backed OTP replay/parallel-cap (`E-L03`), `Origin`/`Sec-Fetch-Site` CSRF enforcement, `switch-facility` version race, open-redirect handling on `/login?next=`.
+1. **Multi-Tenant Isolation & IDOR:** Cross-org/cross-facility access across all `41` forced-RLS tables, `FacilityMembership` checks, `DOCTOR` care-relationship enforcement (`CANCELLED` exclusion), `X-Expected-Facility-Id` header enforcement (`409 FACILITY_CONTEXT_CHANGED`), same-org multi-facility `updateUser` (`E-M06`).
+2. **Database Privilege & `SECURITY DEFINER` RPCs:** Verify `hims_app` (`NOBYPASSRLS`) cannot mutate append-only tables (`42501`), read `_prisma_migrations`, or read/write the `4` zero-grant deny-all auth/MFA tables (`UserMfaFactor`, `UserMfaRecoveryCode`, `MfaChallenge`, `PasswordResetToken`) directly; test all **`29`** `SECURITY DEFINER` helpers (incl. `reserve_mfa_challenge_attempt`, `invalidate_user_auth_artifacts`, `create_user_with_membership`, `list_user_facilities`, `resolve_queue_token_by_code`, `resolve_kiosk_device`, `lookup_user_for_login`, `load_session_user_context`, `user_has_other_org_membership`, `user_has_other_facility_membership`).
+3. **Authentication, TOTP MFA, Password Reset, OTP, Sessions & CSRF:** HS256 `__Host-hims_session` cookie flags/signing/revocation (`sessionVersion`), login lockout & timing equalization, mandatory `ADMIN` MFA grace enforcement, `reserve_mfa_challenge_attempt()` concurrent 5-attempt cap (`F-01`), `v2` AAD-bound AES-256-GCM + HKDF-SHA256 + dedicated `MFA_HMAC_KEY` keyring rotation, pre-MFA & post-disable cookie invalidation (`F-03`), TOTP step replay blocking, single-use hashed recovery codes, password-reset enumeration resistance (`503` fail-closed + `after()` async dispatch, reset never disables MFA), DB-backed OTP replay/parallel-cap (`E-L03`), `Origin`/`Sec-Fetch-Site` CSRF enforcement, `switch-facility` version race, open-redirect handling on `/login?next=`.
 4. **Public & Kiosk Attack Surfaces:** `/kiosk`, `/book`, `/display/[facilityCode]`, `/queue/[code]`, `/api/public/guest/otp`, `/api/public/guest/book`, `/api/kiosk/*` — rate-limit bypass via proxy IP headers (`TRUST_PROXY_PLATFORM`/`TRUSTED_IP_HEADER`), guest booking cap bypass, kiosk device token guessing/revocation, code enumeration.
 5. **Financial & Concurrency Logic:** `bills/*`, integer-paise overflow (`422`), `(billId, idempotencyKey)` replay vs payload-mismatch, `REFUND` authorization (`ADMIN` only), `NO_CHARGE` & credit guards, double-cancellation / waitlist-offer races.
 6. **Clinical Safety Controls (Security Angle):** Signed consultation immutability, `ALLERGY_ACK_STALE_OR_MISMATCH` digest replay, `PATIENT_MERGED` write blocking across services, `ADMIN`-only `unmerge`.
@@ -27,19 +27,19 @@
 
 ---
 
-## 3. Complete UI Page Inventory (`23` Pages)
+## 3. Complete UI Page Inventory (`26` Pages)
 
 | Area | Pages |
 |---|---|
-| **Public / Unauthenticated** | `/`, `/login`, `/book`, `/display/[facilityCode]`, `/queue/[code]` |
+| **Public / Unauthenticated** | `/`, `/login`, `/forgot-password`, `/reset-password`, `/book`, `/display/[facilityCode]`, `/queue/[code]` |
 | **Kiosk Device Mode** | `/kiosk` |
-| **Authenticated Staff (`ADMIN`/`RECEPTION`/`DOCTOR`)** | `/dashboard`, `/patients`, `/patients/[id]`, `/appointments`, `/queue`, `/waitlist`, `/consultations`, `/doctors`, `/scheduling`, `/wards`, `/admissions`, `/billing`, `/billing/[id]`, `/discharges`, `/reports`, `/users`, `/audit-logs` |
+| **Authenticated Staff (`ADMIN`/`RECEPTION`/`DOCTOR`)** | `/dashboard`, `/patients`, `/patients/[id]`, `/appointments`, `/queue`, `/waitlist`, `/consultations`, `/doctors`, `/scheduling`, `/wards`, `/admissions`, `/billing`, `/billing/[id]`, `/discharges`, `/reports`, `/users`, `/audit-logs`, `/settings/security` |
 
 ---
 
-## 4. Complete API Inventory (`76` Route Files / `103` HTTP Handlers)
+## 4. Complete API Inventory (`83` Route Files / `110` HTTP Handlers)
 
-*Source of truth: `tests/integration/authz-matrix.test.ts` (`ROUTE_AUTHZ_MATRIX`).*
+*Baseline `fde536a` (`76` files / `103` handlers) verified against `tests/integration/authz-matrix.test.ts`; `+7` Track 3.6 routes verified directly via `git ls-tree` / `git grep` at `98ec0f0`.*
 
 ### 4.1 Public, Health, Catch-All, Cron & Kiosk Device (`21` Handlers)
 
@@ -132,7 +132,19 @@
 | `/api/audit-logs` | `GET` | `audit:read` (`ADMIN`) |
 | `/api/audit-logs/export` | `GET` | `audit:read` (`ADMIN`) |
 
-*(Note: verify handler count against `src/app/api/**/route.ts` before engagement kick-off — exact total at `fde536a` = `76` files / `103` handlers.)*
+### 4.4 Track 3.6 MFA & Password-Reset Delta (`7` Handlers, Added in Draft PR `#4` @ `98ec0f0`)
+
+| Endpoint | Method(s) | Auth / Access Mechanism |
+|---|---|---|
+| `/api/auth/mfa/status` | `GET` | `AUTH` (non-secret status only) |
+| `/api/auth/mfa/enroll` | `POST` | `AUTH` or `ENROLL_REQUIRED` challenge bearer (`v2` AAD-bound AES-256-GCM) |
+| `/api/auth/mfa/verify-enrollment` | `POST` | `AUTH` or `ENROLL_REQUIRED` challenge bearer (rotates `sessionVersion`) |
+| `/api/auth/mfa/challenge` | `POST` | `PUBLIC` (`LOGIN_MFA` bearer + atomic 5-attempt reservation) |
+| `/api/auth/mfa/disable` | `POST` | `AUTH` (password + TOTP/recovery code + `sessionVersion` bump) |
+| `/api/auth/password-reset/request` | `POST` | `PUBLIC` (rate-limited, uniform `503` when unconfigured, `after()` async dispatch) |
+| `/api/auth/password-reset/confirm` | `POST` | `PUBLIC` (single-use token hash; revokes sessions, preserves MFA) |
+
+*(Exact total verified at `98ec0f0` = `83` route files / `110` exported HTTP handlers.)*
 
 ---
 

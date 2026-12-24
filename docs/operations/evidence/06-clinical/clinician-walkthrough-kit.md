@@ -1,6 +1,6 @@
 # Gate 6 — Practicing Clinician Walkthrough & Sign-Off Kit (`CH-01`–`CH-07`)
 
-> **Cost:** **₹0** — execute entirely on the isolated free-tier **Preview deployment** (`feat/himss-2-clinical-foundation` @ `fde536a`, `himss2-dev` synthetic DB) using **synthetic test patients only**. **NEVER enter real patient PHI.**
+> **Cost:** **₹0** — execute entirely on the isolated free-tier **Preview deployment** (`feature/e3-auth-security-hardening` @ `98ec0f0`, Draft PR `#4`, **`dpl_BhUBkPnqGJkSuNpi8W3pMQwShC8H`**, `himss2-dev` @ `32` migrations) using **synthetic test patients only**. **NEVER enter real patient PHI.**
 >
 > **Scope Boundary:** Covers **Batch E3 pilot hazards `CH-01`–`CH-07` ONLY**. Phase 18+ HIC hazards (`CH-08`–`CH-17`, Draft PR `#2` / `ADR-032`) are explicitly **out of scope** for this walkthrough.
 >
@@ -10,11 +10,34 @@
 
 | Field | Entry |
 |---|---|
-| **Environment / Commit** | Preview (`fde536a`) · Synthetic DB `himss2-dev` (`27` migrations) |
+| **Environment / Commit** | Preview `dpl_BhUBkPnqGJkSuNpi8W3pMQwShC8H` (`https://himss-portal-83podturz-harsh-kumar-g.vercel.app/login`, `98ec0f0`, `0` bypass secrets, Vercel Authentication enabled) · Synthetic DB `himss2-dev` (`br-lucky-queen-avvzdh6e`, `32` migrations) |
 | **Date / Time (IST)** | `_YYYY-MM-DD HH:MM IST_` |
 | **Facilitator (Non-Signing)** | `_Name_` |
 | **Hospital / Pilot Site** | `_Name_` |
 | **Overall Gate 6 Verdict** | **`UNVALIDATED`** *(change to `PASS` only when all rows signed)* |
+
+### 1.1 Pre-Provisioned Non-`.demo` Accounts & Synthetic Fixtures (`himss2-dev`, Verified Under Forced RLS as `hims_app`, `2026-12-24 IST`)
+
+*Credentials are stored strictly out-of-band (never in chat, screenshots, or git). `UserRole` has `ADMIN`, `RECEPTION`, `DOCTOR`; nurses, pharmacists, and medical records staff review alongside those scopes. Zero `.demo` accounts are enabled on Preview (`DEMO_LOGIN_DISABLED`).*
+
+| Account (`@walkthrough.himss.invalid`, RFC 2606) | Role | Scope | Primary Hazards |
+| :--- | :--- | :--- | :--- |
+| `admin.g6@walkthrough.himss.invalid` | `ADMIN` | `MAIN` (`org_default`) + `G6-WEST` (`org_g6_west`), `mfaGraceStartedAt` set | `CH-04` multi-org/facility switch (`409 FACILITY_CONTEXT_CHANGED`), `CH-05` merge/unmerge, `E-M14` |
+| `doctor.g6@walkthrough.himss.invalid` | `DOCTOR` | `MAIN` only (`doc_g6_main` — Dr. Kavita Rao) | `CH-01`–`CH-07` clinician walkthrough |
+| `reception.g6@walkthrough.himss.invalid` | `RECEPTION` | `MAIN` only | Registration, vitals (`CH-06`), billing, discharge, `E-M14` |
+| `doctor.west.g6@walkthrough.himss.invalid` | `DOCTOR` | `G6-WEST` only (`doc_g6_west` — Dr. Vikram Desai) | `CH-04` cross-org/cross-facility isolation |
+
+| UHID | Patient ID | Age / Sex | Facility | Prepared State | Hazard Mapping |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `G6-SYNTH-2026-001` | `pat_g6_a_allergy` | `38` / `FEMALE` | `MAIN` | `CHECKED_IN` appt (`doc_g6_main`), active **`Penicillin`** (`SEVERE`) | `CH-01`, `CH-02`, `CH-06` |
+| `G6-SYNTH-2026-002` | `pat_g6_b_clean` | `34` / `MALE` | `MAIN` | `CHECKED_IN` appt (`doc_g6_main`), no allergies | `CH-01`, `CH-03` (sign live + amend) |
+| `G6-SYNTH-2026-003` | `pat_g6_c_unassigned` | `41` / `OTHER` | `MAIN` | **`CANCELLED`-only** appt (`doc_g6_main`) | `CH-04` care-relationship denial |
+| `G6-SYNTH-2026-004` | `pat_g6_d_merge_src` | `47` / `MALE` | `MAIN` | Active **`Sulfa`** (`MODERATE`) allergy | `CH-05` merge source + `CH-02` merged allergy |
+| `G6-SYNTH-2026-005` | `pat_g6_e_merge_tgt` | `47` / `MALE` | `MAIN` | Clean target patient | `CH-05` merge target + unmerge review |
+| `G6-SYNTH-2026-006` | `pat_g6_f_pediatric` | `8` / `FEMALE` | `MAIN` | Pediatric (`<18y`) | `CH-06` adult-only amber `role="alert"` banner |
+| `G6-SYNTH-2026-007` | `pat_g6_west_iso` | `36` / `FEMALE` | `G6-WEST` | `BOOKED` appt (`doc_g6_west`, `org_g6_west`) | `CH-04` cross-org/cross-facility isolation |
+
+*Live `hims_app` RLS preflight (`2026-12-24 IST`, zero mutations): `doctor.g6` sees `001`–`006` (`007` invisible) + `2` allergies; `doctor.west.g6` sees `007` only (`0` `MAIN` allergies); unset tenant GUCs return `0` rows; `list_user_facilities('usr_g6_admin')` returns `[]` under `doctor.g6` (anti-IDOR) and both `G6-WEST` + `MAIN` under `admin.g6`.*
 
 ---
 
