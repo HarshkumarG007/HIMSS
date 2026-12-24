@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { hasPermission, type AuthenticatedUser, type Permission } from "@/lib/rbac";
+import type { UserRole } from "@/generated/prisma/client";
+import { ALL_USER_ROLES, hasPermission, type AuthenticatedUser, type Permission } from "@/lib/rbac";
 
 const { mockState, prismaMock } = vi.hoisted(() => {
   const mockState = {
@@ -502,7 +503,7 @@ function findUnguardedRouteSources(
   return unguarded;
 }
 
-const ROLE_ACTORS: Record<"ADMIN" | "RECEPTION" | "DOCTOR", AuthenticatedUser> = {
+const ROLE_ACTORS: Record<UserRole, AuthenticatedUser> = {
   ADMIN: {
     id: "u_adm",
     name: "Admin",
@@ -531,9 +532,54 @@ const ROLE_ACTORS: Record<"ADMIN" | "RECEPTION" | "DOCTOR", AuthenticatedUser> =
     organizationId: "org_default",
     facilityId: "fac_default",
   },
+  NURSE: {
+    id: "u_nur",
+    name: "Nurse",
+    email: "nurse@example.invalid",
+    role: "NURSE",
+    active: true,
+    organizationId: "org_default",
+    facilityId: "fac_default",
+  },
+  PHARMACIST: {
+    id: "u_phm",
+    name: "Pharmacist",
+    email: "pharmacist@example.invalid",
+    role: "PHARMACIST",
+    active: true,
+    organizationId: "org_default",
+    facilityId: "fac_default",
+  },
+  LAB_TECH: {
+    id: "u_lab",
+    name: "Lab Tech",
+    email: "lab@example.invalid",
+    role: "LAB_TECH",
+    active: true,
+    organizationId: "org_default",
+    facilityId: "fac_default",
+  },
+  BILLING_CLERK: {
+    id: "u_bil",
+    name: "Billing Clerk",
+    email: "billing@example.invalid",
+    role: "BILLING_CLERK",
+    active: true,
+    organizationId: "org_default",
+    facilityId: "fac_default",
+  },
+  PRIVACY_OFFICER: {
+    id: "u_po",
+    name: "Privacy Officer",
+    email: "privacy@example.invalid",
+    role: "PRIVACY_OFFICER",
+    active: true,
+    organizationId: "org_default",
+    facilityId: "fac_default",
+  },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (103 HTTP handlers × Unauth / 3 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (142 HTTP handlers × Unauth / 8 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -642,8 +688,8 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (103 HTTP handlers ×
         `${entry.method} ${entry.file} must reject inactive users with 401`
       ).toBe(401);
 
-      // Evaluate ADMIN, RECEPTION, DOCTOR against ROLE_PERMISSIONS
-      for (const role of ["ADMIN", "RECEPTION", "DOCTOR"] as const) {
+      // Evaluate all 8 UserRoles against ROLE_PERMISSIONS
+      for (const role of ALL_USER_ROLES) {
         mockState.currentUser = ROLE_ACTORS[role];
         const allowed =
           entry.access === "AUTH" ? true : hasPermission(role, entry.access);

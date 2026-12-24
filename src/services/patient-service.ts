@@ -7,7 +7,7 @@ import {
   normalizeCanonicalPhone,
 } from "@/lib/patient-identity";
 import { formatUhid, nextUhidSequence } from "@/lib/uhid";
-import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { assertPermission, isClinicalTextRedactedRole, type AuthenticatedUser } from "@/lib/rbac";
 import { requireTenantContext } from "@/lib/tenant";
 import { normalizePagination } from "@/validators/common";
 import type { Gender } from "@/generated/prisma/client";
@@ -285,8 +285,9 @@ export async function getPatientProfile(
     };
   }
 
-  if (actorRole === "RECEPTION") {
-    // Omit clinical consultation text and prescription rows inside SQL for RECEPTION.
+  if (isClinicalTextRedactedRole(actorRole)) {
+    // Omit clinical consultation text and prescription rows inside SQL for non-clinical roles
+    // (RECEPTION, BILLING_CLERK, LAB_TECH, PRIVACY_OFFICER).
     const receptionPatient = await tx.patient.findUnique({
       where: { id },
       include: {

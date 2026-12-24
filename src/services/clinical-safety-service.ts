@@ -3,7 +3,7 @@ import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { CLINICAL_DISCLAIMER, evaluateVitalsSafety, type VitalsInput } from "@/lib/clinical-safety";
 import { badRequest, conflict, forbidden, notFound } from "@/lib/errors";
 import { lockPatientForShare } from "@/lib/db-locks";
-import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { assertPermission, isClinicalTextRedactedRole, type AuthenticatedUser } from "@/lib/rbac";
 import { requireTenantContext, type TenantContext } from "@/lib/tenant";
 
 /**
@@ -716,7 +716,7 @@ export async function unmergePatientRecord(
 export async function getPatient360View(patientId: string, actor: AuthenticatedUser) {
   const verified = assertPermission(actor, "patients:read");
   const tenant = requireTenantContext(verified);
-  const isReception = verified.role === "RECEPTION";
+  const isRedacted = isClinicalTextRedactedRole(verified.role);
   const isDoctor = verified.role === "DOCTOR";
 
   return withTenantRead(tenant, async (tx) => {
@@ -747,7 +747,7 @@ export async function getPatient360View(patientId: string, actor: AuthenticatedU
       include: { recordedBy: { select: { id: true, name: true, role: true } } },
     });
 
-    if (isReception) {
+    if (isRedacted) {
       return {
         patient,
         clinicalRedacted: true as const,

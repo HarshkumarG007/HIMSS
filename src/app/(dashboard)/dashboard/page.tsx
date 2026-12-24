@@ -14,6 +14,8 @@ import { getDashboardSummary } from "@/services/dashboard-service";
 import { formatDateTime, formatInr } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
 
+import { canViewFinancialSummary } from "@/lib/rbac";
+
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
@@ -87,7 +89,7 @@ export default async function DashboardPage() {
       icon: Hospital,
       tone: "text-sky-700 bg-sky-50",
     },
-    ...(user.role !== "DOCTOR" && kpis.pendingDuesPaise !== null
+    ...(canViewFinancialSummary(user.role) && kpis.pendingDuesPaise !== null
       ? [
           {
             label: "Pending Dues",
@@ -267,7 +269,7 @@ export default async function DashboardPage() {
                     <th scope="col" className="px-4 py-3 font-medium">Patient</th>
                     <th scope="col" className="px-4 py-3 font-medium">Bed / Ward</th>
                     <th scope="col" className="px-4 py-3 font-medium">Doctor</th>
-                    {user.role !== "DOCTOR" && (
+                    {canViewFinancialSummary(user.role) && (
                       <th scope="col" className="px-4 py-3 font-medium">Billing</th>
                     )}
                   </tr>
@@ -305,7 +307,7 @@ export default async function DashboardPage() {
                         <td className="px-4 py-3 text-xs text-slate-700">
                           {adm.attendingDoctor.name}
                         </td>
-                        {user.role !== "DOCTOR" && (
+                        {canViewFinancialSummary(user.role) && (
                           <td className="px-4 py-3">
                             {admBill ? (
                               <div>

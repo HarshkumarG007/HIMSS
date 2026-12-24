@@ -61,6 +61,42 @@ export type Permission =
   | "hic:mh_grant_manage"
   | "hic:fhir_export";
 
+export const ALL_USER_ROLES = [
+  "ADMIN",
+  "RECEPTION",
+  "DOCTOR",
+  "NURSE",
+  "PHARMACIST",
+  "LAB_TECH",
+  "BILLING_CLERK",
+  "PRIVACY_OFFICER",
+] as const satisfies readonly UserRole[];
+
+/**
+ * Roles that MUST NOT receive raw consultation symptoms, diagnosis, clinical notes,
+ * or prescription text bodies in patient/appointment/360 DTOs.
+ */
+const CLINICAL_TEXT_REDACTED_ROLES = new Set<UserRole>([
+  "RECEPTION",
+  "BILLING_CLERK",
+  "LAB_TECH",
+  "PRIVACY_OFFICER",
+]);
+
+const FINANCIAL_SUMMARY_ROLES = new Set<UserRole>([
+  "ADMIN",
+  "RECEPTION",
+  "BILLING_CLERK",
+]);
+
+export function isClinicalTextRedactedRole(role: UserRole): boolean {
+  return CLINICAL_TEXT_REDACTED_ROLES.has(role);
+}
+
+export function canViewFinancialSummary(role: UserRole): boolean {
+  return FINANCIAL_SUMMARY_ROLES.has(role);
+}
+
 export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   ADMIN: [
     "dashboard:read",
@@ -157,6 +193,53 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "hic:mental_health_write",
     "hic:mh_grant_manage",
     "hic:fhir_export",
+  ],
+  NURSE: [
+    "dashboard:read",
+    "doctors:read",
+    "patients:read",
+    "allergies:write",
+    "vitals:write",
+    "appointments:read",
+    "schedules:read",
+    "queue:read",
+    "queue:operate",
+    "queue:escalate",
+    "consultations:read",
+    "wards:read",
+    "beds:status_manage",
+    "admissions:read",
+  ],
+  PHARMACIST: [
+    "dashboard:read",
+    "doctors:read",
+    "patients:read",
+    "consultations:read",
+  ],
+  LAB_TECH: [
+    "dashboard:read",
+    "doctors:read",
+    "patients:read",
+    "appointments:read",
+    "admissions:read",
+  ],
+  BILLING_CLERK: [
+    "dashboard:read",
+    "doctors:read",
+    "patients:read",
+    "appointments:read",
+    "admissions:read",
+    "billing:read",
+    "billing:write",
+    "payments:record",
+    "reports:read",
+  ],
+  // PRIVACY_OFFICER strictly governs audit logs and break-glass grant oversight.
+  // NEVER grant standing clinical-record, patient-chart, billing, or MentalHealthNote read rights.
+  PRIVACY_OFFICER: [
+    "dashboard:read",
+    "audit:read",
+    "hic:mh_grant_manage",
   ],
 };
 
