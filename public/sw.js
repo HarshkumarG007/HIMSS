@@ -8,10 +8,13 @@
  *  - Zero IndexedDB / Cache API storage of patient data, tokens, notes, or billing records.
  */
 
-const SHELL_CACHE_NAME = "himss-shell-v1";
+const SHELL_CACHE_NAME = "himss-shell-v2";
 const STATIC_SHELL_ALLOWLIST = [
   "/manifest.webmanifest",
   "/icon.svg",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/apple-touch-icon.png",
   "/offline.html",
 ];
 
@@ -35,6 +38,9 @@ const NEVER_CACHE_PREFIXES = [
   "/audit-logs",
   "/settings",
   "/print",
+  "/book",
+  "/kiosk",
+  "/display",
   "/login",
   "/forgot-password",
   "/reset-password",

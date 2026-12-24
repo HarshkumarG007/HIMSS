@@ -68,3 +68,46 @@ fn main() {
         .run(tauri::generate_context!())
         .expect("error while running HIMSS thin-client application");
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_bare_rfc1123_hostnames() {
+        assert!(is_valid_hostname("himss.lan"));
+        assert!(is_valid_hostname("opd-1.hospital.internal"));
+        assert!(!is_valid_hostname(""));
+        assert!(!is_valid_hostname(".himss.lan"));
+        assert!(!is_valid_hostname("himss.lan."));
+        assert!(!is_valid_hostname("-himss.lan"));
+        assert!(!is_valid_hostname("himss-.lan"));
+        assert!(!is_valid_hostname("https://himss.lan"));
+        assert!(!is_valid_hostname("himss.lan:443"));
+        assert!(!is_valid_hostname("himss lan"));
+        assert!(!is_valid_hostname(&"a".repeat(64)));
+        assert!(!is_valid_hostname(&format!("{}.lan", "a".repeat(251))));
+    }
+
+    #[test]
+    fn enforces_https_port_443_bare_host_navigation_allowlist() {
+        let ok = Url::parse("https://himss.lan/dashboard").unwrap();
+        assert!(is_allowed_navigation(&ok, "himss.lan"));
+        let ok_case_port = Url::parse("https://HIMSS.LAN:443/patients").unwrap();
+        assert!(is_allowed_navigation(&ok_case_port, "himss.lan"));
+
+        for blocked in [
+            "http://himss.lan/dashboard",
+            "https://himss.lan:8443/dashboard",
+            "https://user:pass@himss.lan/dashboard",
+            "https://user@himss.lan/dashboard",
+            "https://evil.example/dashboard",
+            "https://himss.lan.evil.example/dashboard",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+        ] {
+            let parsed = Url::parse(blocked).unwrap();
+            assert!(!is_allowed_navigation(&parsed, "himss.lan"), "expected blocked: {blocked}");
+        }
+    }
+}
