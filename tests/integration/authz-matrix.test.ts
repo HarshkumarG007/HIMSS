@@ -190,6 +190,30 @@ import * as hicMhNotesRoute from "@/app/api/hic/mental-health/notes/route";
 import * as hicMhGrantsRoute from "@/app/api/hic/mental-health/grants/route";
 import * as hicMhAssessmentsRoute from "@/app/api/hic/mental-health/assessments/route";
 import * as fhirPatientRoute from "@/app/api/interoperability/fhir/patient/[id]/route";
+import * as pharmacyCatalogRoute from "@/app/api/pharmacy/catalog/route";
+import * as pharmacyBatchesRoute from "@/app/api/pharmacy/batches/route";
+import * as pharmacyBatchRecallRoute from "@/app/api/pharmacy/batches/[id]/recall/route";
+import * as pharmacyPoRoute from "@/app/api/pharmacy/purchase-orders/route";
+import * as pharmacyPoReceiveRoute from "@/app/api/pharmacy/purchase-orders/[id]/receive/route";
+import * as pharmacyDispensesRoute from "@/app/api/pharmacy/dispenses/route";
+import * as labTestsRoute from "@/app/api/lab/tests/route";
+import * as labOrdersRoute from "@/app/api/lab/orders/route";
+import * as labOrderStatusRoute from "@/app/api/lab/orders/[id]/status/route";
+import * as labOrderResultsRoute from "@/app/api/lab/orders/[id]/results/route";
+import * as labOrderAckCriticalRoute from "@/app/api/lab/orders/[id]/ack-critical/route";
+import * as billingTariffsRoute from "@/app/api/billing/tariffs/route";
+import * as billingClaimsRoute from "@/app/api/billing/claims/route";
+import * as billingClaimTransitionRoute from "@/app/api/billing/claims/[id]/transition/route";
+import * as billingCashShiftsRoute from "@/app/api/billing/cash-shifts/route";
+import * as billingCashShiftCloseRoute from "@/app/api/billing/cash-shifts/[id]/close/route";
+import * as telemedicineSessionsRoute from "@/app/api/telemedicine/sessions/route";
+import * as telemedicineSessionTransitionRoute from "@/app/api/telemedicine/sessions/[id]/transition/route";
+import * as portalPreviewRoute from "@/app/api/portal/preview/route";
+import * as opsOtRoute from "@/app/api/ops/ot/route";
+import * as opsBloodBankRoute from "@/app/api/ops/blood-bank/route";
+import * as opsBloodBankIssueRoute from "@/app/api/ops/blood-bank/[id]/issue/route";
+import * as opsAmbulancesRoute from "@/app/api/ops/ambulances/route";
+import * as opsAmbulanceDispatchRoute from "@/app/api/ops/ambulances/dispatch/route";
 
 type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type RouteHandler = (...args: never[]) => Promise<Response>;
@@ -373,6 +397,43 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "patients/[id]/documents/[documentId]/route.ts", method: "GET", access: "documents:read", call: () => patientDocumentIdRoute.GET(makeReq("/api/patients/test_id/documents/d_1", "GET"), { params: Promise.resolve({ id: "test_id", documentId: "d_1" }) }) },
   { file: "patients/[id]/safety-summary/route.ts", method: "GET", access: "consultations:read", call: () => patientSafetySummaryRoute.GET(makeReq("/api/patients/test_id/safety-summary", "GET"), idCtx()) },
   { file: "reports/intelligence/route.ts", method: "GET", access: "reports:read", call: () => reportsIntelligenceRoute.GET(makeReq("/api/reports/intelligence?days=30", "GET")) },
+  { file: "pharmacy/catalog/route.ts", method: "GET", access: "pharmacy:read", call: () => pharmacyCatalogRoute.GET(makeReq("/api/pharmacy/catalog", "GET")) },
+  { file: "pharmacy/catalog/route.ts", method: "POST", access: "pharmacy:manage", call: () => pharmacyCatalogRoute.POST(makeReq("/api/pharmacy/catalog", "POST", {})) },
+  { file: "pharmacy/batches/route.ts", method: "GET", access: "pharmacy:read", call: () => pharmacyBatchesRoute.GET(makeReq("/api/pharmacy/batches", "GET")) },
+  { file: "pharmacy/batches/route.ts", method: "POST", access: "pharmacy:manage", call: () => pharmacyBatchesRoute.POST(makeReq("/api/pharmacy/batches", "POST", {})) },
+  { file: "pharmacy/batches/[id]/recall/route.ts", method: "POST", access: "pharmacy:manage", call: () => pharmacyBatchRecallRoute.POST(makeReq("/api/pharmacy/batches/test_id/recall", "POST", {}), idCtx()) },
+  { file: "pharmacy/purchase-orders/route.ts", method: "GET", access: "pharmacy:read", call: () => pharmacyPoRoute.GET() },
+  { file: "pharmacy/purchase-orders/route.ts", method: "POST", access: "pharmacy:manage", call: () => pharmacyPoRoute.POST(makeReq("/api/pharmacy/purchase-orders", "POST", {})) },
+  { file: "pharmacy/purchase-orders/[id]/receive/route.ts", method: "POST", access: "pharmacy:manage", call: () => pharmacyPoReceiveRoute.POST(makeReq("/api/pharmacy/purchase-orders/test_id/receive", "POST", {}), idCtx()) },
+  { file: "pharmacy/dispenses/route.ts", method: "GET", access: "pharmacy:read", call: () => pharmacyDispensesRoute.GET(makeReq("/api/pharmacy/dispenses", "GET")) },
+  { file: "pharmacy/dispenses/route.ts", method: "POST", access: "pharmacy:dispense", call: () => pharmacyDispensesRoute.POST(makeReq("/api/pharmacy/dispenses", "POST", {})) },
+  { file: "lab/tests/route.ts", method: "GET", access: "lab:read", call: () => labTestsRoute.GET() },
+  { file: "lab/tests/route.ts", method: "POST", access: "lab:manage", call: () => labTestsRoute.POST(makeReq("/api/lab/tests", "POST", {})) },
+  { file: "lab/orders/route.ts", method: "GET", access: "lab:read", call: () => labOrdersRoute.GET(makeReq("/api/lab/orders", "GET")) },
+  { file: "lab/orders/route.ts", method: "POST", access: "lab:order", call: () => labOrdersRoute.POST(makeReq("/api/lab/orders", "POST", {})) },
+  { file: "lab/orders/[id]/status/route.ts", method: "POST", access: "lab:manage", call: () => labOrderStatusRoute.POST(makeReq("/api/lab/orders/test_id/status", "POST", {}), idCtx()) },
+  { file: "lab/orders/[id]/results/route.ts", method: "POST", access: "lab:manage", call: () => labOrderResultsRoute.POST(makeReq("/api/lab/orders/test_id/results", "POST", {}), idCtx()) },
+  { file: "lab/orders/[id]/ack-critical/route.ts", method: "POST", access: "lab:critical_ack", call: () => labOrderAckCriticalRoute.POST(makeReq("/api/lab/orders/test_id/ack-critical", "POST", {}), idCtx()) },
+  { file: "billing/tariffs/route.ts", method: "GET", access: "billing:read", call: () => billingTariffsRoute.GET() },
+  { file: "billing/tariffs/route.ts", method: "POST", access: "billing:write", call: () => billingTariffsRoute.POST(makeReq("/api/billing/tariffs", "POST", {})) },
+  { file: "billing/claims/route.ts", method: "GET", access: "billing:read", call: () => billingClaimsRoute.GET() },
+  { file: "billing/claims/route.ts", method: "POST", access: "billing:write", call: () => billingClaimsRoute.POST(makeReq("/api/billing/claims", "POST", {})) },
+  { file: "billing/claims/[id]/transition/route.ts", method: "POST", access: "billing:write", call: () => billingClaimTransitionRoute.POST(makeReq("/api/billing/claims/test_id/transition", "POST", {}), idCtx()) },
+  { file: "billing/cash-shifts/route.ts", method: "GET", access: "billing:read", call: () => billingCashShiftsRoute.GET() },
+  { file: "billing/cash-shifts/route.ts", method: "POST", access: "payments:record", call: () => billingCashShiftsRoute.POST(makeReq("/api/billing/cash-shifts", "POST", {})) },
+  { file: "billing/cash-shifts/[id]/close/route.ts", method: "POST", access: "payments:record", call: () => billingCashShiftCloseRoute.POST(makeReq("/api/billing/cash-shifts/test_id/close", "POST", {}), idCtx()) },
+  { file: "telemedicine/sessions/route.ts", method: "GET", access: "consultations:read", call: () => telemedicineSessionsRoute.GET() },
+  { file: "telemedicine/sessions/route.ts", method: "POST", access: "appointments:write", call: () => telemedicineSessionsRoute.POST(makeReq("/api/telemedicine/sessions", "POST", {})) },
+  { file: "telemedicine/sessions/[id]/transition/route.ts", method: "POST", access: "consultations:write", call: () => telemedicineSessionTransitionRoute.POST(makeReq("/api/telemedicine/sessions/test_id/transition", "POST", {}), idCtx()) },
+  { file: "portal/preview/route.ts", method: "GET", access: "patients:read", call: () => portalPreviewRoute.GET(makeReq("/api/portal/preview?patientId=test_id", "GET")) },
+  { file: "ops/ot/route.ts", method: "GET", access: "admissions:read", call: () => opsOtRoute.GET() },
+  { file: "ops/ot/route.ts", method: "POST", access: "wards:manage", call: () => opsOtRoute.POST(makeReq("/api/ops/ot", "POST", {})) },
+  { file: "ops/blood-bank/route.ts", method: "GET", access: "wards:read", call: () => opsBloodBankRoute.GET() },
+  { file: "ops/blood-bank/route.ts", method: "POST", access: "wards:manage", call: () => opsBloodBankRoute.POST(makeReq("/api/ops/blood-bank", "POST", {})) },
+  { file: "ops/blood-bank/[id]/issue/route.ts", method: "POST", access: "wards:manage", call: () => opsBloodBankIssueRoute.POST(makeReq("/api/ops/blood-bank/test_id/issue", "POST", {}), idCtx()) },
+  { file: "ops/ambulances/route.ts", method: "GET", access: "wards:read", call: () => opsAmbulancesRoute.GET() },
+  { file: "ops/ambulances/route.ts", method: "POST", access: "wards:manage", call: () => opsAmbulancesRoute.POST(makeReq("/api/ops/ambulances", "POST", {})) },
+  { file: "ops/ambulances/dispatch/route.ts", method: "POST", access: "wards:manage", call: () => opsAmbulanceDispatchRoute.POST(makeReq("/api/ops/ambulances/dispatch", "POST", {})) },
 ];
 
 const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
@@ -486,6 +547,30 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "hic/mental-health/grants/route.ts": hicMhGrantsRoute,
   "hic/mental-health/assessments/route.ts": hicMhAssessmentsRoute,
   "interoperability/fhir/patient/[id]/route.ts": fhirPatientRoute,
+  "pharmacy/catalog/route.ts": pharmacyCatalogRoute,
+  "pharmacy/batches/route.ts": pharmacyBatchesRoute,
+  "pharmacy/batches/[id]/recall/route.ts": pharmacyBatchRecallRoute,
+  "pharmacy/purchase-orders/route.ts": pharmacyPoRoute,
+  "pharmacy/purchase-orders/[id]/receive/route.ts": pharmacyPoReceiveRoute,
+  "pharmacy/dispenses/route.ts": pharmacyDispensesRoute,
+  "lab/tests/route.ts": labTestsRoute,
+  "lab/orders/route.ts": labOrdersRoute,
+  "lab/orders/[id]/status/route.ts": labOrderStatusRoute,
+  "lab/orders/[id]/results/route.ts": labOrderResultsRoute,
+  "lab/orders/[id]/ack-critical/route.ts": labOrderAckCriticalRoute,
+  "billing/tariffs/route.ts": billingTariffsRoute,
+  "billing/claims/route.ts": billingClaimsRoute,
+  "billing/claims/[id]/transition/route.ts": billingClaimTransitionRoute,
+  "billing/cash-shifts/route.ts": billingCashShiftsRoute,
+  "billing/cash-shifts/[id]/close/route.ts": billingCashShiftCloseRoute,
+  "telemedicine/sessions/route.ts": telemedicineSessionsRoute,
+  "telemedicine/sessions/[id]/transition/route.ts": telemedicineSessionTransitionRoute,
+  "portal/preview/route.ts": portalPreviewRoute,
+  "ops/ot/route.ts": opsOtRoute,
+  "ops/blood-bank/route.ts": opsBloodBankRoute,
+  "ops/blood-bank/[id]/issue/route.ts": opsBloodBankIssueRoute,
+  "ops/ambulances/route.ts": opsAmbulancesRoute,
+  "ops/ambulances/dispatch/route.ts": opsAmbulanceDispatchRoute,
 };
 
 function collectRouteFiles(dir: string): string[] {
@@ -606,7 +691,7 @@ const ROLE_ACTORS: Record<UserRole, AuthenticatedUser> = {
   },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (153 HTTP handlers × Unauth / 8 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (190 HTTP handlers × Unauth / 8 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -633,7 +718,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (153 HTTP handlers ×
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(153);
+    expect(matrixPairs).toHaveLength(190);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",

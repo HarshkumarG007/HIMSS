@@ -93,6 +93,10 @@ export function buildFhirR4PatientBundle(input: {
   patient: FhirPatientInput;
   allergies: readonly FhirAllergyInput[];
   vitals: readonly FhirVitalInput[];
+  encounters?: ReadonlyArray<{ id: string; startedAt: Date; status: string; department?: string }>;
+  medications?: ReadonlyArray<{ id: string; name: string; dosage: string; status: string }>;
+  diagnosticReports?: ReadonlyArray<{ id: string; code: string; name: string; loincCode?: string | null; status: string; issuedAt: Date }>;
+  documents?: ReadonlyArray<{ id: string; title: string; category: string; mimeType: string; sha256Hex: string }>;
   generatedAt?: Date;
 }): FhirR4Bundle {
   const timestamp = (input.generatedAt ?? new Date()).toISOString();
@@ -260,6 +264,58 @@ export function buildFhirR4PatientBundle(input: {
       { fullUrl: patientRef, resource: patientResource },
       ...allergyEntries,
       ...observationEntries,
+      ...(input.encounters ?? []).map((enc) => ({
+        fullUrl: `urn:uuid:enc-${enc.id}`,
+        resource: {
+          resourceType: "Encounter",
+          id: enc.id,
+          status: enc.status === "COMPLETED" ? "finished" : "in-progress",
+          class: { system: "http://terminology.hl7.org/CodeSystem/v3-ActCode", code: "AMB" },
+          subject: { reference: patientRef },
+          period: { start: enc.startedAt.toISOString() },
+          ...(enc.department ? { serviceType: { text: enc.department } } : {}),
+        },
+      })),
+      ...(input.medications ?? []).map((med) => ({
+        fullUrl: `urn:uuid:med-${med.id}`,
+        resource: {
+          resourceType: "MedicationRequest",
+          id: med.id,
+          status: med.status === "ACTIVE" ? "active" : "stopped",
+          intent: "order",
+          medicationCodeableConcept: { text: med.name },
+          subject: { reference: patientRef },
+          dosageInstruction: [{ text: med.dosage }],
+        },
+      })),
+      ...(input.diagnosticReports ?? []).map((rep) => ({
+        fullUrl: `urn:uuid:diag-${rep.id}`,
+        resource: {
+          resourceType: "DiagnosticReport",
+          id: rep.id,
+          status: rep.status === "VERIFIED" ? "final" : "preliminary",
+          code: {
+            coding: [
+              ...(rep.loincCode ? [{ system: "http://loinc.org", code: rep.loincCode, display: rep.name }] : []),
+              { system: "urn:himss:lab", code: rep.code, display: rep.name },
+            ],
+          },
+          subject: { reference: patientRef },
+          issued: rep.issuedAt.toISOString(),
+        },
+      })),
+      ...(input.documents ?? []).map((doc) => ({
+        fullUrl: `urn:uuid:doc-${doc.id}`,
+        resource: {
+          resourceType: "DocumentReference",
+          id: doc.id,
+          status: "current",
+          type: { text: doc.category },
+          subject: { reference: patientRef },
+          description: doc.title,
+          content: [{ attachment: { contentType: doc.mimeType, hash: doc.sha256Hex } }],
+        },
+      })),
     ],
   };
 }

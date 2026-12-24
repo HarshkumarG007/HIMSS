@@ -75,6 +75,11 @@ describe("Track 3 / T3.4 — facility-fetch synchronous mount interceptor & head
         useEffect: (cb: () => void) => {
           pendingEffects.push(cb);
         },
+        useSyncExternalStore: <T,>(
+          _subscribe: (onStoreChange: () => void) => () => void,
+          getSnapshot: () => T,
+          getServerSnapshot?: () => T
+        ) => (getServerSnapshot ? getServerSnapshot() : getSnapshot()),
       };
     });
 

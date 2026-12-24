@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Activity,
   BedDouble,
@@ -10,8 +10,12 @@ import {
   CalendarClock,
   CalendarRange,
   ClipboardCheck,
+  Coins,
   FileBarChart2,
+  FileCode2,
   FileText,
+  FlaskConical,
+  Globe,
   HeartPulse,
   Hospital,
   KeyRound,
@@ -19,11 +23,15 @@ import {
   ListOrdered,
   ListPlus,
   Menu,
+  Pill,
   ReceiptIndianRupee,
   ShieldAlert,
+  Siren,
   Stethoscope,
+  UserCheck,
   UserCog,
   Users,
+  Video,
   X,
 } from "lucide-react";
 import type { AuthenticatedUser } from "@/lib/rbac";
@@ -33,6 +41,7 @@ import {
   registerFacilityFetchMount,
   subscribeFacilityContextChanged,
 } from "@/lib/facility-fetch";
+import { staffNavLabel, type StaffLang } from "@/lib/i18n/staff";
 import { LogoutButton } from "./LogoutButton";
 import { StatusBadge } from "./StatusBadge";
 
@@ -54,19 +63,47 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/waitlist", label: "Waitlist", roles: ["ADMIN", "RECEPTION"], icon: ListPlus },
   { href: "/scheduling", label: "Schedule & Capacity", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE"], icon: CalendarRange },
   { href: "/consultations", label: "Consultations", roles: ["ADMIN", "DOCTOR", "NURSE", "PHARMACIST"], icon: Stethoscope },
+  { href: "/pharmacy", label: "Pharmacy", roles: ["ADMIN", "DOCTOR", "NURSE", "PHARMACIST"], icon: Pill },
+  { href: "/lab", label: "Laboratory (LIS)", roles: ["ADMIN", "DOCTOR", "NURSE", "LAB_TECH"], icon: FlaskConical },
   { href: "/hic", label: "Holistic Care", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: HeartPulse },
+  { href: "/telemedicine", label: "Telemedicine", roles: ["ADMIN", "DOCTOR", "NURSE"], icon: Video },
+  { href: "/portal", label: "Patient Portal", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE", "PHARMACIST", "LAB_TECH", "BILLING_CLERK"], icon: UserCheck },
   { href: "/admissions", label: "IPD Admissions", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE", "LAB_TECH", "BILLING_CLERK"], icon: Hospital },
   { href: "/wards", label: "Wards & Beds", roles: ["ADMIN", "RECEPTION", "NURSE"], icon: BedDouble },
+  { href: "/operations", label: "OT, Blood & Ambulance", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE"], icon: Siren },
   { href: "/billing", label: "Billing & Payments", roles: ["ADMIN", "RECEPTION", "BILLING_CLERK"], icon: ReceiptIndianRupee },
+  { href: "/billing/masters", label: "Tariffs & TPA", roles: ["ADMIN", "RECEPTION", "BILLING_CLERK"], icon: Coins },
   { href: "/discharges", label: "Discharges", roles: ["ADMIN", "RECEPTION"], icon: ClipboardCheck },
   { href: "/reports", label: "Reports", roles: ["ADMIN", "RECEPTION", "BILLING_CLERK"], icon: FileBarChart2 },
   { href: "/doctors", label: "Doctors", roles: ["ADMIN"], icon: FileText },
   { href: "/users", label: "Users", roles: ["ADMIN"], icon: UserCog },
   { href: "/audit-logs", label: "Audit Logs", roles: ["ADMIN", "PRIVACY_OFFICER"], icon: ShieldAlert },
+  { href: "/settings/abdm", label: "ABDM / FHIR Sandbox", roles: ["ADMIN", "DOCTOR"], icon: FileCode2 },
   { href: "/settings/security", label: "Security (MFA)", roles: ALL_USER_ROLES, icon: KeyRound },
 ];
 
 const FACILITY_BROADCAST_CHANNEL = "himss-facility-context";
+const STAFF_LANG_STORAGE_KEY = "himss-staff-lang";
+const STAFF_LANG_EVENT = "himss-staff-lang-change";
+
+function subscribeStaffLang(onStoreChange: () => void) {
+  if (typeof window === "undefined") return () => {};
+  const handler = () => onStoreChange();
+  window.addEventListener("storage", handler);
+  window.addEventListener(STAFF_LANG_EVENT, handler);
+  return () => {
+    window.removeEventListener("storage", handler);
+    window.removeEventListener(STAFF_LANG_EVENT, handler);
+  };
+}
+
+function getStaffLangSnapshot(): StaffLang {
+  try {
+    return window.localStorage.getItem(STAFF_LANG_STORAGE_KEY) === "HI" ? "HI" : "EN";
+  } catch {
+    return "EN";
+  }
+}
 
 export function AppShell({
   user,
@@ -79,6 +116,11 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const staffLang = useSyncExternalStore<StaffLang>(
+    subscribeStaffLang,
+    getStaffLangSnapshot,
+    () => "EN"
+  );
   const [switchingFacility, setSwitchingFacility] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [staleFacilityBanner, setStaleFacilityBanner] = useState<string | null>(null);
@@ -96,6 +138,16 @@ export function AppShell({
     }
     return true;
   });
+
+  function toggleStaffLang() {
+    const next: StaffLang = staffLang === "EN" ? "HI" : "EN";
+    try {
+      window.localStorage.setItem(STAFF_LANG_STORAGE_KEY, next);
+      window.dispatchEvent(new Event(STAFF_LANG_EVENT));
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   useEffect(() => {
     if (!tabFacilityId) return;
@@ -215,7 +267,9 @@ export function AppShell({
                 active ? "text-teal-700" : "text-slate-400"
               }`}
             />
-            <span className={compact ? "sr-only" : undefined}>{item.label}</span>
+            <span className={compact ? "sr-only" : undefined}>
+              {staffNavLabel(staffLang, item.href, item.label)}
+            </span>
           </Link>
         );
       })}
@@ -352,6 +406,15 @@ export function AppShell({
               <p className="text-xs text-slate-500">{user.email}</p>
             </div>
             <StatusBadge status={user.role} />
+            <button
+              type="button"
+              onClick={toggleStaffLang}
+              aria-label="Toggle navigation language English / Hindi"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <Globe className="h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
+              {staffLang === "EN" ? "हिंदी" : "EN"}
+            </button>
             <LogoutButton />
           </div>
         </header>

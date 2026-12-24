@@ -355,6 +355,22 @@ model Organization {
   patientConditions    PatientCondition[]
   activeMedications    ActiveMedication[]
   patientDocuments     PatientDocument[]
+  medicationsCatalog   MedicationCatalog[]
+  pharmacyBatches      PharmacyBatch[]
+  purchaseOrders       PurchaseOrder[]
+  goodsReceipts        GoodsReceipt[]
+  pharmacyDispenses    PharmacyDispense[]
+  labTestCatalog       LabTestCatalog[]
+  labOrders            LabOrder[]
+  labResults           LabResult[]
+  tariffItems          TariffItem[]
+  insuranceClaims      InsuranceClaim[]
+  cashDrawerShifts     CashDrawerShift[]
+  teleconsultSessions  TeleconsultSession[]
+  otBookings           OtBooking[]
+  bloodUnits           BloodUnit[]
+  ambulanceUnits       AmbulanceUnit[]
+  ambulanceDispatches  AmbulanceDispatch[]
 }
 
 model Facility {
@@ -420,6 +436,22 @@ model Facility {
   patientConditions    PatientCondition[]
   activeMedications    ActiveMedication[]
   patientDocuments     PatientDocument[]
+  medicationsCatalog   MedicationCatalog[]
+  pharmacyBatches      PharmacyBatch[]
+  purchaseOrders       PurchaseOrder[]
+  goodsReceipts        GoodsReceipt[]
+  pharmacyDispenses    PharmacyDispense[]
+  labTestCatalog       LabTestCatalog[]
+  labOrders            LabOrder[]
+  labResults           LabResult[]
+  tariffItems          TariffItem[]
+  insuranceClaims      InsuranceClaim[]
+  cashDrawerShifts     CashDrawerShift[]
+  teleconsultSessions  TeleconsultSession[]
+  otBookings           OtBooking[]
+  bloodUnits           BloodUnit[]
+  ambulanceUnits       AmbulanceUnit[]
+  ambulanceDispatches  AmbulanceDispatch[]
 
   @@unique([organizationId, code])
   @@index([organizationId, active])
@@ -530,6 +562,22 @@ model User {
   recordedConditions         PatientCondition[]        @relation("PatientConditionAuthor")
   recordedActiveMeds         ActiveMedication[]        @relation("ActiveMedicationAuthor")
   uploadedPatientDocs        PatientDocument[]         @relation("PatientDocumentUploader")
+  createdMedications         MedicationCatalog[]       @relation("MedicationCatalogAuthor")
+  recalledBatches            PharmacyBatch[]           @relation("PharmacyBatchRecaller")
+  createdPurchaseOrders      PurchaseOrder[]           @relation("PurchaseOrderCreator")
+  receivedPurchaseOrders     PurchaseOrder[]           @relation("PurchaseOrderReceiver")
+  recordedGoodsReceipts      GoodsReceipt[]            @relation("GoodsReceiptReceiver")
+  performedDispenses         PharmacyDispense[]        @relation("PharmacyDispenseActor")
+  createdLabTests            LabTestCatalog[]          @relation("LabTestCreator")
+  orderedLabOrders           LabOrder[]                @relation("LabOrderDoctor")
+  collectedLabOrders         LabOrder[]                @relation("LabOrderCollector")
+  verifiedLabOrders          LabOrder[]                @relation("LabOrderVerifier")
+  ackedCriticalLabOrders     LabOrder[]                @relation("LabOrderCriticalAck")
+  enteredLabResults          LabResult[]               @relation("LabResultAuthor")
+  createdTariffs             TariffItem[]              @relation("TariffCreator")
+  createdClaims              InsuranceClaim[]          @relation("ClaimCreator")
+  openedCashShifts           CashDrawerShift[]         @relation("CashShiftOperator")
+  closedCashShifts           CashDrawerShift[]         @relation("CashShiftCloser")
 
   @@index([role, active])
 }
@@ -573,6 +621,8 @@ model Doctor {
   credentials        PractitionerCredential[]
   targetReferrals    CareReferral[]           @relation("ReferralTargetDoctor")
   groupSessions      GroupSession[]
+  teleconsults       TeleconsultSession[]
+  otBookings         OtBooking[]
   mentalHealthNotes  MentalHealthNote[]
 
   @@unique([facilityId, userId])
@@ -627,6 +677,12 @@ model Patient {
   conditions      PatientCondition[]
   activeMeds      ActiveMedication[]
   documents       PatientDocument[]
+  dispenses       PharmacyDispense[]
+  labOrders       LabOrder[]
+  teleconsults    TeleconsultSession[]
+  otBookings      OtBooking[]
+  reservedBlood   BloodUnit[]
+  ambulanceTrips  AmbulanceDispatch[]
 
   @@unique([organizationId, uhid])
   @@index([organizationId, facilityId, createdAt(sort: Desc)])
@@ -831,8 +887,9 @@ model Bill {
   patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
   admission    Admission?   @relation(fields: [admissionId], references: [id], onDelete: Restrict)
   appointment  Appointment? @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
-  items        BillItem[]
-  payments     Payment[]
+  items           BillItem[]
+  payments        Payment[]
+  insuranceClaims InsuranceClaim[]
 
   @@unique([facilityId, billNumber])
   @@index([organizationId, facilityId, createdAt(sort: Desc)])
@@ -2076,4 +2133,543 @@ model PatientDocument {
 
   @@unique([organizationId, facilityId, storageKey], map: "PatDoc_org_fac_key_key")
   @@index([organizationId, facilityId, patientId, category], map: "PatDoc_org_fac_pat_cat_idx")
+}
+
+// =====================================================================
+// Slice 6 — Pharmacy & Inventory Intelligence (FEFO + Allergy Gate)
+// =====================================================================
+
+enum DrugSchedule {
+  NONE
+  H
+  H1
+  X
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  ORDERED
+  RECEIVED
+  CANCELLED
+}
+
+model MedicationCatalog {
+  id             String       @id @default(cuid())
+  organizationId String
+  facilityId     String
+  code           String
+  genericName    String
+  brandName      String?
+  dosageForm     String
+  strength       String
+  drugSchedule   DrugSchedule @default(NONE)
+  gstRateBps     Int          @default(500)
+  mrpPaise       Int
+  reorderLevel   Int          @default(10)
+  active         Boolean      @default(true)
+  createdById    String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization  Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility      Facility           @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  createdBy     User               @relation("MedicationCatalogAuthor", fields: [createdById], references: [id], onDelete: Restrict)
+  batches       PharmacyBatch[]
+  goodsReceipts GoodsReceipt[]
+  dispenses     PharmacyDispense[]
+
+  @@unique([organizationId, facilityId, code], map: "MedCat_org_fac_code_key")
+  @@index([organizationId, facilityId, active, genericName], map: "MedCat_org_fac_act_name_idx")
+}
+
+model PharmacyBatch {
+  id             String    @id @default(cuid())
+  organizationId String
+  facilityId     String
+  medicationId   String
+  batchNumber    String
+  expiryDate     DateTime
+  quantityOnHand Int       @default(0)
+  unitCostPaise  Int
+  mrpPaise       Int
+  supplierName   String?
+  recallLocked   Boolean   @default(false)
+  recallReason   String?
+  recalledAt     DateTime?
+  recalledById   String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization  Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility      Facility           @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  medication    MedicationCatalog  @relation(fields: [medicationId], references: [id], onDelete: Restrict)
+  recalledBy    User?              @relation("PharmacyBatchRecaller", fields: [recalledById], references: [id], onDelete: SetNull)
+  goodsReceipts GoodsReceipt[]
+  dispenses     PharmacyDispense[]
+
+  @@unique([organizationId, facilityId, medicationId, batchNumber], map: "PharmBatch_org_fac_med_lot_key")
+  @@index([organizationId, facilityId, medicationId, expiryDate], map: "PharmBatch_fefo_idx")
+}
+
+model PurchaseOrder {
+  id                  String              @id @default(cuid())
+  organizationId      String
+  facilityId          String
+  poNumber            String
+  supplierName        String
+  status              PurchaseOrderStatus @default(DRAFT)
+  totalEstimatedPaise Int                 @default(0)
+  notes               String?
+  createdById         String
+  receivedById        String?
+  receivedAt          DateTime?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility      Facility       @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  createdBy     User           @relation("PurchaseOrderCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  receivedBy    User?          @relation("PurchaseOrderReceiver", fields: [receivedById], references: [id], onDelete: SetNull)
+  goodsReceipts GoodsReceipt[]
+
+  @@unique([organizationId, facilityId, poNumber], map: "PurOrd_org_fac_num_key")
+  @@index([organizationId, facilityId, status, createdAt], map: "PurOrd_org_fac_stat_idx")
+}
+
+model GoodsReceipt {
+  id               String   @id @default(cuid())
+  organizationId   String
+  facilityId       String
+  purchaseOrderId  String?
+  medicationId     String
+  batchId          String
+  quantityReceived Int
+  unitCostPaise    Int
+  invoiceNumber    String?
+  receivedById     String
+  createdAt        DateTime @default(now())
+
+  organization  Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility      Facility          @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  purchaseOrder PurchaseOrder?    @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+  medication    MedicationCatalog @relation(fields: [medicationId], references: [id], onDelete: Restrict)
+  batch         PharmacyBatch     @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  receivedBy    User              @relation("GoodsReceiptReceiver", fields: [receivedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, createdAt], map: "GoodsRec_org_fac_dt_idx")
+}
+
+model PharmacyDispense {
+  id                    String   @id @default(cuid())
+  organizationId        String
+  facilityId            String
+  dispenseNumber        String
+  patientId             String
+  consultationId        String?
+  prescriptionRef       String?
+  medicationId          String
+  batchId               String
+  quantityDispensed     Int
+  unitMrpPaise          Int
+  lineTotalPaise        Int
+  allergyConflictAcked  Boolean  @default(false)
+  allergyConflictReason String?
+  dispensedById         String
+  createdAt             DateTime @default(now())
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility          @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient           @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  medication   MedicationCatalog @relation(fields: [medicationId], references: [id], onDelete: Restrict)
+  batch        PharmacyBatch     @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  dispensedBy  User              @relation("PharmacyDispenseActor", fields: [dispensedById], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, facilityId, dispenseNumber], map: "PharmDisp_org_fac_num_key")
+  @@index([organizationId, facilityId, patientId, createdAt], map: "PharmDisp_org_fac_pat_idx")
+}
+
+// =====================================================================
+// Slice 7 — Laboratory / LIS & Diagnostics (Immutable Results + Critical Ack)
+// =====================================================================
+
+enum LabOrderStatus {
+  ORDERED
+  COLLECTED
+  IN_PROCESS
+  RESULTED
+  VERIFIED
+  CANCELLED
+}
+
+enum LabPriority {
+  ROUTINE
+  URGENT
+  STAT
+}
+
+enum LabInterpretation {
+  NORMAL
+  ABNORMAL
+  CRITICAL
+}
+
+model LabTestCatalog {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  facilityId         String
+  code               String
+  loincCode          String?
+  name               String
+  sampleType         String
+  referenceRangeText String?
+  unit               String?
+  numericLow         Float?
+  numericHigh        Float?
+  criticalLow        Float?
+  criticalHigh       Float?
+  pricePaise         Int
+  tatTargetMinutes   Int      @default(240)
+  active             Boolean  @default(true)
+  createdById        String
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  createdBy    User         @relation("LabTestCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  orders       LabOrder[]
+
+  @@unique([organizationId, facilityId, code], map: "LabTest_org_fac_code_key")
+  @@index([organizationId, facilityId, active, name], map: "LabTest_org_fac_act_name_idx")
+}
+
+model LabOrder {
+  id                String         @id @default(cuid())
+  organizationId    String
+  facilityId        String
+  accessionNumber   String
+  patientId         String
+  testId            String
+  orderedById       String
+  status            LabOrderStatus @default(ORDERED)
+  priority          LabPriority    @default(ROUTINE)
+  clinicalNotes     String?
+  collectedAt       DateTime?
+  collectedById     String?
+  verifiedAt        DateTime?
+  verifiedById      String?
+  hasCriticalResult Boolean        @default(false)
+  criticalAckedAt   DateTime?
+  criticalAckedById String?
+  criticalAckNote   String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  organization    Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility        Facility       @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient         Patient        @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  test            LabTestCatalog @relation(fields: [testId], references: [id], onDelete: Restrict)
+  orderedBy       User           @relation("LabOrderDoctor", fields: [orderedById], references: [id], onDelete: Restrict)
+  collectedBy     User?          @relation("LabOrderCollector", fields: [collectedById], references: [id], onDelete: SetNull)
+  verifiedBy      User?          @relation("LabOrderVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  criticalAckedBy User?          @relation("LabOrderCriticalAck", fields: [criticalAckedById], references: [id], onDelete: SetNull)
+  results         LabResult[]
+
+  @@unique([organizationId, facilityId, accessionNumber], map: "LabOrd_org_fac_acc_key")
+  @@index([organizationId, facilityId, status, createdAt], map: "LabOrd_org_fac_stat_idx")
+}
+
+model LabResult {
+  id                 String            @id @default(cuid())
+  organizationId     String
+  facilityId         String
+  labOrderId         String
+  version            Int               @default(1)
+  supersedesResultId String?
+  numericValue       Float?
+  textValue          String
+  unit               String?
+  interpretation     LabInterpretation @default(NORMAL)
+  amendmentReason    String?
+  enteredById        String
+  createdAt          DateTime          @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  labOrder     LabOrder     @relation(fields: [labOrderId], references: [id], onDelete: Restrict)
+  supersedes   LabResult?   @relation("LabResultChain", fields: [supersedesResultId], references: [id], onDelete: Restrict)
+  amendments   LabResult[]  @relation("LabResultChain")
+  enteredBy    User         @relation("LabResultAuthor", fields: [enteredById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, labOrderId, version], map: "LabRes_org_fac_ord_ver_idx")
+}
+
+// =====================================================================
+// Slice 8 — Tariff Master, TPA/Insurance Claims & Shift Cash-Drawer
+// =====================================================================
+
+enum InsuranceClaimStatus {
+  PRE_AUTH
+  SUBMITTED
+  QUERY_RAISED
+  APPROVED
+  REJECTED
+  SETTLED
+}
+
+enum CashShiftStatus {
+  OPEN
+  CLOSED
+}
+
+model TariffItem {
+  id             String           @id @default(cuid())
+  organizationId String
+  facilityId     String
+  code           String
+  category       BillItemCategory
+  description    String
+  hsnSacCode     String?
+  unitPricePaise Int
+  gstRateBps     Int              @default(500)
+  active         Boolean          @default(true)
+  createdById    String
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  createdBy    User         @relation("TariffCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, facilityId, code], map: "Tariff_org_fac_code_key")
+  @@index([organizationId, facilityId, active, category], map: "Tariff_org_fac_act_cat_idx")
+}
+
+model InsuranceClaim {
+  id             String               @id @default(cuid())
+  organizationId String
+  facilityId     String
+  claimNumber    String
+  billId         String
+  tpaName        String
+  schemeName     String?
+  policyNumber   String
+  status         InsuranceClaimStatus @default(PRE_AUTH)
+  requestedPaise Int
+  approvedPaise  Int                  @default(0)
+  settledPaise   Int                  @default(0)
+  remarks        String?
+  createdById    String
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  bill         Bill         @relation(fields: [billId], references: [id], onDelete: Restrict)
+  createdBy    User         @relation("ClaimCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, facilityId, claimNumber], map: "InsClaim_org_fac_num_key")
+  @@index([organizationId, facilityId, status, createdAt], map: "InsClaim_org_fac_stat_idx")
+}
+
+model CashDrawerShift {
+  id                String          @id @default(cuid())
+  organizationId    String
+  facilityId        String
+  shiftNumber       String
+  operatorUserId    String
+  status            CashShiftStatus @default(OPEN)
+  openingFloatPaise Int             @default(0)
+  expectedCashPaise Int             @default(0)
+  countedCashPaise  Int?
+  variancePaise     Int?
+  varianceNote      String?
+  openedAt          DateTime        @default(now())
+  closedAt          DateTime?
+  closedById        String?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  operator     User         @relation("CashShiftOperator", fields: [operatorUserId], references: [id], onDelete: Restrict)
+  closedBy     User?        @relation("CashShiftCloser", fields: [closedById], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, facilityId, shiftNumber], map: "CashShift_org_fac_num_key")
+  @@index([organizationId, facilityId, status, openedAt], map: "CashShift_org_fac_stat_idx")
+}
+
+// =====================================================================
+// Slice 9 — Telemedicine Consult Prep (Zero-Cost BYO-Video / TPG 2020)
+// =====================================================================
+
+enum TeleconsultStatus {
+  SCHEDULED
+  CONSENTED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model TeleconsultSession {
+  id                  String            @id @default(cuid())
+  organizationId      String
+  facilityId          String
+  patientId           String
+  doctorId            String
+  status              TeleconsultStatus @default(SCHEDULED)
+  meetingUrl          String?
+  patientConsentGiven Boolean           @default(false)
+  identityVerified    Boolean           @default(false)
+  guidelinesChecked   Boolean           @default(false)
+  notes               String?
+  startedAt           DateTime?
+  endedAt             DateTime?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor       Doctor       @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, status, createdAt], map: "TeleCons_org_fac_stat_idx")
+}
+
+// =====================================================================
+// Slice 10 — Advanced Hospital Ops (OT, Blood Bank, Ambulance Dispatch)
+// =====================================================================
+
+enum OtBookingStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum BloodGroup {
+  A_POS
+  A_NEG
+  B_POS
+  B_NEG
+  AB_POS
+  AB_NEG
+  O_POS
+  O_NEG
+}
+
+enum BloodComponent {
+  WHOLE
+  PRBC
+  FFP
+  PLATELETS
+}
+
+enum BloodUnitStatus {
+  AVAILABLE
+  RESERVED
+  ISSUED
+  DISCARDED
+  EXPIRED
+}
+
+enum AmbulanceStatus {
+  AVAILABLE
+  DISPATCHED
+  MAINTENANCE
+}
+
+enum DispatchStatus {
+  DISPATCHED
+  ARRIVED
+  COMPLETED
+  CANCELLED
+}
+
+model OtBooking {
+  id                 String          @id @default(cuid())
+  organizationId     String
+  facilityId         String
+  otRoom             String
+  patientId          String
+  surgeonId          String
+  procedureName      String
+  scheduledStart     DateTime
+  scheduledEnd       DateTime
+  status             OtBookingStatus @default(SCHEDULED)
+  whoChecklistPassed Boolean         @default(false)
+  notes              String?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  surgeon      Doctor       @relation(fields: [surgeonId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, otRoom, scheduledStart], map: "OtBook_org_fac_room_idx")
+}
+
+model BloodUnit {
+  id                   String          @id @default(cuid())
+  organizationId       String
+  facilityId           String
+  bagNumber            String
+  bloodGroup           BloodGroup
+  component            BloodComponent
+  expiryDate           DateTime
+  status               BloodUnitStatus @default(AVAILABLE)
+  reservedForPatientId String?
+  issuedAt             DateTime?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility           Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  reservedForPatient Patient?     @relation(fields: [reservedForPatientId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, facilityId, bagNumber], map: "BloodUnit_org_fac_bag_key")
+  @@index([organizationId, facilityId, status, bloodGroup], map: "BloodUnit_org_fac_stat_grp_idx")
+}
+
+model AmbulanceUnit {
+  id            String          @id @default(cuid())
+  organizationId String
+  facilityId    String
+  vehicleNumber String
+  driverName    String
+  contactPhone  String
+  status        AmbulanceStatus @default(AVAILABLE)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility            @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  dispatches   AmbulanceDispatch[]
+
+  @@unique([organizationId, facilityId, vehicleNumber], map: "AmbUnit_org_fac_veh_key")
+}
+
+model AmbulanceDispatch {
+  id             String         @id @default(cuid())
+  organizationId String
+  facilityId     String
+  dispatchNumber String
+  ambulanceId    String
+  patientId      String?
+  destination    String
+  reason         String
+  status         DispatchStatus @default(DISPATCHED)
+  dispatchedAt   DateTime       @default(now())
+  completedAt    DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility      @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  ambulance    AmbulanceUnit @relation(fields: [ambulanceId], references: [id], onDelete: Restrict)
+  patient      Patient?      @relation(fields: [patientId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, facilityId, dispatchNumber], map: "AmbDisp_org_fac_num_key")
+  @@index([organizationId, facilityId, status, dispatchedAt], map: "AmbDisp_org_fac_stat_idx")
 }
