@@ -40,13 +40,39 @@ describe("Track 1 (ADR-033) — Zero-PHI PWA Shell & Tauri 2 Hardening Checks", 
     expect(caps.permissions).toEqual(["core:default"]);
   });
 
-  it("provides on-prem PostgreSQL 18 Docker Compose without published DB port 5432", () => {
+  it("provides on-prem PostgreSQL 18 Docker Compose without published DB port 5432 and pins base image digests", () => {
     const compose = fs.readFileSync(
       path.resolve(process.cwd(), "deploy/onprem/compose.onprem.yml"),
       "utf8"
     );
-    expect(compose).toContain("postgres:18-alpine");
+    expect(compose).toContain("postgres:18-alpine@sha256:");
+    expect(compose).toContain("caddy:2-alpine@sha256:");
     expect(compose).not.toContain("5432:5432");
     expect(compose).toContain("internal: true");
+
+    const dockerfile = fs.readFileSync(
+      path.resolve(process.cwd(), "deploy/onprem/Dockerfile.onprem"),
+      "utf8"
+    );
+    const fromLines = dockerfile.split(/\r?\n/).filter((l) => l.startsWith("FROM "));
+    expect(fromLines.length).toBeGreaterThanOrEqual(3);
+    for (const line of fromLines) {
+      expect(line).toMatch(/@sha256:[0-9a-f]{64}/);
+    }
+  });
+
+  it("mounts ServiceWorkerRegistrar in RootLayout to register /sw.js only over HTTPS or localhost", () => {
+    const layout = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/layout.tsx"),
+      "utf8"
+    );
+    expect(layout).toContain("ServiceWorkerRegistrar");
+
+    const registrar = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/ServiceWorkerRegistrar.tsx"),
+      "utf8"
+    );
+    expect(registrar).toContain('register("/sw.js"');
+    expect(registrar).toContain('protocol !== "https:"');
   });
 });
