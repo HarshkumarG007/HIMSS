@@ -65,7 +65,12 @@ class TelemetryTracker:
                 text = msg.text
                 # Expected HTTP 4xx validation/block responses tested intentionally still emit browser resource logs;
                 # only track unexpected uncaught runtime/console errors or 500s.
-                if "status of 400" in text or "status of 401" in text or "status of 409" in text:
+                if (
+                    "status of 400" in text
+                    or "status of 401" in text
+                    or "status of 403" in text
+                    or "status of 409" in text
+                ):
                     return
                 self.console_errors.append(f"[{page.url}] {text}")
 
@@ -771,6 +776,28 @@ def run_suite() -> None:
                 state="visible", timeout=TIMEOUT_MS
             )
             page.get_by_text(re.compile(r"WebCrypto Verified \(\d+ records\)")).wait_for(
+                state="visible", timeout=TIMEOUT_MS
+            )
+
+            # 3H. Holistic & Integrative Care (Phases 18-23): init 7 services, WCAG checks, ADMIN 403 on MH notes
+            log("3H. Verifying /hic/* interactive views, WCAG labels, and ADMIN 403 on MentalHealthNote...")
+            page.goto(f"{BASE_URL}/hic", wait_until="domcontentloaded")
+            wait_settled(page)
+            check_wcag_and_layout(page, "/hic", 1280, check_contrast=True)
+            page.get_by_role("button", name="Initialize Default 7 Services").click()
+            page.locator('[role="status"]').filter(
+                has_text=re.compile(r"Initialized 7 default", re.I)
+            ).first.wait_for(state="visible", timeout=TIMEOUT_MS)
+
+            for hic_route in ["/hic/nutrition", "/hic/wellness", "/hic/reviews"]:
+                page.goto(f"{BASE_URL}{hic_route}", wait_until="domcontentloaded")
+                wait_settled(page)
+                check_wcag_and_layout(page, hic_route, 1280, check_contrast=True)
+
+            page.goto(f"{BASE_URL}/hic/mental-health", wait_until="domcontentloaded")
+            wait_settled(page)
+            check_wcag_and_layout(page, "/hic/mental-health", 1280, check_contrast=True)
+            page.get_by_text(re.compile(r"Access restricted \(403\)")).wait_for(
                 state="visible", timeout=TIMEOUT_MS
             )
 

@@ -141,6 +141,16 @@ jobs:
           fi
           env -u DATABASE_URL -u PG_TEST_DATABASE_URL -u AUDIT_EXPORT_DATABASE_URL npm run audit:verify -- --dir /tmp/himss-audit-unsigned --allow-unsigned | grep -q "level=hash-chain-only"
 
+      - name: Verify practitioner credentials hygiene & disposable HIC Phases 18-22 rollback drill
+        run: |
+          npm run verify:credentials
+          node -e "const {Client}=require('pg');(async()=>{const c=new Client({connectionString:process.env.DATABASE_URL});await c.connect();await c.query('DROP DATABASE IF EXISTS himss_hic_rollback_ci');await c.query('CREATE DATABASE himss_hic_rollback_ci');await c.end();})().catch(e=>{console.error(e);process.exit(1);});"
+          ROLLBACK_URL="postgresql://postgres:postgres@localhost:5432/himss_hic_rollback_ci"
+          DATABASE_URL="$ROLLBACK_URL" npx prisma migrate deploy
+          DATABASE_URL="$ROLLBACK_URL" npm run verify:credentials
+          node -e "const fs=require('fs'),{Client}=require('pg');(async()=>{const c=new Client({connectionString:'postgresql://postgres:postgres@localhost:5432/himss_hic_rollback_ci'});await c.connect();await c.query(fs.readFileSync('prisma/sql/rollback-hic-phases-18-22.sql','utf8'));const r=await c.query(\"SELECT count(*)::int AS left_tbls FROM pg_tables WHERE schemaname='public' AND tablename IN ('PractitionerCredential','CareService','CareReferral','CareConsent','DietaryAssessment','CarePlan','CarePlanItem','PhysioYogaAssessment','GroupSession','GroupSessionAttendee','MentalHealthAccessGrant','MentalHealthNote','WellnessAssessment','CarePlanReview')\");const d=await c.query(\"SELECT count(*)::int AS left_cols FROM information_schema.columns WHERE table_schema='public' AND table_name='Doctor' AND column_name IN ('practitionerType','legacyGrandfathered','legacyGrandfatheredAt','legacyGrandfatheredUntil','legacyGrandfatheredApprovedById')\");console.log('HIC ROLLBACK DRILL OK:',{left_tbls:r.rows[0].left_tbls,left_cols:d.rows[0].left_cols});if(r.rows[0].left_tbls!==0||d.rows[0].left_cols!==0)process.exit(1);await c.end();})().catch(e=>{console.error(e);process.exit(1);});"
+          node -e "const {Client}=require('pg');(async()=>{const c=new Client({connectionString:process.env.DATABASE_URL});await c.connect();await c.query('DROP DATABASE IF EXISTS himss_hic_rollback_ci');await c.end();})().catch(e=>{console.error(e);process.exit(1);});"
+
   pg-staging:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
