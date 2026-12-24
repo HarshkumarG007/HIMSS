@@ -59,6 +59,20 @@ const REQUIRED_RLS_TABLES = [
   "UserMfaRecoveryCode",
   "MfaChallenge",
   "PasswordResetToken",
+  "PractitionerCredential",
+  "CareService",
+  "CareReferral",
+  "CareConsent",
+  "DietaryAssessment",
+  "CarePlan",
+  "CarePlanItem",
+  "PhysioYogaAssessment",
+  "GroupSession",
+  "GroupSessionAttendee",
+  "MentalHealthAccessGrant",
+  "MentalHealthNote",
+  "WellnessAssessment",
+  "CarePlanReview",
 ] as const;
 
 const APPEND_ONLY_TRIGGERS = [
@@ -75,6 +89,13 @@ const APPEND_ONLY_TRIGGERS = [
   "Payment:trg_payment_immutable",
   "Discharge:trg_discharge_immutable",
   "QueueEvent:trg_queue_event_immutable",
+  "DietaryAssessment:trg_dietaryassessment_immutable",
+  "CarePlan:trg_careplan_immutable",
+  "CarePlanItem:trg_careplanitem_immutable",
+  "PhysioYogaAssessment:trg_physioyogaassessment_immutable",
+  "MentalHealthNote:trg_mentalhealthnote_immutable",
+  "WellnessAssessment:trg_wellnessassessment_immutable",
+  "CarePlanReview:trg_careplanreview_immutable",
 ] as const;
 
 const APPEND_ONLY_TABLES = [
@@ -88,6 +109,13 @@ const APPEND_ONLY_TABLES = [
   "Payment",
   "Discharge",
   "QueueEvent",
+  "DietaryAssessment",
+  "CarePlan",
+  "CarePlanItem",
+  "PhysioYogaAssessment",
+  "MentalHealthNote",
+  "WellnessAssessment",
+  "CarePlanReview",
 ] as const;
 
 function assert(cond: unknown, message: string): asserts cond {
@@ -447,7 +475,7 @@ async function main() {
   assert(domainChecks.bad_notifications === 0n, `Corrupt NotificationDelivery state count=${domainChecks.bad_notifications}`);
   assert(domainChecks.cross_tenant_refs === 0n, `Cross-tenant FK mismatch count=${domainChecks.cross_tenant_refs}`);
 
-  // 5. ENABLE+FORCE RLS coverage on all 35 tenant tables
+  // 5. ENABLE+FORCE RLS coverage on all 55 tenant tables
   const [rlsRows, policyRows, triggerRows, himsAppRoleRows] = await Promise.all([
     prisma.$queryRaw<Array<{ relname: string; relrowsecurity: boolean; relforcerowsecurity: boolean }>>`
       SELECT c.relname::text AS relname, c.relrowsecurity, c.relforcerowsecurity

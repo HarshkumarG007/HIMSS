@@ -628,7 +628,7 @@ async function main() {
     );
   }
 
-  // R4 / Phase 17.3-B: Assert runtime hims_app holds zero UPDATE/DELETE/TRUNCATE on ALL 10 append-only ledgers
+  // R4 / Phase 17.3-B + HIC: Assert runtime hims_app holds zero UPDATE/DELETE/TRUNCATE on ALL 17 append-only ledgers
   const appMutGrants = await prisma.$queryRaw<
     Array<{ table_name: string; privilege_type: string }>
   >`
