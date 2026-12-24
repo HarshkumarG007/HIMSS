@@ -60,7 +60,10 @@ const HIC_MIGRATIONS = [
   "20270106000000_phase19_nutrition_dietetics",
   "20270107000000_phase20_yoga_naturopathy_physio",
   "20270108000000_phase21_22_mental_health_and_reviews",
+  "20270110000000_slice4_ehr_documents_lifecycle",
 ];
+
+const SLICE4_TABLES = ["PatientCondition", "ActiveMedication", "PatientDocument"];
 
 const MFA_TABLES = ["MfaChallenge", "UserMfaRecoveryCode", "UserMfaFactor"];
 const MFA_RPCS = [
@@ -194,8 +197,9 @@ async function runHicRoundTripDrill(adminUrl: string, base: URL) {
   appUrl.username = "hims_app";
   appUrl.password = "hims_app_ci_pass";
   const rollbackSql = readSql("prisma/sql/rollback-hic-phases-18-22.sql");
+  const slice4RollbackSql = readSql("prisma/sql/rollback-slice4-ehr-documents.sql");
 
-  console.log("=== Drill 1: HIC Phases 18-22 (#33-#36) Guards, Rollback & Forward Reapply ===");
+  console.log("=== Drill 1: Slice 4 (#38) + HIC Phases 18-22 (#33-#36) Guards, Rollback & Forward Reapply ===");
   await recreateDb(adminUrl, dbName);
   try {
     runCmd("npx", ["prisma", "migrate", "deploy"], { DATABASE_URL: dbUrl });
@@ -252,7 +256,21 @@ async function runHicRoundTripDrill(adminUrl: string, base: URL) {
         await appClient.end();
       }
 
-      // 1c. Execute guarded rollback with explicit opt-in GUC.
+      // Roll back Slice 4 (#38) first so total forced-RLS drops 58 -> 55.
+      await owner.query(slice4RollbackSql);
+      const s4Left = await owner.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM pg_tables WHERE schemaname='public' AND tablename = ANY($1)`,
+        [SLICE4_TABLES]
+      );
+      if (s4Left.rows[0].n !== 0) {
+        throw new Error(`Slice 4 rollback left ${s4Left.rows[0].n} table(s)`);
+      }
+      const forcedAfterS4 = await countForcedRlsTables(owner);
+      if (forcedAfterS4 !== 55) {
+        throw new Error(`Expected 55 forced-RLS tables post-Slice-4 rollback, got ${forcedAfterS4}`);
+      }
+
+      // 1c. Execute guarded HIC rollback with explicit opt-in GUC.
       await owner.query("SET hims.allow_hic_rollback = 'on'");
       try {
         await owner.query(rollbackSql);
@@ -284,11 +302,11 @@ async function runHicRoundTripDrill(adminUrl: string, base: URL) {
       if (forcedRlsAfter !== 41) {
         throw new Error(`Expected 41 remaining forced-RLS tables post-HIC rollback, got ${forcedRlsAfter}`);
       }
-      if (ledgerAfter.rows[0].n !== 36) {
-        throw new Error(`Expected SQL rollback to leave _prisma_migrations intact (36), got ${ledgerAfter.rows[0].n}`);
+      if (ledgerAfter.rows[0].n !== 38) {
+        throw new Error(`Expected SQL rollback to leave _prisma_migrations intact (38), got ${ledgerAfter.rows[0].n}`);
       }
       await assertHimsAppHardened(owner, "post-HIC-rollback");
-      console.log(`  PASS post-rollback: 0 HIC tables/cols/enums, 41 forced-RLS intact, ledger unchanged (36)`);
+      console.log(`  PASS post-rollback: 0 Slice4/HIC tables/cols/enums, 41 forced-RLS intact, ledger unchanged (38)`);
 
       // 1d. Reconcile disposable ledger rows & prove clean forward reapply.
       await owner.query(
@@ -305,7 +323,7 @@ async function runHicRoundTripDrill(adminUrl: string, base: URL) {
     runCmd("npm", ["run", "verify:privileges"], { DATABASE_URL: dbUrl });
     runCmd("npm", ["run", "verify:invariants"], { DATABASE_URL: dbUrl });
     runCmd("npm", ["run", "verify:credentials"], { DATABASE_URL: dbUrl });
-    console.log("  PASS forward reapply: 36 migrations + all 4 verifiers GREEN");
+    console.log("  PASS forward reapply: 38 migrations + all 4 verifiers GREEN");
   } finally {
     await dropDb(adminUrl, dbName);
   }
@@ -314,6 +332,8 @@ async function runHicRoundTripDrill(adminUrl: string, base: URL) {
 async function runTrack3RollbackDrill(adminUrl: string, base: URL) {
   const dbName = "himss_track3_rollback_ci";
   const dbUrl = dbUrlFor(base, dbName);
+  const slice4Sql = readSql("prisma/sql/rollback-slice4-ehr-documents.sql");
+  const slice3Sql = readSql("prisma/sql/rollback-slice3-roles.sql");
   const hicSql = readSql("prisma/sql/rollback-hic-phases-18-22.sql");
   const t32Sql = readSql("prisma/sql/rollback-track3-t32.sql");
   const t34Sql = readSql("prisma/sql/rollback-track3-t34.sql");
@@ -330,6 +350,8 @@ async function runTrack3RollbackDrill(adminUrl: string, base: URL) {
     const owner = new Client({ connectionString: dbUrl });
     await owner.connect();
     try {
+      await owner.query(slice4Sql);
+      await owner.query(slice3Sql);
       await owner.query(hicSql);
 
       // Roll back t32 (PasswordResetToken) & t34 (user_has_other_facility_membership).

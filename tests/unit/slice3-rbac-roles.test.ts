@@ -88,6 +88,9 @@ describe("Slice 3 — Granular UserRole & PRIVACY_OFFICER Isolation", () => {
       "hic:mental_health_read",
       "hic:mental_health_write",
       "hic:fhir_export",
+      "ehr:conditions_write",
+      "documents:read",
+      "documents:write",
     ] as const;
 
     for (const perm of forbiddenForPrivacyOfficer) {

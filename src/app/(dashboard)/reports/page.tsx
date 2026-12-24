@@ -8,6 +8,7 @@ import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { formatDateTime, formatInr } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SkeletonTable } from "@/components/LoadingSkeleton";
+import { OperationsIntelligencePanel } from "@/components/OperationsIntelligencePanel";
 
 interface ReportRow {
   id: string;
@@ -87,6 +88,9 @@ export default function ReportsPage() {
           </p>
         </div>
       </div>
+
+      {/* Operations Intelligence Aggregates */}
+      <OperationsIntelligencePanel />
 
       {/* Filters */}
       <div role="status" aria-live="polite" className="sr-only">

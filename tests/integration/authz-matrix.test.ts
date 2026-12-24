@@ -157,7 +157,9 @@ import * as patientMedicationsRoute from "@/app/api/patients/[id]/medications/ro
 import * as patientMedicationIdRoute from "@/app/api/patients/[id]/medications/[medicationId]/route";
 import * as patientDocumentsRoute from "@/app/api/patients/[id]/documents/route";
 import * as patientDocumentIdRoute from "@/app/api/patients/[id]/documents/[documentId]/route";
+import * as patientSafetySummaryRoute from "@/app/api/patients/[id]/safety-summary/route";
 import * as reportsOverviewRoute from "@/app/api/reports/overview/route";
+import * as reportsIntelligenceRoute from "@/app/api/reports/intelligence/route";
 import * as usersRoute from "@/app/api/users/route";
 import * as userIdRoute from "@/app/api/users/[id]/route";
 import * as waitlistRoute from "@/app/api/waitlist/route";
@@ -369,6 +371,8 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "patients/[id]/documents/route.ts", method: "GET", access: "documents:read", call: () => patientDocumentsRoute.GET(makeReq("/api/patients/test_id/documents", "GET"), idCtx()) },
   { file: "patients/[id]/documents/route.ts", method: "POST", access: "documents:write", call: () => patientDocumentsRoute.POST(makeReq("/api/patients/test_id/documents", "POST", {}), idCtx()) },
   { file: "patients/[id]/documents/[documentId]/route.ts", method: "GET", access: "documents:read", call: () => patientDocumentIdRoute.GET(makeReq("/api/patients/test_id/documents/d_1", "GET"), { params: Promise.resolve({ id: "test_id", documentId: "d_1" }) }) },
+  { file: "patients/[id]/safety-summary/route.ts", method: "GET", access: "consultations:read", call: () => patientSafetySummaryRoute.GET(makeReq("/api/patients/test_id/safety-summary", "GET"), idCtx()) },
+  { file: "reports/intelligence/route.ts", method: "GET", access: "reports:read", call: () => reportsIntelligenceRoute.GET(makeReq("/api/reports/intelligence?days=30", "GET")) },
 ];
 
 const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
@@ -449,7 +453,9 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "patients/[id]/medications/[medicationId]/route.ts": patientMedicationIdRoute,
   "patients/[id]/documents/route.ts": patientDocumentsRoute,
   "patients/[id]/documents/[documentId]/route.ts": patientDocumentIdRoute,
+  "patients/[id]/safety-summary/route.ts": patientSafetySummaryRoute,
   "reports/overview/route.ts": reportsOverviewRoute,
+  "reports/intelligence/route.ts": reportsIntelligenceRoute,
   "users/route.ts": usersRoute,
   "users/[id]/route.ts": userIdRoute,
   "waitlist/route.ts": waitlistRoute,
@@ -600,7 +606,7 @@ const ROLE_ACTORS: Record<UserRole, AuthenticatedUser> = {
   },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (142 HTTP handlers × Unauth / 8 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (153 HTTP handlers × Unauth / 8 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -627,7 +633,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (142 HTTP handlers ×
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(151);
+    expect(matrixPairs).toHaveLength(153);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",
