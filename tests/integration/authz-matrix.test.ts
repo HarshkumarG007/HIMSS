@@ -150,7 +150,9 @@ import * as patient360Route from "@/app/api/patients/[id]/360/route";
 import * as patientAllergiesRoute from "@/app/api/patients/[id]/allergies/route";
 import * as patientAllergyIdRoute from "@/app/api/patients/[id]/allergies/[allergyId]/route";
 import * as patientVitalsRoute from "@/app/api/patients/[id]/vitals/route";
+import * as patientSafetySummaryRoute from "@/app/api/patients/[id]/safety-summary/route";
 import * as reportsOverviewRoute from "@/app/api/reports/overview/route";
+import * as reportsIntelligenceRoute from "@/app/api/reports/intelligence/route";
 import * as usersRoute from "@/app/api/users/route";
 import * as userIdRoute from "@/app/api/users/[id]/route";
 import * as waitlistRoute from "@/app/api/waitlist/route";
@@ -353,6 +355,8 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "hic/mental-health/assessments/route.ts", method: "GET", access: "hic:mental_health_read", call: () => hicMhAssessmentsRoute.GET(makeReq("/api/hic/mental-health/assessments", "GET")) },
   { file: "hic/mental-health/assessments/route.ts", method: "POST", access: "hic:mental_health_write", call: () => hicMhAssessmentsRoute.POST(makeReq("/api/hic/mental-health/assessments", "POST", {})) },
   { file: "interoperability/fhir/patient/[id]/route.ts", method: "GET", access: "hic:fhir_export", call: () => fhirPatientRoute.GET(makeReq("/api/interoperability/fhir/patient/test_id", "GET"), idCtx()) },
+  { file: "patients/[id]/safety-summary/route.ts", method: "GET", access: "consultations:read", call: () => patientSafetySummaryRoute.GET(makeReq("/api/patients/test_id/safety-summary", "GET"), idCtx()) },
+  { file: "reports/intelligence/route.ts", method: "GET", access: "reports:read", call: () => reportsIntelligenceRoute.GET(makeReq("/api/reports/intelligence?days=30", "GET")) },
 ];
 
 const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
@@ -427,7 +431,9 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "patients/[id]/allergies/route.ts": patientAllergiesRoute,
   "patients/[id]/allergies/[allergyId]/route.ts": patientAllergyIdRoute,
   "patients/[id]/vitals/route.ts": patientVitalsRoute,
+  "patients/[id]/safety-summary/route.ts": patientSafetySummaryRoute,
   "reports/overview/route.ts": reportsOverviewRoute,
+  "reports/intelligence/route.ts": reportsIntelligenceRoute,
   "users/route.ts": usersRoute,
   "users/[id]/route.ts": userIdRoute,
   "waitlist/route.ts": waitlistRoute,
@@ -560,7 +566,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (103 HTTP handlers ×
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(142);
+    expect(matrixPairs).toHaveLength(144);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",
