@@ -619,15 +619,23 @@ export function Patient360Panel({ patientId }: { patientId: string }) {
                         </p>
                         <p className="text-xs text-slate-500">{c.doctor.name}</p>
                       </div>
-                      {canAmend && (
-                        <button
-                          type="button"
-                          onClick={() => setAmendTarget(c.id)}
-                          className="rounded border border-teal-300 bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-800 hover:bg-teal-100"
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <a
+                          href={`/print/consultations/${encodeURIComponent(c.id)}`}
+                          className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
                         >
-                          Add Addendum
-                        </button>
-                      )}
+                          Print Rx
+                        </a>
+                        {canAmend && (
+                          <button
+                            type="button"
+                            onClick={() => setAmendTarget(c.id)}
+                            className="rounded border border-teal-300 bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-800 hover:bg-teal-100"
+                          >
+                            Add Addendum
+                          </button>
+                        )}
+                      </div>
                     </div>
                     {c.allergyConflictAcked && (
                       <p className="mt-1.5 rounded bg-amber-50 px-2 py-1 text-xs font-medium text-amber-950">

@@ -336,14 +336,22 @@ export default function BillDetailPage() {
           </div>
         </div>
 
-        {bill.admission && bill.admission.status === "ADMITTED" && (
+        <div className="flex flex-wrap items-center gap-2">
           <Link
-            href={`/discharges?admissionId=${bill.admission.id}`}
-            className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800"
+            href={`/print/bills/${bill.id}`}
+            className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
-            Proceed to Discharge
+            Print Bill
           </Link>
-        )}
+          {bill.admission && bill.admission.status === "ADMITTED" && (
+            <Link
+              href={`/discharges?admissionId=${bill.admission.id}`}
+              className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800"
+            >
+              Proceed to Discharge
+            </Link>
+          )}
+        </div>
       </div>
 
       {error && (
