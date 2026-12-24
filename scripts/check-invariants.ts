@@ -76,6 +76,22 @@ const REQUIRED_RLS_TABLES = [
   "PatientCondition",
   "ActiveMedication",
   "PatientDocument",
+  "MedicationCatalog",
+  "PharmacyBatch",
+  "PurchaseOrder",
+  "GoodsReceipt",
+  "PharmacyDispense",
+  "LabTestCatalog",
+  "LabOrder",
+  "LabResult",
+  "TariffItem",
+  "InsuranceClaim",
+  "CashDrawerShift",
+  "TeleconsultSession",
+  "OtBooking",
+  "BloodUnit",
+  "AmbulanceUnit",
+  "AmbulanceDispatch",
 ] as const;
 
 const APPEND_ONLY_TRIGGERS = [
@@ -100,6 +116,9 @@ const APPEND_ONLY_TRIGGERS = [
   "WellnessAssessment:trg_wellnessassessment_immutable",
   "CarePlanReview:trg_careplanreview_immutable",
   "PatientDocument:trg_patientdocument_immutable",
+  "GoodsReceipt:trg_goodsreceipt_immutable",
+  "PharmacyDispense:trg_pharmacydispense_immutable",
+  "LabResult:trg_labresult_immutable",
 ] as const;
 
 const APPEND_ONLY_TABLES = [
@@ -121,6 +140,9 @@ const APPEND_ONLY_TABLES = [
   "WellnessAssessment",
   "CarePlanReview",
   "PatientDocument",
+  "GoodsReceipt",
+  "PharmacyDispense",
+  "LabResult",
 ] as const;
 
 function assert(cond: unknown, message: string): asserts cond {

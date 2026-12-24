@@ -46,12 +46,13 @@ export default function HicNutritionPage() {
   const [daRestrictions, setDaRestrictions] = useState("");
   const [daNotes, setDaNotes] = useState("");
 
-  // Care plan form
+  // Care plan form (multi-item builder)
   const [cpPatientId, setCpPatientId] = useState("");
   const [cpTitle, setCpTitle] = useState("");
   const [cpSummary, setCpSummary] = useState("");
-  const [cpItemLabel, setCpItemLabel] = useState("");
-  const [cpItemGuidance, setCpItemGuidance] = useState("");
+  const [cpItems, setCpItems] = useState<Array<{ label: string; guidance: string }>>([
+    { label: "", guidance: "" },
+  ]);
   const [pendingFoodDigest, setPendingFoodDigest] = useState<string | null>(null);
   const [pendingPhysFlags, setPendingPhysFlags] = useState<string[] | null>(null);
   const [foodAckReason, setFoodAckReason] = useState("");
@@ -134,7 +135,9 @@ export default function HicNutritionPage() {
         serviceCategory: "NUTRITION_DIETETICS",
         title: cpTitle.trim(),
         summary: cpSummary.trim(),
-        items: [{ itemType: "DIET_GUIDANCE", label: cpItemLabel.trim(), guidance: cpItemGuidance.trim() }],
+        items: cpItems
+          .map((it) => ({ itemType: "DIET_GUIDANCE", label: it.label.trim(), guidance: it.guidance.trim() }))
+          .filter((it) => it.label.length >= 2 && it.guidance.length >= 3),
         ...(withFoodAck && pendingFoodDigest
           ? { foodConflictAck: { acknowledged: true, reason: foodAckReason.trim(), digest: pendingFoodDigest } }
           : {}),
@@ -163,8 +166,7 @@ export default function HicNutritionPage() {
     setFoodAckReason("");
     setCpTitle("");
     setCpSummary("");
-    setCpItemLabel("");
-    setCpItemGuidance("");
+    setCpItems([{ label: "", guidance: "" }]);
     setMessage("Append-only versioned nutrition care plan saved.");
     await refresh();
   }
@@ -312,15 +314,52 @@ export default function HicNutritionPage() {
                 <label htmlFor="nut-cp-sum" className="block text-xs font-medium text-slate-700">Summary</label>
                 <textarea id="nut-cp-sum" rows={2} required minLength={5} value={cpSummary} onChange={(e) => setCpSummary(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm" />
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="nut-cp-il" className="block text-xs font-medium text-slate-700">Plan Item Label</label>
-                  <input id="nut-cp-il" required minLength={2} value={cpItemLabel} onChange={(e) => setCpItemLabel(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm" />
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-slate-700">Plan Items ({cpItems.length})</span>
+                  <button
+                    type="button"
+                    onClick={() => setCpItems((prev) => [...prev, { label: "", guidance: "" }])}
+                    className="rounded bg-slate-100 px-2 py-1 text-xs font-medium text-slate-800 hover:bg-slate-200"
+                  >
+                    + Add Plan Item
+                  </button>
                 </div>
-                <div>
-                  <label htmlFor="nut-cp-ig" className="block text-xs font-medium text-slate-700">Item Guidance</label>
-                  <input id="nut-cp-ig" required minLength={3} value={cpItemGuidance} onChange={(e) => setCpItemGuidance(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm" />
-                </div>
+                {cpItems.map((it, idx) => (
+                  <div key={idx} className="grid gap-2 sm:grid-cols-[1fr_1.4fr_auto]">
+                    <input
+                      aria-label={`Plan item ${idx + 1} label`}
+                      required
+                      minLength={2}
+                      placeholder="Meal / Item label"
+                      value={it.label}
+                      onChange={(e) =>
+                        setCpItems((prev) => prev.map((row, i) => (i === idx ? { ...row, label: e.target.value } : row)))
+                      }
+                      className="rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
+                    />
+                    <input
+                      aria-label={`Plan item ${idx + 1} guidance`}
+                      required
+                      minLength={3}
+                      placeholder="Guidance / portion"
+                      value={it.guidance}
+                      onChange={(e) =>
+                        setCpItems((prev) => prev.map((row, i) => (i === idx ? { ...row, guidance: e.target.value } : row)))
+                      }
+                      className="rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
+                    />
+                    {cpItems.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setCpItems((prev) => prev.filter((_, i) => i !== idx))}
+                        className="rounded border border-slate-200 px-2 text-xs text-slate-600 hover:bg-slate-50"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
               <button type="submit" className="rounded-md bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800">
                 Save Care Plan

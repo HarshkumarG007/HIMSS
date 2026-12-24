@@ -62,7 +62,14 @@ export type Permission =
   | "hic:fhir_export"
   | "ehr:conditions_write"
   | "documents:read"
-  | "documents:write";
+  | "documents:write"
+  | "pharmacy:read"
+  | "pharmacy:manage"
+  | "pharmacy:dispense"
+  | "lab:read"
+  | "lab:order"
+  | "lab:manage"
+  | "lab:critical_ack";
 
 export const ALL_USER_ROLES = [
   "ADMIN",
@@ -145,6 +152,10 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "ehr:conditions_write",
     "documents:read",
     "documents:write",
+    "pharmacy:read",
+    "pharmacy:manage",
+    "lab:read",
+    "lab:manage",
   ],
   RECEPTION: [
     "dashboard:read",
@@ -202,6 +213,10 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "ehr:conditions_write",
     "documents:read",
     "documents:write",
+    "pharmacy:read",
+    "lab:read",
+    "lab:order",
+    "lab:critical_ack",
   ],
   NURSE: [
     "dashboard:read",
@@ -218,12 +233,17 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "wards:read",
     "beds:status_manage",
     "admissions:read",
+    "pharmacy:read",
+    "lab:read",
   ],
   PHARMACIST: [
     "dashboard:read",
     "doctors:read",
     "patients:read",
     "consultations:read",
+    "pharmacy:read",
+    "pharmacy:manage",
+    "pharmacy:dispense",
   ],
   LAB_TECH: [
     "dashboard:read",
@@ -231,6 +251,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "patients:read",
     "appointments:read",
     "admissions:read",
+    "lab:read",
+    "lab:manage",
   ],
   BILLING_CLERK: [
     "dashboard:read",

@@ -91,6 +91,13 @@ describe("Slice 3 — Granular UserRole & PRIVACY_OFFICER Isolation", () => {
       "ehr:conditions_write",
       "documents:read",
       "documents:write",
+      "pharmacy:read",
+      "pharmacy:manage",
+      "pharmacy:dispense",
+      "lab:read",
+      "lab:order",
+      "lab:manage",
+      "lab:critical_ack",
     ] as const;
 
     for (const perm of forbiddenForPrivacyOfficer) {

@@ -61,6 +61,19 @@ const HIC_MIGRATIONS = [
   "20270107000000_phase20_yoga_naturopathy_physio",
   "20270108000000_phase21_22_mental_health_and_reviews",
   "20270110000000_slice4_ehr_documents_lifecycle",
+  "20270111000000_slice6_pharmacy_inventory",
+  "20270112000000_slice7_lab_lis",
+  "20270113000000_slice8_revenue_masters",
+  "20270114000000_slice9_telemedicine",
+  "20270115000000_slice10_hospital_ops",
+];
+
+const SLICE_6_TO_10_ROLLBACKS = [
+  "prisma/sql/rollback-slice10-ops.sql",
+  "prisma/sql/rollback-slice9-telemedicine.sql",
+  "prisma/sql/rollback-slice8-revenue.sql",
+  "prisma/sql/rollback-slice7-lab.sql",
+  "prisma/sql/rollback-slice6-pharmacy.sql",
 ];
 
 const SLICE4_TABLES = ["PatientCondition", "ActiveMedication", "PatientDocument"];
@@ -282,6 +295,15 @@ async function runHicRoundTripDrill(adminUrl: string, base: URL) {
         await appClient.end();
       }
 
+      // Roll back Slices 10 -> 6 (#43-#39) first so forced-RLS drops 74 -> 58.
+      for (const rbPath of SLICE_6_TO_10_ROLLBACKS) {
+        await owner.query(readSql(rbPath));
+      }
+      const forcedAfterS6to10 = await countForcedRlsTables(owner);
+      if (forcedAfterS6to10 !== 58) {
+        throw new Error(`Expected 58 forced-RLS tables post-Slices-6-10 rollback, got ${forcedAfterS6to10}`);
+      }
+
       // Roll back Slice 4 (#38) first with explicit opt-in GUC so total forced-RLS drops 58 -> 55.
       await owner.query("SET hims.allow_slice4_rollback = 'on'");
       try {
@@ -333,11 +355,11 @@ async function runHicRoundTripDrill(adminUrl: string, base: URL) {
       if (forcedRlsAfter !== 41) {
         throw new Error(`Expected 41 remaining forced-RLS tables post-HIC rollback, got ${forcedRlsAfter}`);
       }
-      if (ledgerAfter.rows[0].n !== 38) {
-        throw new Error(`Expected SQL rollback to leave _prisma_migrations intact (38), got ${ledgerAfter.rows[0].n}`);
+      if (ledgerAfter.rows[0].n !== 43) {
+        throw new Error(`Expected SQL rollback to leave _prisma_migrations intact (43), got ${ledgerAfter.rows[0].n}`);
       }
       await assertHimsAppHardened(owner, "post-HIC-rollback");
-      console.log(`  PASS post-rollback: 0 Slice4/HIC tables/cols/enums, 41 forced-RLS intact, ledger unchanged (38)`);
+      console.log(`  PASS post-rollback: 0 Slice4-10/HIC tables/cols/enums, 41 forced-RLS intact, ledger unchanged (43)`);
 
       // 1d. Reconcile disposable ledger rows & prove clean forward reapply.
       await owner.query(
@@ -354,7 +376,7 @@ async function runHicRoundTripDrill(adminUrl: string, base: URL) {
     runCmd("npm", ["run", "verify:privileges"], { DATABASE_URL: dbUrl });
     runCmd("npm", ["run", "verify:invariants"], { DATABASE_URL: dbUrl });
     runCmd("npm", ["run", "verify:credentials"], { DATABASE_URL: dbUrl });
-    console.log("  PASS forward reapply: 38 migrations + all 4 verifiers GREEN");
+    console.log("  PASS forward reapply: 43 migrations + all 4 verifiers GREEN");
   } finally {
     await dropDb(adminUrl, dbName);
   }
@@ -381,6 +403,9 @@ async function runTrack3RollbackDrill(adminUrl: string, base: URL) {
     const owner = new Client({ connectionString: dbUrl });
     await owner.connect();
     try {
+      for (const rbPath of SLICE_6_TO_10_ROLLBACKS) {
+        await owner.query(readSql(rbPath));
+      }
       await owner.query(slice4Sql);
       await owner.query(slice3Sql);
       await owner.query(hicSql);

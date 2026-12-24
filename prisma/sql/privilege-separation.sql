@@ -90,7 +90,20 @@ BEGIN
     "GroupSessionAttendee",
     "MentalHealthAccessGrant",
     "PatientCondition",
-    "ActiveMedication"
+    "ActiveMedication",
+    "MedicationCatalog",
+    "PharmacyBatch",
+    "PurchaseOrder",
+    "LabTestCatalog",
+    "LabOrder",
+    "TariffItem",
+    "InsuranceClaim",
+    "CashDrawerShift",
+    "TeleconsultSession",
+    "OtBooking",
+    "BloodUnit",
+    "AmbulanceUnit",
+    "AmbulanceDispatch"
   TO "hims_app"';
 
   -- 2) hims_app: Read + Insert + Update + Delete strictly on pre-discharge line items & rate-limit buckets
@@ -118,7 +131,10 @@ BEGIN
     "MentalHealthNote",
     "WellnessAssessment",
     "CarePlanReview",
-    "PatientDocument"
+    "PatientDocument",
+    "GoodsReceipt",
+    "PharmacyDispense",
+    "LabResult"
   TO "hims_app"';
 
   IF to_regprocedure('public.canonicalize_jsonb(jsonb)') IS NOT NULL THEN
