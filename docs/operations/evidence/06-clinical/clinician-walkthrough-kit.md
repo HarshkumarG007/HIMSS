@@ -1,6 +1,6 @@
 # Gate 6 — Practicing Clinician Walkthrough & Sign-Off Kit (`CH-01`–`CH-07`)
 
-> **Cost:** **₹0** — execute entirely on the isolated free-tier **Preview deployment** (`feature/e3-auth-security-hardening` @ `98ec0f0`, Draft PR `#4`, **`dpl_BhUBkPnqGJkSuNpi8W3pMQwShC8H`**, `himss2-dev` @ `32` migrations) using **synthetic test patients only**. **NEVER enter real patient PHI.**
+> **Cost:** **₹0** — execute entirely on the isolated free-tier **Preview deployment** (or approved local/staging instance running `main` @ **`610ef03`**, tag **`v0.4.0-engineering-baseline`**, **`himss2-dev` @ `38` migrations**) using **synthetic test patients only**. **NEVER enter real patient PHI.**
 >
 > **Scope Boundary:** Covers **Batch E3 pilot hazards `CH-01`–`CH-07` ONLY**. Phase 18+ HIC hazards (`CH-08`–`CH-17`, Draft PR `#2` / `ADR-032`) are explicitly **out of scope** for this walkthrough.
 >
@@ -10,7 +10,7 @@
 
 | Field | Entry |
 |---|---|
-| **Environment / Commit** | Preview `dpl_BhUBkPnqGJkSuNpi8W3pMQwShC8H` (`https://himss-portal-83podturz-harsh-kumar-g.vercel.app/login`, `98ec0f0`, `0` bypass secrets, Vercel Authentication enabled) · Synthetic DB `himss2-dev` (`br-lucky-queen-avvzdh6e`, `32` migrations) |
+| **Environment / Commit** | `main` @ **`610ef03`** (`v0.4.0-engineering-baseline`; `release/production` frozen at `06c03ca`; `0` bypass secrets, Vercel Authentication enabled) · Synthetic DB `himss2-dev` (`br-lucky-queen-avvzdh6e`, **`38` migrations**; `production` untouched at `16`) |
 | **Date / Time (IST)** | `_YYYY-MM-DD HH:MM IST_` |
 | **Facilitator (Non-Signing)** | `_Name_` |
 | **Hospital / Pilot Site** | `_Name_` |
@@ -18,7 +18,7 @@
 
 ### 1.1 Pre-Provisioned Non-`.demo` Accounts & Synthetic Fixtures (`himss2-dev`, Verified Under Forced RLS as `hims_app`, `2026-12-24 IST`)
 
-*Credentials are stored strictly out-of-band (never in chat, screenshots, or git). `UserRole` has `ADMIN`, `RECEPTION`, `DOCTOR`; nurses, pharmacists, and medical records staff review alongside those scopes. Zero `.demo` accounts are enabled on Preview (`DEMO_LOGIN_DISABLED`).*
+*Credentials are stored strictly out-of-band (never in chat, screenshots, or git). All `8` `UserRole` values are provisioned across `9` synthetic `@walkthrough.himss.invalid` accounts; the `5` Slice 3 accounts carry locked placeholder hashes (`!LOCKED_SET_VIA_ADMIN_UI_BEFORE_SESSION!`) until the facilitator sets temporary passwords via `admin.g6` in `/users` immediately before the session. Zero `.demo` accounts are enabled on Preview (`DEMO_LOGIN_DISABLED`).*
 
 | Account (`@walkthrough.himss.invalid`, RFC 2606) | Role | Scope | Primary Hazards |
 | :--- | :--- | :--- | :--- |
@@ -26,6 +26,11 @@
 | `doctor.g6@walkthrough.himss.invalid` | `DOCTOR` | `MAIN` only (`doc_g6_main` — Dr. Kavita Rao) | `CH-01`–`CH-07` clinician walkthrough |
 | `reception.g6@walkthrough.himss.invalid` | `RECEPTION` | `MAIN` only | Registration, vitals (`CH-06`), billing, discharge, `E-M14` |
 | `doctor.west.g6@walkthrough.himss.invalid` | `DOCTOR` | `G6-WEST` only (`doc_g6_west` — Dr. Vikram Desai) | `CH-04` cross-org/cross-facility isolation |
+| `nurse.g6@walkthrough.himss.invalid` | `NURSE` | `MAIN` (`dep_general`; locked placeholder) | Slice 3 RBAC, allergies/vitals, `CH-06` |
+| `pharmacist.g6@walkthrough.himss.invalid` | `PHARMACIST` | `MAIN` (locked placeholder) | Slice 3 RBAC, `CH-02` medication/allergy review |
+| `labtech.g6@walkthrough.himss.invalid` | `LAB_TECH` | `MAIN` (locked placeholder) | Slice 3 RBAC, clinical-text redaction, `LAB_REPORT` docs |
+| `billing.g6@walkthrough.himss.invalid` | `BILLING_CLERK` | `MAIN` (locked placeholder) | Slice 3 RBAC, billing/payments, print bill, clinical-text redaction |
+| `privacy.g6@walkthrough.himss.invalid` | `PRIVACY_OFFICER` | `MAIN` (`mfaGraceStartedAt` set; locked placeholder) | Mandatory MFA grace, zero standing clinical/`MentalHealthNote` read, `audit:read`, `hic:mh_grant_manage` |
 
 | UHID | Patient ID | Age / Sex | Facility | Prepared State | Hazard Mapping |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -105,10 +110,13 @@
 
 ## 3. Additional Gate 6 Sign-Off Checks
 
-### 3.1 `E-M14` Hospital SOP Role Matrix Confirmation (`src/lib/rbac.ts`)
+### 3.1 `E-M14` Hospital SOP 8-Role Matrix & Slices 2–5 Confirmation (`src/lib/rbac.ts`)
 - [ ] **`ADMIN`** — **can** manage users/schedules/kiosks/wards/merges/refunds/due overrides/audit logs; **cannot** write or amend signed consultations (`consultations:write` / `consultations:amend` = Doctor only). Confirm accepted? `[ ] YES  [ ] NO`
 - [ ] **`RECEPTION`** — **can** register patients, record vitals, operate queue/waitlist/appointments/admissions/billing/payments/discharge; **cannot** view consultation text, manage allergies, merge/unmerge, refund, override dues, or read audit logs. Confirm accepted? `[ ] YES  [ ] NO`
 - [ ] **`DOCTOR`** — **can** read care-related patients, record allergies/vitals, write/amend consultations, manage own appt status, call queue/escalate; **cannot** modify billing, payments, users, or schedules. Confirm accepted? `[ ] YES  [ ] NO`
+- [ ] **`NURSE`, `PHARMACIST`, `LAB_TECH`, `BILLING_CLERK`** — verify clinical-text redaction allowlist on non-clinical roles (`BILLING_CLERK`, `LAB_TECH`), allergy/vitals/medication review flows, and `Print Rx` / `Bill` / `Discharge` / `Consent` A4 views (`no-store`, `PRINT_VIEW` audited). Confirm accepted? `[ ] YES  [ ] NO`
+- [ ] **`PRIVACY_OFFICER`** — confirm mandatory MFA grace enforcement, `audit:read` + `hic:mh_grant_manage`, and **zero** standing clinical-record, `PatientDocument`, billing, or `MentalHealthNote` read access (`403` / `0` RLS rows). Confirm accepted? `[ ] YES  [ ] NO`
+- [ ] **Slices 4–5 (`PatientCondition`, `ActiveMedication`, `PatientDocument`, 8-stage `JourneyRail`, zero-PHI `/reports` intelligence, deterministic safety summary)** — confirm document registry excludes `MentalHealthNote` and intelligence/safety views contain **zero** AI diagnosis or automated dosing. Confirm accepted? `[ ] YES  [ ] NO`
 
 ### 3.2 Native English & Hindi Patient-Access Copy Review (`/kiosk`, `/book`, `/display/[facilityCode]`, `/queue/[code]`)
 - [ ] Emergency warning & hospital assistance banner clear and culturally natural in **English** & **Hindi**?
