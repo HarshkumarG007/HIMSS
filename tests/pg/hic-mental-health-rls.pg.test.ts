@@ -174,6 +174,16 @@ describe("Phase 21 — Real PostgreSQL 18 MentalHealthNote & Grant RLS (hims_app
   });
 
   afterAll(async () => {
+    // Deactivate synthetic fixture users/memberships so Pass 2 suites (e.g. gate2-concurrency
+    // last-active-ADMIN check) never see leftover active ADMIN rows. Append-only clinical rows stay intact.
+    await ownerPrisma.facilityMembership.updateMany({
+      where: { userId: { in: [adminUserId, treatingUserId, otherDocUserId, orgBDocUserId] } },
+      data: { active: false },
+    });
+    await ownerPrisma.user.updateMany({
+      where: { id: { in: [adminUserId, treatingUserId, otherDocUserId, orgBDocUserId] } },
+      data: { active: false },
+    });
     await appPrisma.$disconnect();
     await ownerPrisma.$disconnect();
   });
