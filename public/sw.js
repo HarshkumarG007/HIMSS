@@ -34,6 +34,7 @@ const NEVER_CACHE_PREFIXES = [
   "/users",
   "/audit-logs",
   "/settings",
+  "/print",
   "/login",
   "/forgot-password",
   "/reset-password",

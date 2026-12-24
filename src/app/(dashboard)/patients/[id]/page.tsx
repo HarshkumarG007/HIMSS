@@ -10,6 +10,7 @@ import { formatDateOnly, formatDateTime, formatInr } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
 import { JourneyRail } from "@/components/JourneyRail";
 import { Patient360Panel } from "@/components/Patient360Panel";
+import { EhrDocumentsPanel } from "@/components/EhrDocumentsPanel";
 import { SkeletonTable } from "@/components/LoadingSkeleton";
 
 interface PatientProfileData {
@@ -517,6 +518,9 @@ export default function PatientProfilePage() {
 
       {/* Slice E Patient 360° Clinical Safety, Allergies, UCUM Vitals & Amendments */}
       <Patient360Panel patientId={id} />
+
+      {/* Slice 4 Structured EHR Conditions, Active Medications & Versioned Documents */}
+      <EhrDocumentsPanel patientId={id} />
 
       {/* Billing & Payments (Hidden from Doctor role) */}
       {role !== "DOCTOR" && (

@@ -1,7 +1,20 @@
 import { SignJWT, jwtVerify } from "jose";
 
 /** Runtime role union kept independent of `@prisma/client` so edge/proxy traces stay Prisma-free. */
-export type SessionRole = "ADMIN" | "RECEPTION" | "DOCTOR";
+export const SESSION_ROLES = [
+  "ADMIN",
+  "RECEPTION",
+  "DOCTOR",
+  "NURSE",
+  "PHARMACIST",
+  "LAB_TECH",
+  "BILLING_CLERK",
+  "PRIVACY_OFFICER",
+] as const;
+
+export type SessionRole = (typeof SESSION_ROLES)[number];
+
+const SESSION_ROLE_SET = new Set<string>(SESSION_ROLES);
 
 export const HOST_SESSION_COOKIE_NAME = "__Host-hims_session";
 export const SESSION_COOKIE_NAME = "hims_session";
@@ -175,7 +188,7 @@ export async function verifySessionToken(
     if (
       typeof payload.sub !== "string" ||
       typeof payload.role !== "string" ||
-      (payload.role !== "ADMIN" && payload.role !== "RECEPTION" && payload.role !== "DOCTOR") ||
+      !SESSION_ROLE_SET.has(payload.role) ||
       typeof payload.name !== "string"
     ) {
       return null;

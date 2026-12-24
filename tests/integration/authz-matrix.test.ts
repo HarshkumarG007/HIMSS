@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { hasPermission, type AuthenticatedUser, type Permission } from "@/lib/rbac";
+import type { UserRole } from "@/generated/prisma/client";
+import { ALL_USER_ROLES, hasPermission, type AuthenticatedUser, type Permission } from "@/lib/rbac";
 
 const { mockState, prismaMock } = vi.hoisted(() => {
   const mockState = {
@@ -150,7 +151,15 @@ import * as patient360Route from "@/app/api/patients/[id]/360/route";
 import * as patientAllergiesRoute from "@/app/api/patients/[id]/allergies/route";
 import * as patientAllergyIdRoute from "@/app/api/patients/[id]/allergies/[allergyId]/route";
 import * as patientVitalsRoute from "@/app/api/patients/[id]/vitals/route";
+import * as patientConditionsRoute from "@/app/api/patients/[id]/conditions/route";
+import * as patientConditionIdRoute from "@/app/api/patients/[id]/conditions/[conditionId]/route";
+import * as patientMedicationsRoute from "@/app/api/patients/[id]/medications/route";
+import * as patientMedicationIdRoute from "@/app/api/patients/[id]/medications/[medicationId]/route";
+import * as patientDocumentsRoute from "@/app/api/patients/[id]/documents/route";
+import * as patientDocumentIdRoute from "@/app/api/patients/[id]/documents/[documentId]/route";
+import * as patientSafetySummaryRoute from "@/app/api/patients/[id]/safety-summary/route";
 import * as reportsOverviewRoute from "@/app/api/reports/overview/route";
+import * as reportsIntelligenceRoute from "@/app/api/reports/intelligence/route";
 import * as usersRoute from "@/app/api/users/route";
 import * as userIdRoute from "@/app/api/users/[id]/route";
 import * as waitlistRoute from "@/app/api/waitlist/route";
@@ -353,6 +362,17 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "hic/mental-health/assessments/route.ts", method: "GET", access: "hic:mental_health_read", call: () => hicMhAssessmentsRoute.GET(makeReq("/api/hic/mental-health/assessments", "GET")) },
   { file: "hic/mental-health/assessments/route.ts", method: "POST", access: "hic:mental_health_write", call: () => hicMhAssessmentsRoute.POST(makeReq("/api/hic/mental-health/assessments", "POST", {})) },
   { file: "interoperability/fhir/patient/[id]/route.ts", method: "GET", access: "hic:fhir_export", call: () => fhirPatientRoute.GET(makeReq("/api/interoperability/fhir/patient/test_id", "GET"), idCtx()) },
+  { file: "patients/[id]/conditions/route.ts", method: "GET", access: "consultations:read", call: () => patientConditionsRoute.GET(makeReq("/api/patients/test_id/conditions", "GET"), idCtx()) },
+  { file: "patients/[id]/conditions/route.ts", method: "POST", access: "ehr:conditions_write", call: () => patientConditionsRoute.POST(makeReq("/api/patients/test_id/conditions", "POST", {}), idCtx()) },
+  { file: "patients/[id]/conditions/[conditionId]/route.ts", method: "PATCH", access: "ehr:conditions_write", call: () => patientConditionIdRoute.PATCH(makeReq("/api/patients/test_id/conditions/c_1", "PATCH", {}), { params: Promise.resolve({ id: "test_id", conditionId: "c_1" }) }) },
+  { file: "patients/[id]/medications/route.ts", method: "GET", access: "consultations:read", call: () => patientMedicationsRoute.GET(makeReq("/api/patients/test_id/medications", "GET"), idCtx()) },
+  { file: "patients/[id]/medications/route.ts", method: "POST", access: "ehr:conditions_write", call: () => patientMedicationsRoute.POST(makeReq("/api/patients/test_id/medications", "POST", {}), idCtx()) },
+  { file: "patients/[id]/medications/[medicationId]/route.ts", method: "PATCH", access: "ehr:conditions_write", call: () => patientMedicationIdRoute.PATCH(makeReq("/api/patients/test_id/medications/m_1", "PATCH", {}), { params: Promise.resolve({ id: "test_id", medicationId: "m_1" }) }) },
+  { file: "patients/[id]/documents/route.ts", method: "GET", access: "documents:read", call: () => patientDocumentsRoute.GET(makeReq("/api/patients/test_id/documents", "GET"), idCtx()) },
+  { file: "patients/[id]/documents/route.ts", method: "POST", access: "documents:write", call: () => patientDocumentsRoute.POST(makeReq("/api/patients/test_id/documents", "POST", {}), idCtx()) },
+  { file: "patients/[id]/documents/[documentId]/route.ts", method: "GET", access: "documents:read", call: () => patientDocumentIdRoute.GET(makeReq("/api/patients/test_id/documents/d_1", "GET"), { params: Promise.resolve({ id: "test_id", documentId: "d_1" }) }) },
+  { file: "patients/[id]/safety-summary/route.ts", method: "GET", access: "consultations:read", call: () => patientSafetySummaryRoute.GET(makeReq("/api/patients/test_id/safety-summary", "GET"), idCtx()) },
+  { file: "reports/intelligence/route.ts", method: "GET", access: "reports:read", call: () => reportsIntelligenceRoute.GET(makeReq("/api/reports/intelligence?days=30", "GET")) },
 ];
 
 const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
@@ -427,7 +447,15 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "patients/[id]/allergies/route.ts": patientAllergiesRoute,
   "patients/[id]/allergies/[allergyId]/route.ts": patientAllergyIdRoute,
   "patients/[id]/vitals/route.ts": patientVitalsRoute,
+  "patients/[id]/conditions/route.ts": patientConditionsRoute,
+  "patients/[id]/conditions/[conditionId]/route.ts": patientConditionIdRoute,
+  "patients/[id]/medications/route.ts": patientMedicationsRoute,
+  "patients/[id]/medications/[medicationId]/route.ts": patientMedicationIdRoute,
+  "patients/[id]/documents/route.ts": patientDocumentsRoute,
+  "patients/[id]/documents/[documentId]/route.ts": patientDocumentIdRoute,
+  "patients/[id]/safety-summary/route.ts": patientSafetySummaryRoute,
   "reports/overview/route.ts": reportsOverviewRoute,
+  "reports/intelligence/route.ts": reportsIntelligenceRoute,
   "users/route.ts": usersRoute,
   "users/[id]/route.ts": userIdRoute,
   "waitlist/route.ts": waitlistRoute,
@@ -502,7 +530,7 @@ function findUnguardedRouteSources(
   return unguarded;
 }
 
-const ROLE_ACTORS: Record<"ADMIN" | "RECEPTION" | "DOCTOR", AuthenticatedUser> = {
+const ROLE_ACTORS: Record<UserRole, AuthenticatedUser> = {
   ADMIN: {
     id: "u_adm",
     name: "Admin",
@@ -531,9 +559,54 @@ const ROLE_ACTORS: Record<"ADMIN" | "RECEPTION" | "DOCTOR", AuthenticatedUser> =
     organizationId: "org_default",
     facilityId: "fac_default",
   },
+  NURSE: {
+    id: "u_nur",
+    name: "Nurse",
+    email: "nurse@example.invalid",
+    role: "NURSE",
+    active: true,
+    organizationId: "org_default",
+    facilityId: "fac_default",
+  },
+  PHARMACIST: {
+    id: "u_phm",
+    name: "Pharmacist",
+    email: "pharmacist@example.invalid",
+    role: "PHARMACIST",
+    active: true,
+    organizationId: "org_default",
+    facilityId: "fac_default",
+  },
+  LAB_TECH: {
+    id: "u_lab",
+    name: "Lab Tech",
+    email: "lab@example.invalid",
+    role: "LAB_TECH",
+    active: true,
+    organizationId: "org_default",
+    facilityId: "fac_default",
+  },
+  BILLING_CLERK: {
+    id: "u_bil",
+    name: "Billing Clerk",
+    email: "billing@example.invalid",
+    role: "BILLING_CLERK",
+    active: true,
+    organizationId: "org_default",
+    facilityId: "fac_default",
+  },
+  PRIVACY_OFFICER: {
+    id: "u_po",
+    name: "Privacy Officer",
+    email: "privacy@example.invalid",
+    role: "PRIVACY_OFFICER",
+    active: true,
+    organizationId: "org_default",
+    facilityId: "fac_default",
+  },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (103 HTTP handlers × Unauth / 3 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (153 HTTP handlers × Unauth / 8 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -560,7 +633,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (103 HTTP handlers ×
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(142);
+    expect(matrixPairs).toHaveLength(153);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",
@@ -642,8 +715,8 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (103 HTTP handlers ×
         `${entry.method} ${entry.file} must reject inactive users with 401`
       ).toBe(401);
 
-      // Evaluate ADMIN, RECEPTION, DOCTOR against ROLE_PERMISSIONS
-      for (const role of ["ADMIN", "RECEPTION", "DOCTOR"] as const) {
+      // Evaluate all 8 UserRoles against ROLE_PERMISSIONS
+      for (const role of ALL_USER_ROLES) {
         mockState.currentUser = ROLE_ACTORS[role];
         const allowed =
           entry.access === "AUTH" ? true : hasPermission(role, entry.access);

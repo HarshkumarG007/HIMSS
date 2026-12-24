@@ -172,8 +172,8 @@ export function MfaSettingsCard() {
               </h2>
               <p className="mt-1 text-sm text-slate-600">
                 Protect your account with an authenticator app (Google Authenticator, Authy,
-                1Password, or any RFC 6238 TOTP app). Mandatory for Administrators after the
-                enrollment grace period.
+                1Password, or any RFC 6238 TOTP app). Mandatory for Administrators and Privacy
+                Officers after the enrollment grace period.
               </p>
             </div>
           </div>
@@ -195,7 +195,7 @@ export function MfaSettingsCard() {
           >
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>
-              Administrator MFA enrollment is required by{" "}
+              Privileged-role MFA enrollment is required by{" "}
               <strong>{new Date(status.graceExpiresAt).toLocaleString()}</strong>. Enroll now to
               prevent sign-in interruption.
             </span>

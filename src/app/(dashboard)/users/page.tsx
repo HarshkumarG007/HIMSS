@@ -8,11 +8,14 @@ import { ConfirmModal } from "@/components/ConfirmModal";
 import { SkeletonTable } from "@/components/LoadingSkeleton";
 import { formatDateTime } from "@/lib/format";
 
+import type { UserRole } from "@/generated/prisma/client";
+import { ALL_USER_ROLES } from "@/lib/rbac";
+
 interface UserRecord {
   id: string;
   name: string;
   email: string;
-  role: "ADMIN" | "RECEPTION" | "DOCTOR";
+  role: UserRole;
   active: boolean;
   createdAt: string;
 }
@@ -26,7 +29,7 @@ export default function UsersPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"ADMIN" | "RECEPTION" | "DOCTOR">("RECEPTION");
+  const [role, setRole] = useState<UserRole>("RECEPTION");
   const [submitting, setSubmitting] = useState(false);
 
   const [toggleTarget, setToggleTarget] = useState<UserRecord | null>(null);
@@ -210,14 +213,14 @@ export default function UsersPage() {
             <select
               id="user-role"
               value={role}
-              onChange={(e) =>
-                setRole(e.target.value as "ADMIN" | "RECEPTION" | "DOCTOR")
-              }
+              onChange={(e) => setRole(e.target.value as UserRole)}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-600"
             >
-              <option value="RECEPTION">RECEPTION</option>
-              <option value="DOCTOR">DOCTOR</option>
-              <option value="ADMIN">ADMIN</option>
+              {ALL_USER_ROLES.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
             </select>
           </div>
 

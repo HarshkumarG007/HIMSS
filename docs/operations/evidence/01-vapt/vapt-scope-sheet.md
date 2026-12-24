@@ -6,9 +6,9 @@
 
 | Field | Value |
 |---|---|
-| **Target Repo / Baseline Commit** | `HarshkumarG007/HIMSS` · `feature/e3-auth-security-hardening` @ `98ec0f0` (Draft PR `#4`; supersedes `fde536a` PR `#1`) |
-| **Attack Surface Size** | **`83`** API route files · **`110`** HTTP handlers · **`26`** UI pages · **`41`** forced-RLS PostgreSQL `18` tables (`32` migrations) · **`29`** `SECURITY DEFINER` RPCs (`+2` zero-exec trigger fns) · **`3`** RBAC roles (`ADMIN`, `RECEPTION`, `DOCTOR`) + Kiosk Device Token + Cron Bearer + Public Guest |
-| **Out of Scope** | Real patient PHI (none exists), DoS against third-party SaaS (Vercel/Neon/SMS carriers), Phase 18+ HIC code (not yet implemented; Draft PR `#2` is docs-only) |
+| **Target Repo / Baseline Commit** | `HarshkumarG007/HIMSS` · `main` @ **`e8c8b37`** (`v0.3.0-engineering-baseline`, superseding PR `#4` `98ec0f0` and `fde536a` PR `#1`) |
+| **Attack Surface Size** | **`102`** API route files · **`142`** HTTP handlers · **`31`** UI pages · **`55`** forced-RLS PostgreSQL `18` tables (`36` migrations) · **`29`** `SECURITY DEFINER` RPCs (`+2` zero-exec trigger fns) · **`3`** RBAC roles (`ADMIN`, `RECEPTION`, `DOCTOR` + credential-gated HIC scopes) + Kiosk Device Token + Cron Bearer + Public Guest |
+| **Out of Scope** | Real patient PHI (none exists), DoS against third-party SaaS (Vercel/Neon/SMS carriers), live external ABDM Gateway calls (not yet implemented; FHIR route is read-only local bundle) |
 | **Pass Criteria** | Signed report + retest certificate: **`0` open Critical**, **`0` open High**, every Medium fixed or risk-accepted in writing |
 | **Status** | **`READY TO QUOTE — NO EXTERNAL VAPT EXECUTED YET (`BLOCKED`)`** |
 
@@ -27,19 +27,19 @@
 
 ---
 
-## 3. Complete UI Page Inventory (`26` Pages)
+## 3. Complete UI Page Inventory (`31` Pages)
 
 | Area | Pages |
 |---|---|
 | **Public / Unauthenticated** | `/`, `/login`, `/forgot-password`, `/reset-password`, `/book`, `/display/[facilityCode]`, `/queue/[code]` |
 | **Kiosk Device Mode** | `/kiosk` |
-| **Authenticated Staff (`ADMIN`/`RECEPTION`/`DOCTOR`)** | `/dashboard`, `/patients`, `/patients/[id]`, `/appointments`, `/queue`, `/waitlist`, `/consultations`, `/doctors`, `/scheduling`, `/wards`, `/admissions`, `/billing`, `/billing/[id]`, `/discharges`, `/reports`, `/users`, `/audit-logs`, `/settings/security` |
+| **Authenticated Staff (`ADMIN`/`RECEPTION`/`DOCTOR`)** | `/dashboard`, `/patients`, `/patients/[id]`, `/appointments`, `/queue`, `/waitlist`, `/consultations`, `/doctors`, `/scheduling`, `/wards`, `/admissions`, `/billing`, `/billing/[id]`, `/discharges`, `/reports`, `/users`, `/audit-logs`, `/settings/security`, `/hic`, `/hic/nutrition`, `/hic/wellness`, `/hic/mental-health`, `/hic/reviews` |
 
 ---
 
-## 4. Complete API Inventory (`83` Route Files / `110` HTTP Handlers)
+## 4. Complete API Inventory (`102` Route Files / `142` HTTP Handlers)
 
-*Baseline `fde536a` (`76` files / `103` handlers) verified against `tests/integration/authz-matrix.test.ts`; `+7` Track 3.6 routes verified directly via `git ls-tree` / `git grep` at `98ec0f0`.*
+*Baseline `98ec0f0` (`83` files / `110` handlers) verified against `tests/integration/authz-matrix.test.ts`; `+19` route files / `+32` handlers added in Phases 18–23 HIC & FHIR R4 (`e8c8b37`).*
 
 ### 4.1 Public, Health, Catch-All, Cron & Kiosk Device (`21` Handlers)
 
@@ -144,7 +144,31 @@
 | `/api/auth/password-reset/request` | `POST` | `PUBLIC` (rate-limited, uniform `503` when unconfigured, `after()` async dispatch) |
 | `/api/auth/password-reset/confirm` | `POST` | `PUBLIC` (single-use token hash; revokes sessions, preserves MFA) |
 
-*(Exact total verified at `98ec0f0` = `83` route files / `110` exported HTTP handlers.)*
+### 4.5 Phases 18–23 HIC & Read-Only FHIR R4 Delta (`19` Route Files / `32` Handlers, Added in `e8c8b37`)
+
+| Endpoint | Method(s) | Auth / Access Focus |
+|---|---|---|
+| `/api/practitioners` | `GET` | `AUTH` (doctor/practitioner directory + credential summary) |
+| `/api/hic/services` | `GET, POST` | `AUTH` / `ADMIN` catalogue init (`7` services) |
+| `/api/hic/credentials` | `GET, POST` | `AUTH` / `ADMIN` credential verification lifecycle |
+| `/api/hic/credentials/[id]` | `PATCH` | `ADMIN` verify/suspend/expire |
+| `/api/hic/referrals` | `GET, POST` | `AUTH` (policy snapshot at creation) |
+| `/api/hic/referrals/[id]/resolve` | `POST` | `AUTH` (auditable exit / decline reason) |
+| `/api/hic/consents` | `GET, POST` | `AUTH` (`CareConsent`, distinct from `NotificationConsent`) |
+| `/api/hic/nutrition/assessments` | `GET, POST` | `NUTRITION_PLAN_WRITE` capability |
+| `/api/hic/nutrition/plans` | `GET, POST` | `NUTRITION_PLAN_WRITE` + `FOOD_ALLERGEN_SYNONYMS` digest |
+| `/api/hic/wellness/assessments` | `GET, POST` | `PHYSIO_PLAN_WRITE` / `YOGA_NATUROPATHY_PLAN_WRITE` |
+| `/api/hic/wellness/group-sessions` | `GET, POST` | `GROUP_SESSION_LEAD` |
+| `/api/hic/wellness/group-sessions/[id]/check-in` | `POST` | `GROUP_SESSION_LEAD` (hashed QR token) |
+| `/api/hic/wellness/group-sessions/[id]/lock` | `POST` | `GROUP_SESSION_LEAD` (`ROSTER_LOCKED`) |
+| `/api/hic/mental-health/assessments` | `GET, POST` | `MENTAL_HEALTH_*` capability (non-diagnostic screening band) |
+| `/api/hic/mental-health/grants` | `GET, POST, PATCH` | Break-glass `MentalHealthAccessGrant` (anti-self-grant CHECK/RLS) |
+| `/api/hic/mental-health/notes` | `GET, POST` | Restrictive `MentalHealthNote` RLS (zero standing `ADMIN` `SELECT`) |
+| `/api/hic/reviews` | `GET, POST` | `CARE_PLAN_PHYSICIAN_REVIEW` (conflict flags only) |
+| `/api/hic/reviews/stalled` | `GET` | `AUTH` (`>24h` stalled referrals) |
+| `/api/interoperability/fhir/patient/[id]` | `GET` | Read-only FHIR R4 Bundle (strict UCUM, excludes `MentalHealthNote`) |
+
+*(Exact total verified at `e8c8b37` = `102` route files / `142` exported HTTP handlers.)*
 
 ---
 

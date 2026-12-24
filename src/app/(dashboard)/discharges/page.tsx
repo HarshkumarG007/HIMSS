@@ -527,11 +527,19 @@ function DischargesContent() {
                       <p className="text-slate-500">by {d.dischargedBy.name}</p>
                     </td>
                     <td className="px-4 py-3 text-xs">
-                      {d.admission.bill ? (
-                        <StatusBadge status={d.admission.bill.paymentStatus} />
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
+                      <div className="flex flex-col items-start gap-1.5">
+                        {d.admission.bill ? (
+                          <StatusBadge status={d.admission.bill.paymentStatus} />
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                        <Link
+                          href={`/print/discharges/${d.id}`}
+                          className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          Print Summary
+                        </Link>
+                      </div>
                     </td>
                   </tr>
                 ))}

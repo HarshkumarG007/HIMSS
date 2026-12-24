@@ -165,5 +165,32 @@ describe("Track 3 / T3.1 — RFC 6238 TOTP, AES-256-GCM Encryption, QR & Policy"
     });
     expect(doctor.required).toBe(false);
     expect(doctor.overdue).toBe(false);
+
+    const poInsideGrace = computeAdminMfaGraceStatus({
+      role: "PRIVACY_OFFICER",
+      mfaEnabled: false,
+      mfaGraceStartedAt: new Date("2026-12-20T12:00:00.000Z"),
+      now,
+    });
+    expect(poInsideGrace.required).toBe(true);
+    expect(poInsideGrace.overdue).toBe(false);
+
+    const poNullAnchor = computeAdminMfaGraceStatus({
+      role: "PRIVACY_OFFICER",
+      mfaEnabled: false,
+      mfaGraceStartedAt: null,
+      now,
+    });
+    expect(poNullAnchor.required).toBe(true);
+    expect(poNullAnchor.overdue).toBe(true);
+
+    const poEnrolled = computeAdminMfaGraceStatus({
+      role: "PRIVACY_OFFICER",
+      mfaEnabled: true,
+      mfaGraceStartedAt: null,
+      now,
+    });
+    expect(poEnrolled.required).toBe(false);
+    expect(poEnrolled.overdue).toBe(false);
   });
 });

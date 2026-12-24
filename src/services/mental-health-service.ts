@@ -361,9 +361,10 @@ export async function revokeMentalHealthGrant(grantId: string, actor: Authentica
     if (!existing) throw notFound("Access grant not found in this facility");
     if (
       verifiedActor.role !== "ADMIN" &&
+      verifiedActor.role !== "PRIVACY_OFFICER" &&
       existing.grantedByUserId !== verifiedActor.id
     ) {
-      throw forbidden("Only the issuing clinician or privacy officer (ADMIN) may revoke this grant");
+      throw forbidden("Only the issuing clinician, ADMIN, or PRIVACY_OFFICER may revoke this grant");
     }
     if (existing.revokedAt) {
       throw conflict("Access grant is already revoked");

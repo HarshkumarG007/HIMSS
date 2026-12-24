@@ -88,7 +88,9 @@ BEGIN
     "CareConsent",
     "GroupSession",
     "GroupSessionAttendee",
-    "MentalHealthAccessGrant"
+    "MentalHealthAccessGrant",
+    "PatientCondition",
+    "ActiveMedication"
   TO "hims_app"';
 
   -- 2) hims_app: Read + Insert + Update + Delete strictly on pre-discharge line items & rate-limit buckets
@@ -115,7 +117,8 @@ BEGIN
     "PhysioYogaAssessment",
     "MentalHealthNote",
     "WellnessAssessment",
-    "CarePlanReview"
+    "CarePlanReview",
+    "PatientDocument"
   TO "hims_app"';
 
   IF to_regprocedure('public.canonicalize_jsonb(jsonb)') IS NOT NULL THEN

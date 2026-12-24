@@ -48,6 +48,6 @@
 2. **Optional ₹0 Neon flag test:** Attempt `protected: true` on `production` (`br-snowy-mountain-avv99u0g`) — Free tier may allow or reject it at zero cost.
 3. **Zero-cost Buyer-Ready Go-Live Kit:**
    - Gate 4/5 **Deployment & Infrastructure Blueprint** (standard PG18 India-region options, `180`-day WORM/S3 Object-Lock, KMS `Ed25519`, alerting/cron spec, buyer cost-tier matrix).
-   - Gate 1 **VAPT Scope Sheet** (`103` HTTP handlers, auth/RLS/public routes — ready to quote on Day 1).
+   - Gate 1 **VAPT Scope Sheet** (synced to `e8c8b37`: `142` HTTP handlers across `102` route files, auth/RLS/HIC/public routes — ready to quote on Day 1).
    - Gate 6 **Clinician Walkthrough Kit (`CH-01`–`CH-07`)** (fillable synthetic script runnable today for ₹0 on the Preview deployment).
    - Gate 2/5 **TRAI-DLT, WhatsApp & DPDP Template Pack** (drafts marked *Legal/Counsel Review Required*).

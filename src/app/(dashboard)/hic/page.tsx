@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { HicSubNav } from "@/components/HicSubNav";
 import { SkeletonTable } from "@/components/LoadingSkeleton";
@@ -39,6 +40,17 @@ interface Credential {
   doctor: { name: string; practitionerType: string; legacyGrandfathered: boolean };
 }
 
+interface CareConsentSummary {
+  id: string;
+  patientId: string;
+  version: string;
+  language: string;
+  feePaiseDisclosed: number;
+  consentGiven: boolean;
+  revokedAt: string | null;
+  careService: { code: string; nameEn: string };
+}
+
 interface PatientOpt {
   id: string;
   uhid: string;
@@ -69,6 +81,7 @@ export default function HicFoundationPage() {
   const [services, setServices] = useState<CareService[]>([]);
   const [referrals, setReferrals] = useState<Referral[]>([]);
   const [credentials, setCredentials] = useState<Credential[]>([]);
+  const [consents, setConsents] = useState<CareConsentSummary[]>([]);
   const [patients, setPatients] = useState<PatientOpt[]>([]);
   const [practitioners, setPractitioners] = useState<PractitionerOpt[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -107,10 +120,11 @@ export default function HicFoundationPage() {
 
   async function refreshAll() {
     setError(null);
-    const [sRes, rRes, cRes] = await Promise.all([
+    const [sRes, rRes, cRes, conRes] = await Promise.all([
       fetch("/api/hic/services"),
       fetch("/api/hic/referrals"),
       fetch("/api/hic/credentials"),
+      fetch("/api/hic/consents"),
     ]);
     const [sJson, rJson, cJson] = await Promise.all([sRes.json(), rRes.json(), cRes.json()]);
     if (!sRes.ok) throw new Error(sJson?.error?.message ?? "Failed to load services");
@@ -119,16 +133,21 @@ export default function HicFoundationPage() {
     setServices(sJson.data?.services ?? []);
     setReferrals(rJson.data?.referrals ?? []);
     setCredentials(cJson.data?.credentials ?? []);
+    if (conRes.ok) {
+      const conJson = await conRes.json();
+      setConsents(conJson.data?.consents ?? []);
+    }
   }
 
   useEffect(() => {
     let active = true;
     void (async () => {
       try {
-        const [sRes, rRes, cRes, pRes, prRes] = await Promise.all([
+        const [sRes, rRes, cRes, conRes, pRes, prRes] = await Promise.all([
           fetch("/api/hic/services"),
           fetch("/api/hic/referrals"),
           fetch("/api/hic/credentials"),
+          fetch("/api/hic/consents"),
           fetch("/api/patients?limit=50"),
           fetch("/api/practitioners"),
         ]);
@@ -140,6 +159,10 @@ export default function HicFoundationPage() {
         setServices(sJson.data?.services ?? []);
         setReferrals(rJson.data?.referrals ?? []);
         setCredentials(cJson.data?.credentials ?? []);
+        if (conRes.ok) {
+          const conJson = await conRes.json();
+          setConsents(conJson.data?.consents ?? []);
+        }
         if (pRes.ok) {
           const pJson = await pRes.json();
           setPatients(pJson.data?.patients ?? []);
@@ -301,6 +324,7 @@ export default function HicFoundationPage() {
       return;
     }
     setMessage(`CareConsent recorded (${conGiven ? "GRANTED" : "DECLINED/REVOKED"}, ${conLang}).`);
+    await refreshAll();
   }
 
   const persistedServices = services.filter((s) => !s.isTemplateOnly);
@@ -818,6 +842,47 @@ export default function HicFoundationPage() {
             </button>
           </div>
         </form>
+        {consents.length > 0 && (
+          <div className="mt-4 overflow-x-auto border-t border-slate-200 pt-3">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 uppercase text-slate-500">
+                <tr>
+                  <th scope="col" className="px-3 py-2 font-medium">Service</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Version / Lang</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Fee Disclosed</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Status</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Print</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {consents.map((con) => (
+                  <tr key={con.id}>
+                    <td className="px-3 py-2 font-medium text-slate-900">
+                      {con.careService.code} · {con.careService.nameEn}
+                    </td>
+                    <td className="px-3 py-2 font-mono text-slate-700">
+                      {con.version} / {con.language}
+                    </td>
+                    <td className="px-3 py-2 font-mono text-slate-700">
+                      ₹{(con.feePaiseDisclosed / 100).toFixed(2)}
+                    </td>
+                    <td className="px-3 py-2 font-semibold text-slate-800">
+                      {con.revokedAt ? "REVOKED" : con.consentGiven ? "GRANTED" : "DECLINED"}
+                    </td>
+                    <td className="px-3 py-2">
+                      <Link
+                        href={`/print/consents/${con.id}`}
+                        className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        Print Consent
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
     </div>
   );

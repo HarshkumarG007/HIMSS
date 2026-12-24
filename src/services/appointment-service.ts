@@ -3,7 +3,7 @@ import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { getIstDayRange } from "@/lib/ist";
 import { MAX_BOOKING_HORIZON_DAYS } from "@/validators/appointment";
 import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
-import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import { assertPermission, isClinicalTextRedactedRole, type AuthenticatedUser } from "@/lib/rbac";
 import { requireTenantContext } from "@/lib/tenant";
 import { normalizePagination } from "@/validators/common";
 import {
@@ -82,7 +82,7 @@ export async function listAppointments(
     })
   );
 
-  if (verifiedActor.role === "RECEPTION") {
+  if (isClinicalTextRedactedRole(verifiedActor.role)) {
     return appointments.map((a) => ({
       ...a,
       consultation: a.consultation
@@ -239,7 +239,7 @@ export async function getAppointmentById(id: string, actor: AuthenticatedUser) {
     throw forbidden("Doctors may only view their own assigned appointments");
   }
 
-  if (verifiedActor.role === "RECEPTION") {
+  if (isClinicalTextRedactedRole(verifiedActor.role)) {
     return {
       ...appointment,
       consultation: appointment.consultation

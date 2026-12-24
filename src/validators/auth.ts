@@ -1,5 +1,8 @@
 import { z } from "zod";
 import { isWithinPasswordByteLimit, MAX_PASSWORD_BYTES } from "@/lib/password";
+import { ALL_USER_ROLES } from "@/lib/rbac";
+
+const userRoleSchema = z.enum(ALL_USER_ROLES);
 
 export const loginSchema = z
   .object({
@@ -25,7 +28,7 @@ export const createUserSchema = z
         isWithinPasswordByteLimit,
         `Password must not exceed ${MAX_PASSWORD_BYTES} UTF-8 bytes`
       ),
-    role: z.enum(["ADMIN", "RECEPTION", "DOCTOR"]),
+    role: userRoleSchema,
     departmentId: z
       .string()
       .trim()
@@ -38,7 +41,7 @@ export const createUserSchema = z
 export const updateUserSchema = z
   .object({
     name: z.string().trim().min(2).max(120).optional(),
-    role: z.enum(["ADMIN", "RECEPTION", "DOCTOR"]).optional(),
+    role: userRoleSchema.optional(),
     active: z.boolean().optional(),
     password: z
       .string()

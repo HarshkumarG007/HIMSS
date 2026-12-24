@@ -2,7 +2,10 @@
 -- This migration is forward-only / additive:
 --   - Widens MfaFactor_secret_v1 CHECK constraint from ^v1: to ^v[12]: (preserves all v1 rows).
 --   - Hardens SECURITY DEFINER RPC bodies and lock ordering (no tables/columns dropped).
---   - Adds reserve_mfa_challenge_attempt(text,text) and invalidate_user_auth_artifacts(text,boolean,boolean,boolean).
+--   - Adds reserve_mfa_challenge_attempt(text,text) (dropped by rollback-track3-t31.sql) and
+--     invalidate_user_auth_artifacts(text,boolean,boolean,boolean) (touches MFA + PasswordResetToken).
 --   - Extends load_session_user_context(text,text,text) RETURNS TABLE with mfa_enabled and mfa_grace_started_at.
 -- WARNING: Do NOT narrow MfaFactor_secret_v1 back to ^v1: if any v2: rows have been written.
+-- WARNING: `_prisma_migrations` ledger rows are never modified automatically; reverting #32 on
+-- real data requires restoring from a verified pre-migration snapshot.
 SELECT '20270104000000_track3_6_auth_mfa_hardening is additive / forward-only (zero data loss)' AS notice;
