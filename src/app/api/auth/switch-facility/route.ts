@@ -10,6 +10,7 @@ import {
 import { prisma, withTenantTransaction } from "@/lib/prisma";
 import { AUTH_MAX_JSON_BYTES, handleApiError, ok, readJsonBody } from "@/lib/api-response";
 import { forbidden, unauthorized } from "@/lib/errors";
+import { getUserMfaStatus } from "@/services/mfa-service";
 import { switchFacilitySchema } from "@/validators/scheduling";
 
 export async function POST(request: NextRequest) {
@@ -89,6 +90,64 @@ export async function POST(request: NextRequest) {
                       select: { id: true },
                     })
                   : null;
+              // Track 3.6 / F-09 + P1-1: Evaluate MFA policy BEFORE writing FACILITY_SWITCHED audit.
+              // Denied attempts record FACILITY_SWITCH_DENIED and return cleanly so the audit commits.
+              const mfaStatus = await getUserMfaStatus(user.id, liveMembership.role);
+              if (mfaStatus.mfaEnabled && callerPayload.mfa !== true) {
+                await tx.auditLog.create({
+                  data: {
+                    organizationId: target.organizationId,
+                    facilityId: target.facilityId,
+                    actorUserId: user.id,
+                    action: "FACILITY_SWITCH_DENIED",
+                    entityType: "Facility",
+                    entityId: target.facilityId,
+                    details: {
+                      fromFacilityId: user.facilityId ?? null,
+                      toFacilityId: target.facilityId,
+                      facilityCode: target.facilityCode,
+                      role: liveMembership.role,
+                      reason: "MFA_REQUIRED",
+                    },
+                  },
+                });
+                return {
+                  denied:
+                    "Two-factor authentication is required for this facility. Sign out and sign in with MFA.",
+                  sessionVersion: row.sessionVersion ?? 1,
+                  role: liveMembership.role,
+                  departmentId: liveMembership.departmentId,
+                  doctorId: liveDoctor?.id ?? null,
+                };
+              }
+              if (mfaStatus.overdue) {
+                await tx.auditLog.create({
+                  data: {
+                    organizationId: target.organizationId,
+                    facilityId: target.facilityId,
+                    actorUserId: user.id,
+                    action: "FACILITY_SWITCH_DENIED",
+                    entityType: "Facility",
+                    entityId: target.facilityId,
+                    details: {
+                      fromFacilityId: user.facilityId ?? null,
+                      toFacilityId: target.facilityId,
+                      facilityCode: target.facilityCode,
+                      role: liveMembership.role,
+                      reason: "MFA_ENROLLMENT_OVERDUE",
+                    },
+                  },
+                });
+                return {
+                  denied:
+                    "Administrator MFA enrollment is required before accessing this facility. Enroll in Security Settings or sign in again.",
+                  sessionVersion: row.sessionVersion ?? 1,
+                  role: liveMembership.role,
+                  departmentId: liveMembership.departmentId,
+                  doctorId: liveDoctor?.id ?? null,
+                };
+              }
+
               await tx.auditLog.create({
                 data: {
                   organizationId: target.organizationId,
@@ -106,6 +165,7 @@ export async function POST(request: NextRequest) {
                 },
               });
               return {
+                denied: null as string | null,
                 sessionVersion: row.sessionVersion ?? 1,
                 role: liveMembership.role,
                 departmentId: liveMembership.departmentId,
@@ -114,11 +174,26 @@ export async function POST(request: NextRequest) {
             }
           )
         : {
+            denied: null as string | null,
             sessionVersion: callerVer,
             role: target.role,
             departmentId: target.departmentId,
             doctorId: target.role === "DOCTOR" ? target.doctorId : null,
           };
+
+    if (switchResult.denied) {
+      throw forbidden(switchResult.denied);
+    }
+
+    if (typeof (prisma as unknown as { $queryRaw?: unknown }).$queryRaw !== "function") {
+      const mfaStatus = await getUserMfaStatus(user.id, switchResult.role);
+      if (mfaStatus.mfaEnabled && callerPayload.mfa !== true) {
+        throw forbidden("Two-factor authentication is required for this facility. Sign out and sign in with MFA.");
+      }
+      if (mfaStatus.overdue) {
+        throw forbidden("Administrator MFA enrollment is required before accessing this facility. Enroll in Security Settings or sign in again.");
+      }
+    }
 
     const token = await signSessionToken({
       sub: user.id,
@@ -127,6 +202,7 @@ export async function POST(request: NextRequest) {
       ver: switchResult.sessionVersion,
       orgId: target.organizationId,
       facId: target.facilityId,
+      ...(callerPayload.mfa === true ? { mfa: true } : {}),
     });
     await setSessionCookie(token, request);
 

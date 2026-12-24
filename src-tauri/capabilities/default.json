@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Least-privilege Tauri 2 capability profile: NO filesystem, shell, HTTP wildcard, or local DB permissions.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default"
+  ]
+}

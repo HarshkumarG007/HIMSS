@@ -1,5 +1,8 @@
 name: CI
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main, "release/**"]
@@ -68,6 +71,8 @@ jobs:
       AUTH_SECRET: ci-only-placeholder-secret-at-least-32-chars-long
       PHONE_HASH_SECRET: ci-only-phone-hmac-secret-at-least-32-chars
       OTP_HASH_SECRET: ci-only-otp-hmac-secret-at-least-32-chars
+      MFA_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      MFA_HMAC_KEY: 11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/himss_ci
       PG_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/himss_ci
       PG_APP_TEST_DATABASE_URL: postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci
@@ -136,6 +141,16 @@ jobs:
           fi
           env -u DATABASE_URL -u PG_TEST_DATABASE_URL -u AUDIT_EXPORT_DATABASE_URL npm run audit:verify -- --dir /tmp/himss-audit-unsigned --allow-unsigned | grep -q "level=hash-chain-only"
 
+      - name: Verify practitioner credentials hygiene & disposable HIC Phases 18-22 rollback drill
+        run: |
+          npm run verify:credentials
+          node -e "const {Client}=require('pg');(async()=>{const c=new Client({connectionString:process.env.DATABASE_URL});await c.connect();await c.query('DROP DATABASE IF EXISTS himss_hic_rollback_ci');await c.query('CREATE DATABASE himss_hic_rollback_ci');await c.end();})().catch(e=>{console.error(e);process.exit(1);});"
+          ROLLBACK_URL="postgresql://postgres:postgres@localhost:5432/himss_hic_rollback_ci"
+          DATABASE_URL="$ROLLBACK_URL" npx prisma migrate deploy
+          DATABASE_URL="$ROLLBACK_URL" npm run verify:credentials
+          node -e "const fs=require('fs'),{Client}=require('pg');(async()=>{const c=new Client({connectionString:'postgresql://postgres:postgres@localhost:5432/himss_hic_rollback_ci'});await c.connect();await c.query(fs.readFileSync('prisma/sql/rollback-hic-phases-18-22.sql','utf8'));const r=await c.query(\"SELECT count(*)::int AS left_tbls FROM pg_tables WHERE schemaname='public' AND tablename IN ('PractitionerCredential','CareService','CareReferral','CareConsent','DietaryAssessment','CarePlan','CarePlanItem','PhysioYogaAssessment','GroupSession','GroupSessionAttendee','MentalHealthAccessGrant','MentalHealthNote','WellnessAssessment','CarePlanReview')\");const d=await c.query(\"SELECT count(*)::int AS left_cols FROM information_schema.columns WHERE table_schema='public' AND table_name='Doctor' AND column_name IN ('practitionerType','legacyGrandfathered','legacyGrandfatheredAt','legacyGrandfatheredUntil','legacyGrandfatheredApprovedById')\");console.log('HIC ROLLBACK DRILL OK:',{left_tbls:r.rows[0].left_tbls,left_cols:d.rows[0].left_cols});if(r.rows[0].left_tbls!==0||d.rows[0].left_cols!==0)process.exit(1);await c.end();})().catch(e=>{console.error(e);process.exit(1);});"
+          node -e "const {Client}=require('pg');(async()=>{const c=new Client({connectionString:process.env.DATABASE_URL});await c.connect();await c.query('DROP DATABASE IF EXISTS himss_hic_rollback_ci');await c.end();})().catch(e=>{console.error(e);process.exit(1);});"
+
   pg-staging:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -165,6 +180,8 @@ jobs:
           PG_AUDIT_READER_TEST_DATABASE_URL: ${{ secrets.PG_STAGING_AUDIT_READER_URL }}
           PHONE_HASH_SECRET: ci-only-phone-hmac-secret-at-least-32-chars
           OTP_HASH_SECRET: ci-only-otp-hmac-secret-at-least-32-chars
+          MFA_ENCRYPTION_KEY: ${{ secrets.PG_STAGING_MFA_ENCRYPTION_KEY }}
+          MFA_HMAC_KEY: ${{ secrets.PG_STAGING_MFA_HMAC_KEY }}
         run: |
           if [ -z "$PG_TEST_DATABASE_URL" ]; then
             echo "::notice::PG_STAGING_TEST_DATABASE_URL not configured; skipping nightly Neon compatibility run."
@@ -235,7 +252,7 @@ jobs:
 
       - name: Run Playwright browser E2E, responsive (375/768/1280) & WCAG suite against hims_app
         run: |
-          DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PHONE_HASH_SECRET="ci-only-phone-hmac-secret-at-least-32-chars" OTP_HASH_SECRET="ci-only-otp-hmac-secret-at-least-32-chars" APP_ORIGIN="http://127.0.0.1:3100" TRUSTED_IP_HEADER="x-real-ip" NEXT_PUBLIC_ENABLE_DEMO_LOGIN="true" nohup npx next start -H 127.0.0.1 -p 3100 > /tmp/next-browser-e2e.log 2>&1 &
+          DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PHONE_HASH_SECRET="ci-only-phone-hmac-secret-at-least-32-chars" OTP_HASH_SECRET="ci-only-otp-hmac-secret-at-least-32-chars" MFA_ENCRYPTION_KEY="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" MFA_HMAC_KEY="11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff" APP_ORIGIN="http://127.0.0.1:3100" TRUSTED_IP_HEADER="x-real-ip" COOKIE_SECURE="false" ALLOW_DEMO_PASSWORD_RESET="true" NEXT_PUBLIC_ENABLE_DEMO_LOGIN="true" nohup npx next start -H 127.0.0.1 -p 3100 > /tmp/next-browser-e2e.log 2>&1 &
           NEXT_PID=$!
           trap "kill $NEXT_PID || true" EXIT
           for i in $(seq 1 40); do
@@ -247,6 +264,7 @@ jobs:
           curl -fsS http://127.0.0.1:3100/api/health
           BASE_URL=http://127.0.0.1:3100 BROWSER_E2E_CLIENT_IP=127.0.0.1 python tests/e2e/verify_browser_e2e.py
           BASE_URL=http://127.0.0.1:3100 FACILITY_CODE=MAIN python tests/e2e/verify_hindi_responsive.py
+          BASE_URL=http://127.0.0.1:3100 BROWSER_E2E_CLIENT_IP=127.0.0.1 python tests/e2e/verify_track3_ui.py
 
       - name: Verify database invariants & least-privilege grants post-browser-E2E
         run: |
@@ -259,7 +277,10 @@ jobs:
 
   release:
     needs: [verify, pg-verify, browser-verify]
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    concurrency:
+      group: production-release
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: production
@@ -286,5 +307,7 @@ jobs:
           fi
           DATABASE_URL="$MIGRATION_DATABASE_URL" npx prisma migrate deploy
           DATABASE_URL="$MIGRATION_DATABASE_URL" npx prisma migrate status
+          DATABASE_URL="$MIGRATION_DATABASE_URL" npx tsx scripts/apply-privilege-separation.ts
           DATABASE_URL="$MIGRATION_DATABASE_URL" npm run verify:pg-objects
           DATABASE_URL="$MIGRATION_DATABASE_URL" npm run verify:privileges
+          DATABASE_URL="$MIGRATION_DATABASE_URL" npm run verify:invariants

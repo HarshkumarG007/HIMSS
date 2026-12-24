@@ -85,6 +85,13 @@ const REQUIRED_TENANT_INDEXES = [
   "OtpChal_org_fac_phone_idx",
   "NotifConsent_fac_phone_ch_key",
   "NotifConsent_org_fac_ch_idx",
+  "UserMfaFactor_userId_key",
+  "MfaRecov_factor_hash_key",
+  "MfaRecov_user_state_idx",
+  "MfaChal_hash_key",
+  "MfaChal_user_purp_exp_idx",
+  "PassReset_hash_key",
+  "PassReset_user_exp_idx",
 ] as const;
 
 const REQUIRED_RLS_TABLES = [
@@ -125,6 +132,24 @@ const REQUIRED_RLS_TABLES = [
   "NotificationDelivery",
   "OtpChallenge",
   "NotificationConsent",
+  "UserMfaFactor",
+  "UserMfaRecoveryCode",
+  "MfaChallenge",
+  "PasswordResetToken",
+  "PractitionerCredential",
+  "CareService",
+  "CareReferral",
+  "CareConsent",
+  "DietaryAssessment",
+  "CarePlan",
+  "CarePlanItem",
+  "PhysioYogaAssessment",
+  "GroupSession",
+  "GroupSessionAttendee",
+  "MentalHealthAccessGrant",
+  "MentalHealthNote",
+  "WellnessAssessment",
+  "CarePlanReview",
 ] as const;
 
 const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [
@@ -228,6 +253,46 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "NotifConsent_channel_valid",
   "NotifConsent_hash_hex",
   "NotifConsent_state_timestamps",
+  "MfaFactor_secret_v1",
+  "MfaFactor_key_ver_pos",
+  "MfaFactor_enabled_enrolled",
+  "MfaRecov_hash_hex",
+  "MfaRecov_single_terminal",
+  "MfaChal_purpose_valid",
+  "MfaChal_hash_hex",
+  "MfaChal_attempts_bounds",
+  "MfaChal_expiry_after_created",
+  "MfaChal_single_terminal",
+  "PassReset_hash_hex",
+  "PassReset_attempts_bounds",
+  "PassReset_expiry_after_created",
+  "PassReset_single_terminal",
+  "Doctor_legacy_gf_meta",
+  "PractCred_reg_len",
+  "PractCred_expiry_after_issue",
+  "PractCred_verified_meta",
+  "CareService_fee_nonneg",
+  "CareService_mode_kind",
+  "CareRef_fee_nonneg",
+  "CareRef_exit_reason",
+  "CareRef_initiated_valid",
+  "CareConsent_lang_valid",
+  "CareConsent_fee_nonneg",
+  "CareConsent_hash_hex",
+  "CareConsent_revoke_reason",
+  "CarePlan_version_pos",
+  "CarePlan_food_ack_reason",
+  "PhysioYoga_contra_ack_reason",
+  "GroupSess_max_pos",
+  "GroupAtt_hash_hex",
+  "MhGrant_expiry_after_grant",
+  "MhGrant_just_len",
+  "MhNote_sha_hex",
+  "MhNote_body_len",
+  "MhNote_crisis_escalation",
+  "WellAssess_score_nonneg",
+  "WellAssess_lang_valid",
+  "CarePlanRev_notes_len",
 ] as const;
 
 const REQUIRED_SEQUENCES = [
@@ -253,6 +318,23 @@ const REQUIRED_FUNCTIONS = [
   "resolve_active_facility_by_code",
   "list_active_facility_contexts",
   "user_has_other_org_membership",
+  "user_has_other_facility_membership",
+  "get_user_mfa_status",
+  "read_enroll_mfa_challenge",
+  "create_mfa_challenge",
+  "begin_mfa_enrollment",
+  "get_pending_mfa_secret",
+  "activate_mfa_enrollment",
+  "read_mfa_challenge_material",
+  "record_mfa_challenge_failure",
+  "complete_mfa_challenge_totp",
+  "complete_mfa_challenge_recovery",
+  "get_user_mfa_secret_for_disable",
+  "disable_user_mfa",
+  "request_password_reset_token",
+  "confirm_password_reset_token",
+  "reserve_mfa_challenge_attempt",
+  "invalidate_user_auth_artifacts",
 ] as const;
 
 const REQUIRED_APPEND_ONLY_TRIGGERS = [
@@ -269,6 +351,13 @@ const REQUIRED_APPEND_ONLY_TRIGGERS = [
   "Payment:trg_payment_immutable",
   "Discharge:trg_discharge_immutable",
   "QueueEvent:trg_queue_event_immutable",
+  "DietaryAssessment:trg_dietaryassessment_immutable",
+  "CarePlan:trg_careplan_immutable",
+  "CarePlanItem:trg_careplanitem_immutable",
+  "PhysioYogaAssessment:trg_physioyogaassessment_immutable",
+  "MentalHealthNote:trg_mentalhealthnote_immutable",
+  "WellnessAssessment:trg_wellnessassessment_immutable",
+  "CarePlanReview:trg_careplanreview_immutable",
 ] as const;
 
 const APPEND_ONLY_TABLES = [
@@ -282,6 +371,13 @@ const APPEND_ONLY_TABLES = [
   "Payment",
   "Discharge",
   "QueueEvent",
+  "DietaryAssessment",
+  "CarePlan",
+  "CarePlanItem",
+  "PhysioYogaAssessment",
+  "MentalHealthNote",
+  "WellnessAssessment",
+  "CarePlanReview",
 ] as const;
 
 async function main() {
@@ -338,7 +434,24 @@ async function main() {
           'resolve_queue_token_by_code',
           'resolve_active_facility_by_code',
           'list_active_facility_contexts',
-          'user_has_other_org_membership'
+          'user_has_other_org_membership',
+          'user_has_other_facility_membership',
+          'get_user_mfa_status',
+          'read_enroll_mfa_challenge',
+          'create_mfa_challenge',
+          'begin_mfa_enrollment',
+          'get_pending_mfa_secret',
+          'activate_mfa_enrollment',
+          'read_mfa_challenge_material',
+          'record_mfa_challenge_failure',
+          'complete_mfa_challenge_totp',
+          'complete_mfa_challenge_recovery',
+          'get_user_mfa_secret_for_disable',
+          'disable_user_mfa',
+          'request_password_reset_token',
+          'confirm_password_reset_token',
+          'reserve_mfa_challenge_attempt',
+          'invalidate_user_auth_artifacts'
         )
     `,
     prisma.$queryRaw<Array<{ sequencename: string }>>`
@@ -439,6 +552,21 @@ async function main() {
     }
   }
 
+  // CH-16: MentalHealthNote must hold ONLY the two treating/grant policies — never a permissive tenant_iso_* policy!
+  const mhPolicies = rlsPolicies
+    .filter((p) => p.tablename === "MentalHealthNote")
+    .map((p) => p.policyname)
+    .sort();
+  const expectedMhPolicies = ["mh_note_insert_treating_only", "mh_note_select_treating_or_grant"];
+  if (JSON.stringify(mhPolicies) !== JSON.stringify(expectedMhPolicies)) {
+    throw new Error(
+      `RLS POLICY DRIFT on "MentalHealthNote": expected ${JSON.stringify(expectedMhPolicies)}, got ${JSON.stringify(mhPolicies)}`
+    );
+  }
+  if (!checkSet.has("MhGrant_no_self_grant")) {
+    throw new Error("MISSING POSTGRES CHECK CONSTRAINT: MhGrant_no_self_grant");
+  }
+
   for (const con of REQUIRED_CHECK_CONSTRAINTS) {
     if (!checkSet.has(con)) {
       throw new Error(`MISSING POSTGRES CHECK CONSTRAINT: ${con}`);
@@ -500,7 +628,7 @@ async function main() {
     );
   }
 
-  // R4 / Phase 17.3-B: Assert runtime hims_app holds zero UPDATE/DELETE/TRUNCATE on ALL 10 append-only ledgers
+  // R4 / Phase 17.3-B + HIC: Assert runtime hims_app holds zero UPDATE/DELETE/TRUNCATE on ALL 17 append-only ledgers
   const appMutGrants = await prisma.$queryRaw<
     Array<{ table_name: string; privilege_type: string }>
   >`

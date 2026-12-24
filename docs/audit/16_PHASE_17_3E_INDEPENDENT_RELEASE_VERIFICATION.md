@@ -1,8 +1,51 @@
 # Slice 17.3-E — Independent Release Verification & Reconciliation Report
 
 **Audit Date:** 2026-12-19 (IST)  
-**Target Branch & Baseline Commit:** `feat/himss-2-clinical-foundation` @ `3f4eb11` (HEAD unchanged; zero source modifications, zero migrations, zero commits created during this audit)  
-**Immutable Refs Verified:** `main` = `06c03ca` · tag `v0.1.0-rc.1` = `083dea5` (peels to `06c03ca`)  
+**Original Target Branch & Baseline Commit:** `feat/himss-2-clinical-foundation` @ `3f4eb11` *(historical snapshot — see Reconciliation Table immediately below for current closure status through `main` `01c6245` & Track 3 `feature/e3-auth-security-hardening`)*  
+**Immutable Refs Verified at Audit Time:** `main` = `06c03ca` · tag `v0.1.0-rc.1` = `083dea5` (peels to `06c03ca`)  
+**Current Refs (`2026-12-23`):** `main` = `01c6245` (`v0.2.0-rc.2`, PR `#3` merged) · `release/production` = `06c03ca` (frozen) · Track 3 = `feature/e3-auth-security-hardening` *(local, unpushed; see [17_TRACK3_SECURITY_REVIEW.md](17_TRACK3_SECURITY_REVIEW.md))*
+
+> **IMPORTANT — Read This Before Treating Section 3 as Open Bugs:** Section 3 below is preserved unmodified as the historical audit record against **`3f4eb11`**. Nearly all confirmed code defects were fixed and verified in subsequent commits (`E1`–`E3-E` + `Track 3`). Do **not** cite `3f4eb11` defects as live bugs without checking the table below. **Real-patient production verdict remains `FAIL` (`HARD HOLD`)** solely due to open external/clinical/regulatory/infrastructure gates (`CH-01`–`CH-07`, VAPT, live carrier/cron, India PG18 residency + `E-M18`, WORM/180-day SIEM, DPDP counsel).
+
+### Quick Defect-to-Commit Reconciliation (`3f4eb11` → `main` `01c6245` / Track 3)
+
+| ID(s) | Current Status | Fix Commit(s) | Primary Regression Test / Evidence |
+|---|---|---|---|
+| **E-C01** | `VERIFIED_FIXED` | `7e977cd`, `eda10eb`, `fde536a` | `batch-e1-regressions.test.ts`, `batch-e1-regressions.pg.test.ts`, `verify_browser_e2e.py` |
+| **E-H01** | `VERIFIED_FIXED` | `7e977cd`, `218e017` | `batch-e1-regressions.test.ts`, `verify:privileges` (`privilege-separation.sql` preserves both org & facility RPCs) |
+| **E-H02** | `VERIFIED_FIXED` | `7e977cd` | `batch-e1-regressions.test.ts`, `batch-e1-regressions.pg.test.ts` (domain-separated HMACs) |
+| **E-H03** | `VERIFIED_FIXED` | `7e977cd` | `batch-e1-regressions.pg.test.ts` (single-tx OTP verify → `guest_cap` lock → book → consume) |
+| **E-H04** | `VERIFIED_FIXED` | `7e977cd` | `rate-limit.test.ts` (`503 PROXY_IP_NOT_CONFIGURED` fail-closed in prod) |
+| **E-H05** | `VERIFIED_FIXED` | `d2c8c41` | `batch-e2-regressions.pg.test.ts` (requires `Consultation` before `COMPLETE`) |
+| **E-H06** | `VERIFIED_FIXED` | `d2c8c41`, `accc152` | `batch-e2-regressions.test.ts`, `batch-e2-regressions.pg.test.ts` (unexpired `OFFERED` reserves seat) |
+| **E-H07 / E-H08** | `VERIFIED_FIXED` | `d2c8c41`, `accc152` | `batch-e2-regressions.pg.test.ts` (durable `NotificationDelivery` outbox & real channel/recipient) |
+| **E-H09** | `VERIFIED_FIXED` | `d2c8c41`, `accc152`, `87447bc` | `notifications-consent-route.test.ts`, `batch-e2-regressions.test.ts` (consent API + canonical mobile) |
+| **E-H10** | `CODE_FIXED` *(Gate 2 live carrier pending)* | `d2c8c41`, `8ed9285` | `batch-e2-regressions.test.ts` (`UnconfiguredProductionNotificationProvider` fails closed in prod) |
+| **E-H11** | `CODE_FIXED` *(Gate 2 external cron pending)* | `d2c8c41` | `batch-e2-regressions.test.ts` (`maxDuration = 60`, returns `207`/`503` on failure) |
+| **E-H12a / E-H12b** | `VERIFIED_FIXED` | `d2c8c41`, `7e977cd` | `batch-e2-regressions.pg.test.ts`, `batch-e1-regressions.pg.test.ts` |
+| **E-M01** | `VERIFIED_FIXED` | `7e977cd` | `batch-e1-regressions.pg.test.ts` (zero `40P01` deadlocks) |
+| **E-M02** | `ACCEPTED_BOUNDARY` | — | Operational unique org-prefixed `Facility.code` for single-org pilot |
+| **E-M03** | `VERIFIED_FIXED` | `d2c8c41` | `batch-e2-regressions.test.ts` (canonical phone normalization + NFKC-before-regex) |
+| **E-M04** | `VERIFIED_FIXED` | `1d05601`, `34714fa`, `3ab31c7`, `8ed9285`, Track 3 fix | `audit-export-service.test.ts`, `track3-streaming-verifier.test.ts`, `audit-export.pg.test.ts` |
+| **E-M05** | `VERIFIED_FIXED` | `d2c8c41` (mig `#27`) | `batch-e2-regressions.pg.test.ts` (`AND d."active" = true`) |
+| **E-M06** | `VERIFIED_FIXED` | `2c7ea29`, `7f390b1`, `218e017`, Track 3 fix | `batch-e3c.test.ts`, `phase17-3c-identity-auth.pg.test.ts` (cross-org + same-org + inactive memberships) |
+| **E-M07** | `VERIFIED_FIXED` | `7e977cd` | `session-revocation.test.ts` (`logout` checks `sessionVersion: payload.ver ?? 1`) |
+| **E-M08** | `ACCEPTED_BOUNDARY` | — | `409 EMAIL_EXISTS` contract retained for internal staff onboarding |
+| **E-M09** | `VERIFIED_FIXED` | `accc152` | `scripts/purge-expired-otps.ts` (owner-only dry-run default batched purge) |
+| **E-M10** | `OPEN_CLINICAL_BOUNDARY` *(Gate 6)* | — | Deterministic 6-class (~49-term) screening baseline only; UI disclaimer displayed |
+| **E-M11** | `PARTIAL` *(disclosure fixed; curves Gate 6)* | `3ab31c7` | `UCUM_VITALS_UNITS` (`0.1 Cel`, `0.1 cm`) + adult-only disclaimer + `<18y` amber banner |
+| **E-M12** | `VERIFIED_FIXED` | `7e977cd`, `8ed9285` | `batch-e1-regressions.pg.test.ts` (`lockPatientForShare` in amend + discharge barrier test) |
+| **E-M13** | `VERIFIED_FIXED` | `2c7ea29`, `7f390b1` | `batch-e3c.test.ts` (`CANCELLED` appts excluded; merged source IDs included) |
+| **E-M14** | `ACCEPTED_BOUNDARY` *(Hospital SOP)* | — | Confirm `ADMIN`/`RECEPTION` clinical-write scopes against buyer hospital SOPs |
+| **E-M15** | `VERIFIED_FIXED` | `d2c8c41`, Track 3 fix | `idemKeyRef` preserved across retries; `demoOtpNotice` gated on `isDemoOtpMode` |
+| **E-M16 / E-M17** | `VERIFIED_FIXED` | `d2c8c41`, `f214a12` | Sanitized `[API_ERROR]` (no raw Prisma/PII text); `.env.example` documents all runtime keys |
+| **E-M18** | `EXTERNAL_GATE_PENDING` *(Gate 4 / 5)* | — | Neon `free_v3` blocks `protected: true` (`HTTP 422`); zero Neon India regions (`ap-south-1` required at sale) |
+| **E-L01 / E-L07** | `VERIFIED_FIXED` | `d2c8c41` (mig `#27`) | `verify:pg-objects` (`prevent_audit_log_mutation` pinned `search_path`, org-bound `resolve_kiosk_device`) |
+| **E-L02** | `VERIFIED_FIXED` | `6bd94aa`, `6e11ec6`, Track 3 fix | `e3a1-isolation-demo.test.ts` (`sessionVersion`, active org/fac/membership/doctor, MFA policy) |
+| **E-L11** | `VERIFIED_FIXED` | Track 3 fix | `src/lib/db-locks.ts` (`lockPatientIdentity` scoped by `organizationId:facilityId`) |
+| **CI on PRs** | `VERIFIED` *(note)* | `.github/workflows/ci.yml` | PR `#1` (`51244820858`) & PR `#3` (`51310209313`) both ran `verify`, `pg-verify`, `browser-verify` (`3/3` green) |
+
+---  
 **Live Read-Only Inspection Targets:** Neon dev branch `himss2-dev` (`br-lucky-queen-avvzdh6e`, PG 18.7, synthetic data only) and Neon project branch/snapshot metadata (`raspy-fire-63347580`). Zero production writes, zero Vercel deployments, zero real patient PHI.  
 **Independent Reviewers:**
 - **Reviewer A** (`46a60a25-9f30-44b4-b8a2-44d28df57210`, read-only): Auth, OTP, Session/Cookies, CSRF/Origin, RLS, `SECURITY DEFINER`, Audit Integrity v1/v2, RBAC & Locking

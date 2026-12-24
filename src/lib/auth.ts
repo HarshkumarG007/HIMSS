@@ -76,6 +76,7 @@ export async function clearSessionCookie() {
 }
 
 import { isValidTenantId } from "./tenant";
+import { computeAdminMfaGraceStatus } from "./totp";
 
 interface SessionContextRow {
   user_id: string;
@@ -88,6 +89,8 @@ interface SessionContextRow {
   facility_id: string;
   department_id: string | null;
   doctor_id: string | null;
+  mfa_enabled?: boolean;
+  mfa_grace_started_at?: Date | null;
 }
 
 const loadVerifiedUser = cache(async (token: string): Promise<AuthenticatedUser | null> => {
@@ -102,7 +105,8 @@ const loadVerifiedUser = cache(async (token: string): Promise<AuthenticatedUser 
     const rows = await prisma.$queryRaw<SessionContextRow[]>`
       SELECT
         user_id, name, email, role, active, session_version,
-        organization_id, facility_id, department_id, doctor_id
+        organization_id, facility_id, department_id, doctor_id,
+        mfa_enabled, mfa_grace_started_at
       FROM public.load_session_user_context(
         ${payload.sub},
         ${payload.orgId},
@@ -114,6 +118,22 @@ const loadVerifiedUser = cache(async (token: string): Promise<AuthenticatedUser 
       return null;
     }
     if ((payload.ver ?? 1) !== (row.session_version ?? 1)) {
+      return null;
+    }
+    // Track 3.6 / F-03: Reject password-only cookies after MFA enrollment OR after ADMIN grace expires.
+    const mfaEnabled = Boolean(row.mfa_enabled);
+    if (mfaEnabled && payload.mfa !== true) {
+      return null;
+    }
+    if (
+      !mfaEnabled &&
+      row.role === "ADMIN" &&
+      computeAdminMfaGraceStatus({
+        role: row.role,
+        mfaEnabled: false,
+        mfaGraceStartedAt: row.mfa_grace_started_at ?? null,
+      }).overdue
+    ) {
       return null;
     }
     return {

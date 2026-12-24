@@ -22,6 +22,7 @@
     "audit:verify": "tsx scripts/verify-audit-export.ts",
     "audit:verify:exports": "tsx scripts/verify-audit-exports.ts",
     "verify:audit-scale": "tsx scripts/verify-audit-scale.ts",
+    "verify:credentials": "tsx scripts/verify-credentials.ts",
     "audit:deps": "tsx scripts/check-audit-allowlist.ts",
     "perf:run": "tsx scripts/perf-lab.ts",
     "perf:local": "tsx scripts/run-local-perf-harness.ts",

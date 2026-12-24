@@ -16,15 +16,26 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   Bed: ["INSERT", "SELECT", "UPDATE"],
   Bill: ["INSERT", "SELECT", "UPDATE"],
   BillItem: ["DELETE", "INSERT", "SELECT", "UPDATE"],
+  CareConsent: ["INSERT", "SELECT", "UPDATE"],
+  CarePlan: ["INSERT", "SELECT"],
+  CarePlanItem: ["INSERT", "SELECT"],
+  CarePlanReview: ["INSERT", "SELECT"],
+  CareReferral: ["INSERT", "SELECT", "UPDATE"],
+  CareService: ["INSERT", "SELECT", "UPDATE"],
   Consultation: ["INSERT", "SELECT"],
   ConsultationAmendment: ["INSERT", "SELECT"],
   Department: ["INSERT", "SELECT", "UPDATE"],
+  DietaryAssessment: ["INSERT", "SELECT"],
   Discharge: ["INSERT", "SELECT"],
   Doctor: ["INSERT", "SELECT", "UPDATE"],
   Facility: ["INSERT", "SELECT", "UPDATE"],
   FacilityMembership: ["INSERT", "SELECT", "UPDATE"],
+  GroupSession: ["INSERT", "SELECT", "UPDATE"],
+  GroupSessionAttendee: ["INSERT", "SELECT", "UPDATE"],
   KioskDevice: ["INSERT", "SELECT", "UPDATE"],
   LoginAttempt: ["DELETE", "INSERT", "SELECT", "UPDATE"],
+  MentalHealthAccessGrant: ["INSERT", "SELECT", "UPDATE"],
+  MentalHealthNote: ["INSERT", "SELECT"],
   NotificationConsent: ["INSERT", "SELECT", "UPDATE"],
   NotificationDelivery: ["INSERT", "SELECT", "UPDATE"],
   Organization: ["INSERT", "SELECT", "UPDATE"],
@@ -34,6 +45,8 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   PatientMergeLog: ["INSERT", "SELECT"],
   PatientVital: ["INSERT", "SELECT"],
   Payment: ["INSERT", "SELECT"],
+  PhysioYogaAssessment: ["INSERT", "SELECT"],
+  PractitionerCredential: ["INSERT", "SELECT", "UPDATE"],
   PrescriptionItem: ["INSERT", "SELECT"],
   PriorityPolicy: ["INSERT", "SELECT", "UPDATE"],
   QueueEvent: ["INSERT", "SELECT"],
@@ -45,8 +58,13 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   ScheduleTemplate: ["INSERT", "SELECT", "UPDATE"],
   SlotInstance: ["INSERT", "SELECT", "UPDATE"],
   User: ["INSERT", "SELECT", "UPDATE"],
+  UserMfaFactor: [],
+  UserMfaRecoveryCode: [],
+  MfaChallenge: [],
+  PasswordResetToken: [],
   WaitlistEntry: ["INSERT", "SELECT", "UPDATE"],
   Ward: ["INSERT", "SELECT", "UPDATE"],
+  WellnessAssessment: ["INSERT", "SELECT"],
   _prisma_migrations: [],
 };
 
@@ -120,7 +138,24 @@ async function main() {
               'resolve_queue_token_by_code',
               'resolve_active_facility_by_code',
               'list_active_facility_contexts',
-              'user_has_other_org_membership'
+              'user_has_other_org_membership',
+              'user_has_other_facility_membership',
+              'get_user_mfa_status',
+              'read_enroll_mfa_challenge',
+              'create_mfa_challenge',
+              'begin_mfa_enrollment',
+              'get_pending_mfa_secret',
+              'activate_mfa_enrollment',
+              'read_mfa_challenge_material',
+              'record_mfa_challenge_failure',
+              'complete_mfa_challenge_totp',
+              'complete_mfa_challenge_recovery',
+              'get_user_mfa_secret_for_disable',
+              'disable_user_mfa',
+              'request_password_reset_token',
+              'confirm_password_reset_token',
+              'reserve_mfa_challenge_attempt',
+              'invalidate_user_auth_artifacts'
             )
           ORDER BY routine_name
         `,
@@ -205,10 +240,40 @@ async function main() {
     assert(memberships.length === 0, `Restricted roles must not inherit parent roles: ${JSON.stringify(memberships)}`);
     assert(publicTables.length === 0, `PUBLIC still holds table grants: ${JSON.stringify(publicTables)}`);
     assert(publicFuncs.length === 0, `PUBLIC still holds function grants: ${JSON.stringify(publicFuncs)}`);
+    const expectedAppFuncs = [
+      "activate_mfa_enrollment",
+      "begin_mfa_enrollment",
+      "complete_mfa_challenge_recovery",
+      "complete_mfa_challenge_totp",
+      "confirm_password_reset_token",
+      "create_mfa_challenge",
+      "create_user_with_membership",
+      "disable_user_mfa",
+      "get_pending_mfa_secret",
+      "get_user_mfa_secret_for_disable",
+      "get_user_mfa_status",
+      "invalidate_user_auth_artifacts",
+      "list_active_facility_contexts",
+      "list_user_facilities",
+      "load_session_user_context",
+      "lookup_user_for_login",
+      "next_bill_seq",
+      "next_uhid_seq",
+      "read_enroll_mfa_challenge",
+      "read_mfa_challenge_material",
+      "record_anonymous_login_failure",
+      "record_mfa_challenge_failure",
+      "request_password_reset_token",
+      "reserve_mfa_challenge_attempt",
+      "resolve_active_facility_by_code",
+      "resolve_kiosk_device",
+      "resolve_queue_token_by_code",
+      "user_has_other_facility_membership",
+      "user_has_other_org_membership",
+    ].join(",");
     assert(
-      appFuncs.map((f) => f.routine_name).join(",") ===
-        "create_user_with_membership,list_active_facility_contexts,list_user_facilities,load_session_user_context,lookup_user_for_login,next_bill_seq,next_uhid_seq,record_anonymous_login_failure,resolve_active_facility_by_code,resolve_kiosk_device,resolve_queue_token_by_code,user_has_other_org_membership",
-      `hims_app must hold EXECUTE on all 12 SECURITY DEFINER helpers, got ${JSON.stringify(appFuncs)}`
+      appFuncs.map((f) => f.routine_name).join(",") === expectedAppFuncs,
+      `hims_app must hold EXECUTE on all 29 SECURITY DEFINER helpers, got ${JSON.stringify(appFuncs)}`
     );
     assert(readerFuncs.length === 0, `hims_audit_reader must hold zero function grants: ${JSON.stringify(readerFuncs)}`);
     assert(publicSchema.length === 1, "Failed reading schema privileges");
@@ -259,7 +324,7 @@ async function main() {
     }
 
     console.log(
-      `PRIVILEGES OK: hims_app (38 operational/tenant tables; 10 append-only; 2 deletable; ${sequencePrivs.length} USAGE-only sequences; 12 SECURITY DEFINER helpers; 0 _prisma_migrations) & hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
+      `PRIVILEGES OK: hims_app (33 operational/tenant tables; 17 append-only; 2 deletable; 6 zero-grant incl. auth/MFA, AuditChainState & _prisma_migrations; ${sequencePrivs.length} USAGE-only sequences; 29 SECURITY DEFINER helpers) & hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
     );
   } finally {
     await prisma.$disconnect();

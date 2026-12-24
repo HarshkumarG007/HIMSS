@@ -48,7 +48,18 @@ export type Permission =
   | "discharge:process"
   | "discharge:override_dues"
   | "reports:read"
-  | "audit:read";
+  | "audit:read"
+  | "hic:read"
+  | "hic:credentials_manage"
+  | "hic:referrals_manage"
+  | "hic:consent_write"
+  | "hic:plans_write"
+  | "hic:plans_review"
+  | "hic:group_manage"
+  | "hic:mental_health_read"
+  | "hic:mental_health_write"
+  | "hic:mh_grant_manage"
+  | "hic:fhir_export";
 
 export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   ADMIN: [
@@ -85,6 +96,13 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "discharge:override_dues",
     "reports:read",
     "audit:read",
+    "hic:read",
+    "hic:credentials_manage",
+    "hic:referrals_manage",
+    "hic:consent_write",
+    "hic:group_manage",
+    "hic:mh_grant_manage",
+    "hic:fhir_export",
   ],
   RECEPTION: [
     "dashboard:read",
@@ -107,6 +125,10 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "payments:record",
     "discharge:process",
     "reports:read",
+    "hic:read",
+    "hic:referrals_manage",
+    "hic:consent_write",
+    "hic:group_manage",
   ],
   DOCTOR: [
     "dashboard:read",
@@ -125,6 +147,16 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "consultations:amend",
     "wards:read",
     "admissions:read",
+    "hic:read",
+    "hic:referrals_manage",
+    "hic:consent_write",
+    "hic:plans_write",
+    "hic:plans_review",
+    "hic:group_manage",
+    "hic:mental_health_read",
+    "hic:mental_health_write",
+    "hic:mh_grant_manage",
+    "hic:fhir_export",
   ],
 };
 

@@ -65,7 +65,12 @@ class TelemetryTracker:
                 text = msg.text
                 # Expected HTTP 4xx validation/block responses tested intentionally still emit browser resource logs;
                 # only track unexpected uncaught runtime/console errors or 500s.
-                if "status of 400" in text or "status of 401" in text or "status of 409" in text:
+                if (
+                    "status of 400" in text
+                    or "status of 401" in text
+                    or "status of 403" in text
+                    or "status of 409" in text
+                ):
                     return
                 self.console_errors.append(f"[{page.url}] {text}")
 
@@ -529,6 +534,21 @@ def run_suite() -> None:
             appt_btn = page.locator("button", has_text=synthetic_name).first
             appt_btn.wait_for(state="visible", timeout=TIMEOUT_MS)
             appt_btn.click()
+            # Wait for GET /api/appointments/{id} to complete and unlock the form before filling
+            # (prevents Playwright from racing React's appointment-detail state reset).
+            save_btn = page.get_by_role("button", name="Save Consultation & Complete Visit")
+            save_btn.wait_for(state="visible", timeout=TIMEOUT_MS)
+            page.wait_for_function(
+                """(name) => {
+                    const form = document.querySelector('form');
+                    const h2 = form?.querySelector('h2')?.textContent || '';
+                    const btn = [...(form?.querySelectorAll('button') || [])]
+                        .find((b) => (b.textContent || '').includes('Save Consultation & Complete Visit'));
+                    return Boolean(btn && !btn.disabled && h2.includes(name));
+                }""",
+                arg=synthetic_name,
+                timeout=TIMEOUT_MS,
+            )
 
             page.locator("#consult-symptoms").fill("[PW-E2E] Persistent fever 101F for 3 days")
             page.locator("#consult-diagnosis").fill("[PW-E2E] Acute Viral Pyrexia (Synthetic)")
@@ -539,7 +559,7 @@ def run_suite() -> None:
             page.get_by_label("Frequency for row 1").fill("1-0-1")
             page.get_by_label("Duration for row 1").fill("3 days")
             page.get_by_label("Instructions for row 1").fill("After meals")
-            page.get_by_role("button", name="Save Consultation & Complete Visit").click()
+            save_btn.click()
             page.get_by_text("Consultation completed and locked (read-only)").wait_for(
                 state="visible", timeout=TIMEOUT_MS
             )
@@ -756,6 +776,28 @@ def run_suite() -> None:
                 state="visible", timeout=TIMEOUT_MS
             )
             page.get_by_text(re.compile(r"WebCrypto Verified \(\d+ records\)")).wait_for(
+                state="visible", timeout=TIMEOUT_MS
+            )
+
+            # 3H. Holistic & Integrative Care (Phases 18-23): init 7 services, WCAG checks, ADMIN 403 on MH notes
+            log("3H. Verifying /hic/* interactive views, WCAG labels, and ADMIN 403 on MentalHealthNote...")
+            page.goto(f"{BASE_URL}/hic", wait_until="domcontentloaded")
+            wait_settled(page)
+            check_wcag_and_layout(page, "/hic", 1280, check_contrast=True)
+            page.get_by_role("button", name="Initialize Default 7 Services").click()
+            page.locator('[role="status"]').filter(
+                has_text=re.compile(r"Initialized 7 default", re.I)
+            ).first.wait_for(state="visible", timeout=TIMEOUT_MS)
+
+            for hic_route in ["/hic/nutrition", "/hic/wellness", "/hic/reviews"]:
+                page.goto(f"{BASE_URL}{hic_route}", wait_until="domcontentloaded")
+                wait_settled(page)
+                check_wcag_and_layout(page, hic_route, 1280, check_contrast=True)
+
+            page.goto(f"{BASE_URL}/hic/mental-health", wait_until="domcontentloaded")
+            wait_settled(page)
+            check_wcag_and_layout(page, "/hic/mental-health", 1280, check_contrast=True)
+            page.get_by_text(re.compile(r"Access restricted \(403\)")).wait_for(
                 state="visible", timeout=TIMEOUT_MS
             )
 

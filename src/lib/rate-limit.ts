@@ -347,6 +347,38 @@ export async function clearLoginFailures(
   });
 }
 
+/**
+ * Track 3 P3 (F-07): Refunds ONLY the caller's own pre-auth reservation slot on `emailKey`
+ * after FULL authentication succeeds (password when no MFA, or after MFA completion).
+ * Never lifts an active global lock and never wipes failed attempts from other IPs.
+ */
+export async function refundLoginEmailReservation(
+  email: string,
+  now: Date = new Date()
+): Promise<void> {
+  if (!hasLoginAttemptTable() || !hasAtomicExecuteRaw()) return;
+  const { emailKey } = getThrottleKeys("0.0.0.0", email);
+  // Single atomic CTE: decrements only caller's reservation on an unlocked bucket and removes
+  // the row only when count reaches <= 0 (never wipes prior failures from other IPs).
+  await prisma.$executeRaw`
+    WITH updated AS (
+      UPDATE "LoginAttempt"
+      SET "failures" = "failures" - 1,
+          "updatedAt" = ${now}::timestamp(3)
+      WHERE "key" = ${emailKey}
+        AND "failures" >= 1
+        AND ("lockedUntil" IS NULL OR "lockedUntil" <= ${now}::timestamp(3))
+      RETURNING "key", "failures"
+    )
+    DELETE FROM "LoginAttempt" la
+    USING updated u
+    WHERE la."key" = u."key"
+      AND u."failures" <= 0
+      AND la."failures" <= 0
+      AND (la."lockedUntil" IS NULL OR la."lockedUntil" <= ${now}::timestamp(3))
+  `;
+}
+
 async function reserveBucketAtomic(
   key: string,
   windowMs: number,
@@ -491,6 +523,68 @@ export async function reserveLoginAttempt(
     IP_BURST_LOCK_MS,
     now
   );
+}
+
+/**
+ * Reusable atomic multi-bucket rate limiter backed by `LoginAttempt` (Track 3.6 / F-01).
+ * Increments every bucket atomically and throws 429 when any bucket exceeds `limit` within `windowMs`.
+ */
+export async function enforceRateLimitBuckets(
+  buckets: Array<{ key: string; limit: number }>,
+  windowMs: number,
+  errorMessage: string,
+  now: Date = new Date()
+): Promise<void> {
+  if (!hasLoginAttemptTable() || typeof prisma.$queryRaw !== "function") {
+    return;
+  }
+  const windowCutoff = new Date(now.getTime() - windowMs);
+  for (const bucket of buckets) {
+    const rows = await prisma.$queryRaw<Array<{ failures: number }>>`
+      INSERT INTO "LoginAttempt" ("key", "failures", "windowStart", "lockedUntil", "updatedAt")
+      VALUES (${bucket.key}, 1, ${now}::timestamp(3), NULL, ${now}::timestamp(3))
+      ON CONFLICT ("key") DO UPDATE SET
+        "failures" = CASE
+          WHEN "LoginAttempt"."windowStart" < ${windowCutoff}::timestamp(3) THEN 1
+          ELSE "LoginAttempt"."failures" + 1
+        END,
+        "windowStart" = CASE
+          WHEN "LoginAttempt"."windowStart" < ${windowCutoff}::timestamp(3) THEN ${now}::timestamp(3)
+          ELSE "LoginAttempt"."windowStart"
+        END,
+        "updatedAt" = ${now}::timestamp(3)
+      RETURNING "failures"
+    `;
+    const attempts = Number(rows[0]?.failures ?? 0);
+    if (attempts > bucket.limit) {
+      throw tooManyRequests(errorMessage, Math.ceil(windowMs / 1000));
+    }
+  }
+}
+
+/** Rejects with 429 if an existing failure bucket has already reached `limit` inside `windowMs`. */
+export async function checkRateLimitBucket(
+  key: string,
+  limit: number,
+  windowMs: number,
+  errorMessage: string,
+  now: Date = new Date()
+): Promise<void> {
+  if (!hasLoginAttemptTable()) return;
+  const existing = await prisma.loginAttempt.findUnique({
+    where: { key },
+    select: { failures: true, windowStart: true },
+  });
+  if (!existing) return;
+  const windowCutoff = now.getTime() - windowMs;
+  if (existing.windowStart.getTime() >= windowCutoff && existing.failures >= limit) {
+    throw tooManyRequests(errorMessage, Math.ceil(windowMs / 1000));
+  }
+}
+
+export async function clearRateLimitBucket(key: string): Promise<void> {
+  if (!hasLoginAttemptTable()) return;
+  await prisma.loginAttempt.deleteMany({ where: { key } });
 }
 
 /**

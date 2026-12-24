@@ -16,6 +16,7 @@ export interface TenantContext {
   facilityId: string;
   departmentId?: string | null;
   userId?: string | null;
+  doctorId?: string | null;
 }
 
 export function isValidTenantId(value: unknown): value is string {
@@ -43,7 +44,21 @@ export function assertValidTenantContext(
       ? ctx.departmentId.trim()
       : null;
 
-  return { organizationId, facilityId, departmentId, userId };
+  const doctorId =
+    typeof ctx.doctorId === "string" && ctx.doctorId.trim().length > 0
+      ? ctx.doctorId.trim()
+      : undefined;
+  if (doctorId !== undefined && !isValidTenantId(doctorId)) {
+    throw forbidden("Valid practitioner context identifier is required");
+  }
+
+  return {
+    organizationId,
+    facilityId,
+    departmentId,
+    userId,
+    ...(doctorId ? { doctorId } : {}),
+  };
 }
 
 /**
@@ -55,12 +70,14 @@ export function requireTenantContext(actor: {
   organizationId?: string | null;
   facilityId?: string | null;
   departmentId?: string | null;
+  doctorId?: string | null;
 }): TenantContext {
   return assertValidTenantContext({
     organizationId: actor.organizationId ?? undefined,
     facilityId: actor.facilityId ?? undefined,
     departmentId: actor.departmentId ?? null,
     userId: actor.id,
+    ...(actor.doctorId ? { doctorId: actor.doctorId } : {}),
   });
 }
 

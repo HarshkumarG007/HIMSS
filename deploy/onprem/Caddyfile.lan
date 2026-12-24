@@ -1,0 +1,20 @@
+# Hospital LAN Internal TLS Reverse Proxy (ADR-033)
+# Uses Caddy's internal CA for offline hospital LANs. Install root.crt on trusted tablets/desktops.
+himss.lan, localhost {
+  tls internal
+
+  encode zstd gzip
+
+  header {
+    Strict-Transport-Security "max-age=63072000; includeSubDomains"
+    X-Content-Type-Options "nosniff"
+    X-Frame-Options "DENY"
+    Referrer-Policy "strict-origin-when-cross-origin"
+    -Server
+  }
+
+  reverse_proxy app:3000 {
+    header_up X-Forwarded-Proto https
+    header_up X-Forwarded-Host {host}
+  }
+}

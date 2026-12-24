@@ -59,3 +59,27 @@ export async function withTenantRead<T>(
 ): Promise<T> {
   return withTenantTransaction(ctx, fn);
 }
+
+/**
+ * Dedicated transaction helper for Phase 21 MentalHealthNote restrictive RLS (CH-16, ADR-032).
+ * Sets `app.current_doctor_id` (transaction-local `is_local = true`) alongside standard tenant GUCs
+ * without mutating existing `withTenantTransaction` call sites.
+ */
+export async function withMentalHealthTransaction<T>(
+  ctx: TenantContext,
+  fn: (tx: Prisma.TransactionClient) => Promise<T>
+): Promise<T> {
+  const validCtx = assertValidTenantContext(ctx);
+  const doctorId = validCtx.doctorId ?? "";
+  return prisma.$transaction(
+    async (tx) => {
+      await applyTenantContextInTx(tx, validCtx);
+      await tx.$queryRaw`SELECT set_config('app.current_doctor_id', ${doctorId}, true)`;
+      return fn(tx);
+    },
+    {
+      maxWait: 15000,
+      timeout: 25000,
+    }
+  );
+}

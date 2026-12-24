@@ -114,7 +114,7 @@ export async function createPatient(
   }
 
   return withTenantTransaction(tenant, async (tx) => {
-    await lockPatientIdentity(tx, canonicalName, canonicalPhone);
+    await lockPatientIdentity(tx, canonicalName, canonicalPhone, tenant);
 
     const candidates = await tx.patient.findMany({
       where: {
@@ -481,7 +481,7 @@ export async function updatePatient(
       const candidatePhone = (input.phone ?? preview.phone).trim();
       lockedCanonicalName = normalizeCanonicalName(candidateName);
       lockedCanonicalPhone = normalizeCanonicalPhone(candidatePhone);
-      await lockPatientIdentity(tx, lockedCanonicalName, lockedCanonicalPhone);
+      await lockPatientIdentity(tx, lockedCanonicalName, lockedCanonicalPhone, tenant);
     }
 
     await lockPatientForUpdate(tx, id);

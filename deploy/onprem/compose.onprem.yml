@@ -1,0 +1,73 @@
+# HIMSS On-Premises Hospital LAN Stack (ADR-033)
+# Copy .env.onprem.example -> .env.onprem (NEVER commit real secrets!)
+# Start: docker compose -f deploy/onprem/compose.onprem.yml --env-file .env.onprem up -d
+
+services:
+  postgres:
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-himss}
+      POSTGRES_USER: ${POSTGRES_OWNER_USER:-himss_owner}
+      POSTGRES_PASSWORD: ${POSTGRES_OWNER_PASSWORD:?POSTGRES_OWNER_PASSWORD is required}
+      TZ: Asia/Kolkata
+    volumes:
+      - himss_pg_data:/var/lib/postgresql/data
+    networks:
+      - himss_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_OWNER_USER:-himss_owner} -d ${POSTGRES_DB:-himss}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    # Never publish 5432 onto the hospital Wi-Fi / LAN interface!
+
+  app:
+    build:
+      context: ../..
+      dockerfile: deploy/onprem/Dockerfile.onprem
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${APP_DATABASE_URL:?APP_DATABASE_URL (hims_app role) is required}
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET (>=32 bytes) is required}
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?MFA_ENCRYPTION_KEY is required}
+      MFA_HMAC_KEY: ${MFA_HMAC_KEY:?MFA_HMAC_KEY is required}
+      PHONE_HASH_SECRET: ${PHONE_HASH_SECRET:?PHONE_HASH_SECRET is required}
+      OTP_HASH_SECRET: ${OTP_HASH_SECRET:?OTP_HASH_SECRET is required}
+      CRON_SECRET: ${CRON_SECRET:?CRON_SECRET is required}
+      APP_ORIGIN: ${APP_ORIGIN:-https://himss.lan}
+      TRUST_X_FORWARDED_HOST: "true"
+      ALLOW_DEMO_LOGIN: "false"
+    networks:
+      - himss_internal
+      - himss_edge
+    # Reachable ONLY through Caddy TLS reverse proxy (no raw HTTP exposure of PHI).
+
+  caddy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "443:443"
+      - "80:80"
+    volumes:
+      - ./Caddyfile.lan:/etc/caddy/Caddyfile:ro
+      - himss_caddy_data:/data
+      - himss_caddy_config:/config
+    networks:
+      - himss_edge
+
+volumes:
+  himss_pg_data:
+  himss_caddy_data:
+  himss_caddy_config:
+
+networks:
+  himss_internal:
+    internal: true
+  himss_edge:

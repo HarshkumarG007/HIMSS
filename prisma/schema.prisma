@@ -208,6 +208,88 @@ enum OtpPurpose {
   PASSWORD_RESET
 }
 
+enum PractitionerType {
+  ALLOPATHIC
+  DIETETICS
+  YOGA_NATUROPATHY
+  PHYSIOTHERAPY
+  MENTAL_HEALTH
+  PREVENTIVE_MEDICINE
+  LIFESTYLE_COUNSELLING
+}
+
+enum CredentialType {
+  MBBS_MD_SMC
+  REGISTERED_DIETITIAN_IDA
+  BNYS_AYUSH
+  YOGA_THERAPIST_CERT
+  BPT_MPT_PHYSIO
+  PSYCHIATRIST_MD
+  CLINICAL_PSYCHOLOGIST_RCI
+  COUNSELLOR_UNREGULATED
+  PREVENTIVE_MEDICINE_MD
+}
+
+enum CredentialVerificationStatus {
+  PENDING
+  VERIFIED
+  EXPIRED
+  REJECTED
+  SUSPENDED
+  REVALIDATION_REQUIRED
+}
+
+enum CareServiceCategory {
+  MEDICAL_ALLOPATHIC
+  NUTRITION_DIETETICS
+  PHYSIOTHERAPY_REHAB
+  YOGA_NATUROPATHY
+  MENTAL_WELLNESS
+  PREVENTIVE_HEALTH
+  LIFESTYLE_MANAGEMENT
+}
+
+enum ReferralMode {
+  AVAILABLE
+  RECOMMENDED
+  REQUIRED_REVIEW
+}
+
+enum RequiredReviewKind {
+  REQUIRED_ASSESSMENT
+  REQUIRED_ACKNOWLEDGEMENT
+  REQUIRED_TREATMENT
+}
+
+enum CareReferralStatus {
+  OPEN
+  COMPLETED
+  DECLINED
+  EXEMPTED
+  SERVICE_UNAVAILABLE
+}
+
+enum CarePlanReviewStatus {
+  DRAFT
+  PENDING_PHYSICIAN_REVIEW
+  APPROVED
+  CHANGES_REQUESTED
+  SUPERSEDED
+}
+
+enum CarePlanReviewDecision {
+  APPROVED
+  CHANGES_REQUESTED
+  FLAGGED
+}
+
+enum GroupSessionStatus {
+  SCHEDULED
+  LOCKED
+  COMPLETED
+  CANCELLED
+}
+
 model Organization {
   id        String   @id @default(cuid())
   slug      String   @unique
@@ -251,6 +333,20 @@ model Organization {
   notificationLogs     NotificationDelivery[]
   otpChallenges        OtpChallenge[]
   notificationConsents NotificationConsent[]
+  practitionerCreds    PractitionerCredential[]
+  careServices         CareService[]
+  careReferrals        CareReferral[]
+  careConsents         CareConsent[]
+  dietaryAssessments   DietaryAssessment[]
+  carePlans            CarePlan[]
+  carePlanItems        CarePlanItem[]
+  physioYogaAssess     PhysioYogaAssessment[]
+  groupSessions        GroupSession[]
+  groupAttendees       GroupSessionAttendee[]
+  mhAccessGrants       MentalHealthAccessGrant[]
+  mentalHealthNotes    MentalHealthNote[]
+  wellnessAssessments  WellnessAssessment[]
+  carePlanReviews      CarePlanReview[]
 }
 
 model Facility {
@@ -299,6 +395,20 @@ model Facility {
   notificationLogs     NotificationDelivery[]
   otpChallenges        OtpChallenge[]
   notificationConsents NotificationConsent[]
+  practitionerCreds    PractitionerCredential[]
+  careServices         CareService[]
+  careReferrals        CareReferral[]
+  careConsents         CareConsent[]
+  dietaryAssessments   DietaryAssessment[]
+  carePlans            CarePlan[]
+  carePlanItems        CarePlanItem[]
+  physioYogaAssess     PhysioYogaAssessment[]
+  groupSessions        GroupSession[]
+  groupAttendees       GroupSessionAttendee[]
+  mhAccessGrants       MentalHealthAccessGrant[]
+  mentalHealthNotes    MentalHealthNote[]
+  wellnessAssessments  WellnessAssessment[]
+  carePlanReviews      CarePlanReview[]
 
   @@unique([organizationId, code])
   @@index([organizationId, active])
@@ -360,12 +470,17 @@ model User {
   email          String   @unique
   passwordHash   String
   role           UserRole
-  active         Boolean  @default(true)
-  sessionVersion Int      @default(1)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  active            Boolean   @default(true)
+  sessionVersion    Int       @default(1)
+  mfaGraceStartedAt DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   memberships           FacilityMembership[]
+  mfaFactor             UserMfaFactor?
+  mfaRecoveryCodes      UserMfaRecoveryCode[]
+  mfaChallenges         MfaChallenge[]
+  passwordResetTokens   PasswordResetToken[]
   doctorProfiles        Doctor[]
   createdAppointments   Appointment[]        @relation("AppointmentCreatedBy")
   createdAdmissions     Admission[]          @relation("AdmissionCreatedBy")
@@ -386,6 +501,21 @@ model User {
   otpChallenges              OtpChallenge[]          @relation("OtpChallengeSubject")
   auditLogs                  AuditLog[]
   auditExports               AuditExport[]
+  verifiedCredentials        PractitionerCredential[]  @relation("CredentialVerifiedBy")
+  grandfatheredDoctors       Doctor[]                  @relation("DoctorGrandfatheredBy")
+  createdCareReferrals       CareReferral[]            @relation("ReferralCreatedBy")
+  resolvedCareReferrals      CareReferral[]            @relation("ReferralResolvedBy")
+  recordedCareConsents       CareConsent[]             @relation("CareConsentRecordedBy")
+  authoredDietaryAssess      DietaryAssessment[]       @relation("DietaryAuthor")
+  authoredCarePlans          CarePlan[]                @relation("CarePlanAuthor")
+  authoredPhysioYogaAssess   PhysioYogaAssessment[]    @relation("PhysioYogaAuthor")
+  grantedMhAccess            MentalHealthAccessGrant[] @relation("MhGrantGrantedBy")
+  receivedMhAccess           MentalHealthAccessGrant[] @relation("MhGrantRecipient")
+  revokedMhAccess            MentalHealthAccessGrant[] @relation("MhGrantRevokedBy")
+  authoredMhNotes            MentalHealthNote[]        @relation("MhNoteAuthor")
+  escalatedMhNotes           MentalHealthNote[]        @relation("MhNoteEscalatedTo")
+  recordedWellnessAssess     WellnessAssessment[]      @relation("WellnessAssessAuthor")
+  authoredCarePlanReviews    CarePlanReview[]          @relation("CarePlanReviewAuthor")
 
   @@index([role, active])
 }
@@ -402,15 +532,21 @@ model Doctor {
   phone                String
   email                String
   availability         String
-  consultationFeePaise Int      @default(50000)
-  active               Boolean  @default(true)
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  consultationFeePaise Int              @default(50000)
+  practitionerType     PractitionerType @default(ALLOPATHIC)
+  legacyGrandfathered  Boolean          @default(false)
+  legacyGrandfatheredAt DateTime?
+  legacyGrandfatheredUntil DateTime?
+  legacyGrandfatheredApprovedById String?
+  active               Boolean          @default(true)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
 
-  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  facility           Facility            @relation(fields: [facilityId], references: [id], onDelete: Restrict)
-  departmentRef      Department?         @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  user               User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  organization       Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility           Facility                 @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  departmentRef      Department?              @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  user               User?                    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  grandfatheredBy    User?                    @relation("DoctorGrandfatheredBy", fields: [legacyGrandfatheredApprovedById], references: [id], onDelete: SetNull)
   appointments       Appointment[]
   consultations      Consultation[]
   admissions         Admission[]
@@ -420,6 +556,10 @@ model Doctor {
   queueSessions      QueueSession[]
   queueTokens        QueueToken[]
   waitlistEntries    WaitlistEntry[]
+  credentials        PractitionerCredential[]
+  targetReferrals    CareReferral[]           @relation("ReferralTargetDoctor")
+  groupSessions      GroupSession[]
+  mentalHealthNotes  MentalHealthNote[]
 
   @@unique([facilityId, userId])
   @@index([organizationId, facilityId, department, active])
@@ -461,6 +601,15 @@ model Patient {
   mergesAsSource  PatientMergeLog[] @relation("MergeSourcePatient")
   mergesAsTarget  PatientMergeLog[] @relation("MergeTargetPatient")
   waitlistEntries WaitlistEntry[]
+  careReferrals   CareReferral[]
+  careConsents    CareConsent[]
+  dietaryAssess   DietaryAssessment[]
+  carePlans       CarePlan[]
+  physioYoga      PhysioYogaAssessment[]
+  groupAttendances GroupSessionAttendee[]
+  mhAccessGrants  MentalHealthAccessGrant[]
+  mhNotes         MentalHealthNote[]
+  wellnessAssess  WellnessAssessment[]
 
   @@unique([organizationId, uhid])
   @@index([organizationId, facilityId, createdAt(sort: Desc)])
@@ -504,6 +653,7 @@ model Appointment {
   queueToken   QueueToken?
   vitals       PatientVital[]
   waitlistAccepted WaitlistEntry?
+  careReferrals    CareReferral[]
 
   @@unique([facilityId, idempotencyKey], map: "Appointment_fac_idem_key")
   @@index([organizationId, facilityId, scheduledAt(sort: Desc)])
@@ -1334,4 +1484,448 @@ model NotificationConsent {
 
   @@unique([facilityId, phoneHash, channel], map: "NotifConsent_fac_phone_ch_key")
   @@index([organizationId, facilityId, channel, optedIn], map: "NotifConsent_org_fac_ch_idx")
+}
+
+model UserMfaFactor {
+  id              String    @id @default(cuid())
+  userId          String    @unique
+  encryptedSecret String
+  keyVersion      Int       @default(1)
+  enabled         Boolean   @default(false)
+  enrolledAt      DateTime?
+  lastUsedStep    BigInt?
+  disabledAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user          User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  recoveryCodes UserMfaRecoveryCode[]
+}
+
+model UserMfaRecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  factorId  String
+  codeHash  String    @db.VarChar(64)
+  usedAt    DateTime?
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user   User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  factor UserMfaFactor @relation(fields: [factorId], references: [id], onDelete: Restrict)
+
+  @@unique([factorId, codeHash], map: "MfaRecov_factor_hash_key")
+  @@index([userId, usedAt, revokedAt], map: "MfaRecov_user_state_idx")
+}
+
+model MfaChallenge {
+  id             String    @id @default(cuid())
+  userId         String
+  organizationId String
+  facilityId     String
+  role           UserRole
+  challengeHash  String    @unique(map: "MfaChal_hash_key") @db.VarChar(64)
+  purpose        String
+  attempts       Int       @default(0)
+  maxAttempts    Int       @default(5)
+  expiresAt      DateTime
+  consumedAt     DateTime?
+  invalidatedAt  DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, purpose, expiresAt], map: "MfaChal_user_purp_exp_idx")
+}
+
+model PasswordResetToken {
+  id            String    @id @default(cuid())
+  userId        String
+  tokenHash     String    @unique(map: "PassReset_hash_key") @db.VarChar(64)
+  requestIp     String
+  attempts      Int       @default(0)
+  maxAttempts   Int       @default(5)
+  expiresAt     DateTime
+  consumedAt    DateTime?
+  invalidatedAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, expiresAt], map: "PassReset_user_exp_idx")
+}
+
+// =============================================================================
+// Phase 18 — HIMSS Holistic & Integrative Care (HIC) Foundation (ADR-032)
+// =============================================================================
+
+model PractitionerCredential {
+  id                 String                       @id @default(cuid())
+  organizationId     String
+  facilityId         String
+  doctorId           String
+  credentialType     CredentialType
+  issuingBody        String
+  registrationNumber String
+  jurisdiction       String
+  issuedAt           DateTime
+  expiresAt          DateTime?
+  verificationStatus CredentialVerificationStatus @default(PENDING)
+  verifiedById       String?
+  verifiedAt         DateTime?
+  evidenceReference  String?
+  statusReason       String?
+  lastRevalidatedAt  DateTime?
+  createdAt          DateTime                     @default(now())
+  updatedAt          DateTime                     @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  doctor       Doctor       @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  verifiedBy   User?        @relation("CredentialVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  carePlans    CarePlan[]
+
+  @@unique([facilityId, doctorId, credentialType, registrationNumber], map: "PractCred_fac_doc_type_reg_key")
+  @@index([organizationId, facilityId, verificationStatus], map: "PractCred_org_fac_stat_idx")
+}
+
+model CareService {
+  id                       String              @id @default(cuid())
+  organizationId           String
+  facilityId               String
+  category                 CareServiceCategory
+  code                     String
+  nameEn                   String
+  nameHi                   String
+  defaultMode              ReferralMode        @default(AVAILABLE)
+  defaultReviewKind        RequiredReviewKind?
+  feePaise                 Int                 @default(0)
+  requiresPhysicianReview  Boolean             @default(false)
+  active                   Boolean             @default(true)
+  clinicalLeadName         String?
+  sopReference             String?
+  createdAt                DateTime            @default(now())
+  updatedAt                DateTime            @updatedAt
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility       @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  referrals    CareReferral[]
+  consents     CareConsent[]
+
+  @@unique([facilityId, code], map: "CareService_fac_code_key")
+  @@index([organizationId, facilityId, category, active], map: "CareService_org_fac_cat_idx")
+}
+
+model CareReferral {
+  id                 String              @id @default(cuid())
+  organizationId     String
+  facilityId         String
+  patientId          String
+  appointmentId      String?
+  careServiceId      String
+  targetDoctorId     String?
+  initiatedBy        String              @default("DOCTOR")
+  mode               ReferralMode
+  requiredReviewKind RequiredReviewKind?
+  feePaiseSnapshot   Int                 @default(0)
+  clinicalReason     String
+  status             CareReferralStatus  @default(OPEN)
+  exitReason         String?
+  emergencyOverride  Boolean             @default(false)
+  prepaidPaymentId   String?
+  createdById        String
+  resolvedById       String?
+  resolvedAt         DateTime?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  appointment  Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  careService  CareService  @relation(fields: [careServiceId], references: [id], onDelete: Restrict)
+  targetDoctor Doctor?      @relation("ReferralTargetDoctor", fields: [targetDoctorId], references: [id], onDelete: SetNull)
+  createdBy    User         @relation("ReferralCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  resolvedBy   User?        @relation("ReferralResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, facilityId, status, createdAt], map: "CareRef_org_fac_stat_idx")
+  @@index([patientId, status], map: "CareRef_pat_stat_idx")
+}
+
+model CareConsent {
+  id                String    @id @default(cuid())
+  organizationId    String
+  facilityId        String
+  patientId         String
+  careServiceId     String
+  version           String    @default("v1.0")
+  language          String    @default("EN")
+  feePaiseDisclosed Int       @default(0)
+  consentGiven      Boolean   @default(false)
+  consentTextHash   String    @db.VarChar(64)
+  recordedById      String
+  consentedAt       DateTime?
+  revokedAt         DateTime?
+  revokedReason     String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  careService  CareService  @relation(fields: [careServiceId], references: [id], onDelete: Restrict)
+  recordedBy   User         @relation("CareConsentRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, patientId, careServiceId], map: "CareConsent_org_fac_pat_svc_idx")
+}
+
+// =============================================================================
+// Phase 19 — Nutrition & Dietetics (Append-Only Versioned Care Plans)
+// =============================================================================
+
+model DietaryAssessment {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  facilityId         String
+  patientId          String
+  authorUserId       String
+  dietaryPattern     String
+  foodAllergens      Json
+  restrictions       Json
+  notes              String
+  createdAt          DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  author       User         @relation("DietaryAuthor", fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, patientId], map: "DietAssess_org_fac_pat_idx")
+}
+
+model CarePlan {
+  id                  String               @id @default(cuid())
+  organizationId      String
+  facilityId          String
+  patientId           String
+  serviceCategory     CareServiceCategory
+  version             Int                  @default(1)
+  supersedesPlanId    String?
+  authorUserId        String
+  authorCredentialId  String?
+  title               String
+  summary             String
+  reviewStatus        CarePlanReviewStatus @default(DRAFT)
+  requiresPhysReview  Boolean              @default(false)
+  foodConflictAcked   Boolean              @default(false)
+  foodConflictReason  String?
+  foodConflictDetails Json?
+  conflictFlags       Json?
+  effectiveAt         DateTime             @default(now())
+  patientAckAt        DateTime?
+  createdAt           DateTime             @default(now())
+
+  organization     Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility         Facility                @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient          Patient                 @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  supersedes       CarePlan?               @relation("CarePlanChain", fields: [supersedesPlanId], references: [id], onDelete: Restrict)
+  supersededBy     CarePlan[]              @relation("CarePlanChain")
+  author           User                    @relation("CarePlanAuthor", fields: [authorUserId], references: [id], onDelete: Restrict)
+  authorCredential PractitionerCredential? @relation(fields: [authorCredentialId], references: [id], onDelete: SetNull)
+  items            CarePlanItem[]
+  reviews          CarePlanReview[]
+
+  @@index([organizationId, facilityId, patientId, serviceCategory], map: "CarePlan_org_fac_pat_cat_idx")
+}
+
+model CarePlanItem {
+  id             String   @id @default(cuid())
+  organizationId String
+  facilityId     String
+  carePlanId     String
+  itemType       String
+  label          String
+  guidance       String
+  frequency      String?
+  duration       String?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  carePlan     CarePlan     @relation(fields: [carePlanId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, carePlanId], map: "CarePlanItem_org_fac_plan_idx")
+}
+
+// =============================================================================
+// Phase 20 — Yoga, Naturopathy, Fitness & Physiotherapy + Group Sessions
+// =============================================================================
+
+model PhysioYogaAssessment {
+  id                      String              @id @default(cuid())
+  organizationId          String
+  facilityId              String
+  patientId               String
+  serviceCategory         CareServiceCategory
+  authorUserId            String
+  conditionFlags          Json
+  proposedInterventions   Json
+  functionalNotes         String
+  contraindicationAcked   Boolean             @default(false)
+  contraindicationReason  String?
+  contraindicationDetails Json?
+  createdAt               DateTime            @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  author       User         @relation("PhysioYogaAuthor", fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, patientId], map: "PhysioYoga_org_fac_pat_idx")
+}
+
+model GroupSession {
+  id              String              @id @default(cuid())
+  organizationId  String
+  facilityId      String
+  serviceCategory CareServiceCategory
+  doctorId        String
+  title           String
+  scheduledAt     DateTime
+  maxAttendees    Int                 @default(12)
+  status          GroupSessionStatus  @default(SCHEDULED)
+  rosterLockedAt  DateTime?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility               @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  doctor       Doctor                 @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  attendees    GroupSessionAttendee[]
+
+  @@index([organizationId, facilityId, scheduledAt], map: "GroupSess_org_fac_sched_idx")
+}
+
+model GroupSessionAttendee {
+  id             String    @id @default(cuid())
+  organizationId String
+  facilityId     String
+  groupSessionId String
+  patientId      String
+  accessCodeHash String    @unique(map: "GroupAtt_hash_key") @db.VarChar(64)
+  checkedInAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  groupSession GroupSession @relation(fields: [groupSessionId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@unique([groupSessionId, patientId], map: "GroupAtt_sess_pat_key")
+  @@index([organizationId, facilityId, groupSessionId], map: "GroupAtt_org_fac_sess_idx")
+}
+
+// =============================================================================
+// Phase 21 — Confidential Mental Health Records (Restrictive Practitioner RLS)
+// =============================================================================
+
+model MentalHealthAccessGrant {
+  id              String    @id @default(cuid())
+  organizationId  String
+  facilityId      String
+  patientId       String
+  granteeUserId   String
+  grantedByUserId String
+  justification   String
+  grantedAt       DateTime  @default(now())
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  revokedByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  grantee      User         @relation("MhGrantRecipient", fields: [granteeUserId], references: [id], onDelete: Restrict)
+  grantedBy    User         @relation("MhGrantGrantedBy", fields: [grantedByUserId], references: [id], onDelete: Restrict)
+  revokedBy    User?        @relation("MhGrantRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, facilityId, patientId, granteeUserId], map: "MhGrant_org_fac_pat_usr_idx")
+}
+
+model MentalHealthNote {
+  id                String    @id @default(cuid())
+  organizationId    String
+  facilityId        String
+  patientId         String
+  doctorId          String
+  authorUserId      String
+  supersedesNoteId  String?
+  noteBody          String
+  contentSha256     String    @db.VarChar(64)
+  crisisFlag        Boolean   @default(false)
+  escalationOutcome String?
+  escalatedToUserId String?
+  escalatedAt       DateTime?
+  createdAt         DateTime  @default(now())
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility           @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient            @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor       Doctor             @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  author       User               @relation("MhNoteAuthor", fields: [authorUserId], references: [id], onDelete: Restrict)
+  escalatedTo  User?              @relation("MhNoteEscalatedTo", fields: [escalatedToUserId], references: [id], onDelete: SetNull)
+  supersedes   MentalHealthNote?  @relation("MhNoteChain", fields: [supersedesNoteId], references: [id], onDelete: Restrict)
+  amendments   MentalHealthNote[] @relation("MhNoteChain")
+
+  @@index([organizationId, facilityId, patientId], map: "MhNote_org_fac_pat_idx")
+}
+
+model WellnessAssessment {
+  id                String   @id @default(cuid())
+  organizationId    String
+  facilityId        String
+  patientId         String
+  authorUserId      String
+  instrumentCode    String
+  instrumentVersion String
+  language          String   @default("EN")
+  totalScore        Int
+  screeningBand     String
+  disclaimer        String
+  createdAt         DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  author       User         @relation("WellnessAssessAuthor", fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, patientId], map: "WellAssess_org_fac_pat_idx")
+}
+
+// =============================================================================
+// Phase 22 — Preventive Medicine & Cross-Professional Care Plan Reviews
+// =============================================================================
+
+model CarePlanReview {
+  id             String                 @id @default(cuid())
+  organizationId String
+  facilityId     String
+  carePlanId     String
+  reviewerUserId String
+  decision       CarePlanReviewDecision
+  conflictFlags  Json
+  reviewNotes    String
+  createdAt      DateTime               @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  carePlan     CarePlan     @relation(fields: [carePlanId], references: [id], onDelete: Restrict)
+  reviewer     User         @relation("CarePlanReviewAuthor", fields: [reviewerUserId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, carePlanId], map: "CarePlanRev_org_fac_plan_idx")
 }

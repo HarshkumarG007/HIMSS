@@ -126,17 +126,21 @@ export async function lockQueueTokenForUpdate(
 }
 
 /**
- * Serializes patient registration/updates strictly for the same canonical (name, phone)
- * without globally locking other patients or blocking distinct family members sharing a phone.
+ * Serializes patient registration/updates strictly for the same canonical (tenant, name, phone)
+ * without globally locking other patients, blocking distinct family members sharing a phone,
+ * or introducing cross-tenant lock-key contention (E-L11).
  */
 export async function lockPatientIdentity(
   tx: Prisma.TransactionClient,
   canonicalName: string,
-  canonicalPhone: string
+  canonicalPhone: string,
+  tenant?: { organizationId: string; facilityId: string }
 ): Promise<void> {
   const client = getRawClient(tx);
   if (!client) return;
-  const lockKey = `patient_identity:${canonicalName}:${canonicalPhone}`;
+  const lockKey = tenant
+    ? `patient_identity:${tenant.organizationId}:${tenant.facilityId}:${canonicalName}:${canonicalPhone}`
+    : `patient_identity:${canonicalName}:${canonicalPhone}`;
   await client.$queryRaw!`
     SELECT 1 AS locked
     FROM (SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))) AS _advisory_lock

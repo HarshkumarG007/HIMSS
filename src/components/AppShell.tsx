@@ -12,7 +12,9 @@ import {
   ClipboardCheck,
   FileBarChart2,
   FileText,
+  HeartPulse,
   Hospital,
+  KeyRound,
   LayoutDashboard,
   ListOrdered,
   ListPlus,
@@ -26,6 +28,11 @@ import {
 } from "lucide-react";
 import type { AuthenticatedUser } from "@/lib/rbac";
 import type { DashboardFacility } from "./DashboardAuthProvider";
+import {
+  ensureFacilityFetchInstalled,
+  registerFacilityFetchMount,
+  subscribeFacilityContextChanged,
+} from "@/lib/facility-fetch";
 import { LogoutButton } from "./LogoutButton";
 import { StatusBadge } from "./StatusBadge";
 
@@ -44,6 +51,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/waitlist", label: "Waitlist", roles: ["ADMIN", "RECEPTION"], icon: ListPlus },
   { href: "/scheduling", label: "Schedule & Capacity", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: CalendarRange },
   { href: "/consultations", label: "Consultations", roles: ["ADMIN", "DOCTOR"], icon: Stethoscope },
+  { href: "/hic", label: "Holistic Care", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: HeartPulse },
   { href: "/admissions", label: "IPD Admissions", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: Hospital },
   { href: "/wards", label: "Wards & Beds", roles: ["ADMIN", "RECEPTION"], icon: BedDouble },
   { href: "/billing", label: "Billing & Payments", roles: ["ADMIN", "RECEPTION"], icon: ReceiptIndianRupee },
@@ -52,54 +60,10 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/doctors", label: "Doctors", roles: ["ADMIN"], icon: FileText },
   { href: "/users", label: "Users", roles: ["ADMIN"], icon: UserCog },
   { href: "/audit-logs", label: "Audit Logs", roles: ["ADMIN"], icon: ShieldAlert },
+  { href: "/settings/security", label: "Security (MFA)", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: KeyRound },
 ];
 
 const FACILITY_BROADCAST_CHANNEL = "himss-facility-context";
-const MUTATING_HTTP_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
-const CLIENT_FACILITY_HEADER_EXEMPT = new Set([
-  "/api/auth/login",
-  "/api/auth/logout",
-  "/api/auth/switch-facility",
-  "/api/auth/facilities",
-]);
-
-function resolveApiMutationTarget(
-  input: RequestInfo | URL,
-  init?: RequestInit
-): { isTarget: boolean; method: string } {
-  const rawMethod =
-    init?.method ?? (input instanceof Request ? input.method : "GET");
-  const method = rawMethod.toUpperCase();
-  if (!MUTATING_HTTP_METHODS.has(method)) {
-    return { isTarget: false, method };
-  }
-  const rawUrl =
-    typeof input === "string"
-      ? input
-      : input instanceof URL
-        ? input.toString()
-        : input.url;
-  try {
-    const parsed = new URL(rawUrl, window.location.origin);
-    if (parsed.origin !== window.location.origin) {
-      return { isTarget: false, method };
-    }
-    if (!parsed.pathname.startsWith("/api/")) {
-      return { isTarget: false, method };
-    }
-    if (
-      CLIENT_FACILITY_HEADER_EXEMPT.has(parsed.pathname) ||
-      parsed.pathname.startsWith("/api/public/") ||
-      parsed.pathname.startsWith("/api/kiosk/") ||
-      parsed.pathname.startsWith("/api/cron/")
-    ) {
-      return { isTarget: false, method };
-    }
-    return { isTarget: true, method };
-  } catch {
-    return { isTarget: false, method };
-  }
-}
 
 export function AppShell({
   user,
@@ -119,6 +83,16 @@ export function AppShell({
   const activeFacility = facilities.find((f) => f.facilityId === user.facilityId);
   const tabFacilityId = user.facilityId ?? "";
   const tabInstanceIdRef = useRef<string>("");
+
+  // Track 3 / T3.4: Install the facility-header fetch interceptor synchronously during
+  // parent render (via lazy useState initializer) BEFORE React renders or runs any child
+  // useLayoutEffect / useEffect — avoiding child-before-parent effect ordering races.
+  useState(() => {
+    if (typeof window !== "undefined" && tabFacilityId) {
+      ensureFacilityFetchInstalled(tabFacilityId);
+    }
+    return true;
+  });
 
   useEffect(() => {
     if (!tabFacilityId) return;
@@ -159,36 +133,14 @@ export function AppShell({
       };
     }
 
-    const originalFetch = window.fetch.bind(window);
-    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-      const target = resolveApiMutationTarget(input, init);
-      if (!target.isTarget) {
-        return originalFetch(input, init);
-      }
-      const headers = new Headers(
-        init?.headers ?? (input instanceof Request ? input.headers : undefined)
-      );
-      if (!headers.has("x-expected-facility-id")) {
-        headers.set("X-Expected-Facility-Id", tabFacilityId);
-      }
-      const response = await originalFetch(input, { ...init, headers });
-      if (response.status === 409) {
-        const payload = await response
-          .clone()
-          .json()
-          .catch(() => null) as { error?: { code?: string; message?: string } } | null;
-        if (payload?.error?.code === "FACILITY_CONTEXT_CHANGED") {
-          setStaleFacilityBanner(
-            payload.error.message ??
-              "Active facility changed in another tab or session. Reload this page and retry."
-          );
-        }
-      }
-      return response;
-    };
+    const unregisterFetch = registerFacilityFetchMount(tabFacilityId);
+    const unsubscribeStale = subscribeFacilityContextChanged((message) => {
+      setStaleFacilityBanner(message);
+    });
 
     return () => {
-      window.fetch = originalFetch;
+      unsubscribeStale();
+      unregisterFetch();
       channel?.close();
     };
   }, [tabFacilityId]);

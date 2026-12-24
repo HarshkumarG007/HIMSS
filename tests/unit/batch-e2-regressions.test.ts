@@ -78,6 +78,49 @@ describe("Batch E2 — Queue Reservation, Notification Adapters, Cron & Hygiene 
     expect(partialRes).toMatchObject({ queued: false, providerStatus: "REJECTED" });
     vi.stubEnv("SMS_DLT_API_KEY", "");
 
+    // E-H10 (Track 3): all 11 vars unset in production MUST fail closed (never silent DEMO_NOOP)
+    for (const k of [
+      "SMS_DLT_API_URL",
+      "SMS_DLT_STATUS_URL",
+      "SMS_DLT_API_KEY",
+      "SMS_DLT_ENTITY_ID",
+      "SMS_DLT_SENDER_ID",
+      "SMS_DLT_TEMPLATE_MAP_JSON",
+      "WHATSAPP_API_URL",
+      "WHATSAPP_STATUS_URL",
+      "WHATSAPP_ACCESS_TOKEN",
+      "WHATSAPP_PHONE_NUMBER_ID",
+      "WHATSAPP_TEMPLATE_MAP_JSON",
+      "ALLOW_DEMO_NOTIFICATIONS",
+    ]) {
+      vi.stubEnv(k, "");
+    }
+    const unconfiguredProd = getNotificationProvider();
+    expect(unconfiguredProd.isDemoStub).toBe(false);
+    expect(unconfiguredProd.name).toBe("UNCONFIGURED_NOTIFIER");
+    expect(
+      await unconfiguredProd.enqueue({
+        channel: "SMS",
+        recipientMasked: "***3210",
+        recipientPhone: "9876543210",
+        template: "BOOKING_CONFIRMED",
+        tokenDisplay: "GEN-001",
+        facilityCode: "MAIN",
+      })
+    ).toMatchObject({
+      queued: false,
+      isDemoStub: false,
+      providerStatus: "REJECTED",
+      error: "NOTIFICATION_PROVIDER_NOT_CONFIGURED",
+    });
+
+    // Explicit opt-in enables DEMO_NOOP in production synthetic demos
+    vi.stubEnv("ALLOW_DEMO_NOTIFICATIONS", "true");
+    const optedInDemo = getNotificationProvider();
+    expect(optedInDemo.isDemoStub).toBe(true);
+    expect(optedInDemo.name).toBe("DEMO_NOOP_NOTIFIER");
+    vi.stubEnv("ALLOW_DEMO_NOTIFICATIONS", "");
+
     vi.stubEnv("WHATSAPP_API_URL", "http://insecure.example/v21");
     vi.stubEnv("WHATSAPP_ACCESS_TOKEN", "test_token_123");
     vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "123456");

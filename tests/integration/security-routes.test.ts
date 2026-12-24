@@ -52,6 +52,16 @@ const { mockState, prismaMock } = vi.hoisted(() => {
           },
         ];
       }
+      if (sql.includes("get_user_mfa_status")) {
+        return [
+          {
+            mfa_enabled: false,
+            enrolled_at: null,
+            unused_recovery_count: 0,
+            mfa_grace_started_at: new Date(),
+          },
+        ];
+      }
       if (sql.includes("create_user_with_membership")) {
         const created = await prismaMock.user.create({
           data: {
@@ -229,6 +239,9 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
       "[...catchall]/route.ts",
       "auth/login/route.ts",
       "auth/logout/route.ts",
+      "auth/mfa/challenge/route.ts",
+      "auth/password-reset/request/route.ts",
+      "auth/password-reset/confirm/route.ts",
       "health/route.ts",
       "public/display/[facilityCode]/route.ts",
       "public/queue/[code]/route.ts",

@@ -107,6 +107,29 @@ export class DemoNoOpNotificationProvider implements NotificationProvider {
   }
 }
 
+/**
+ * Production fail-closed notification provider (E-H10).
+ * Returned when NODE_ENV === "production" with zero SMS/WhatsApp provider variables configured
+ * (unless ALLOW_DEMO_NOTIFICATIONS === "true" is explicitly opted in for synthetic demos).
+ */
+export class UnconfiguredProductionNotificationProvider implements NotificationProvider {
+  public readonly name = "UNCONFIGURED_NOTIFIER";
+  public readonly isDemoStub = false;
+
+  public async enqueue(msg: NotificationMessage): Promise<NotificationResult> {
+    void msg;
+    return {
+      queued: false,
+      provider: this.name,
+      isDemoStub: false,
+      externalMessageId: null,
+      dltTemplateId: null,
+      providerStatus: "REJECTED",
+      error: "NOTIFICATION_PROVIDER_NOT_CONFIGURED",
+    };
+  }
+}
+
 function parseTemplateMap(raw: string | undefined): Record<string, string> {
   if (!raw?.trim()) return {};
   try {
@@ -179,6 +202,7 @@ export class TraiDltSmsAdapter implements NotificationProvider {
 
     const res = await fetch(safeUrl, {
       method: "POST",
+      redirect: "error",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
@@ -241,6 +265,7 @@ export class TraiDltSmsAdapter implements NotificationProvider {
     url.searchParams.set("messageId", externalMessageId);
     const res = await fetch(url.toString(), {
       method: "GET",
+      redirect: "error",
       headers: { Authorization: `Bearer ${apiKey}` },
       signal: AbortSignal.timeout(5_000),
     });
@@ -324,6 +349,7 @@ export class WhatsAppBusinessAdapter implements NotificationProvider {
     // Note: Meta Cloud API does not accept non-standard Idempotency-Key headers (omitted cleanly).
     const res = await fetch(safeEndpoint, {
       method: "POST",
+      redirect: "error",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${accessToken}`,
@@ -387,6 +413,7 @@ export class WhatsAppBusinessAdapter implements NotificationProvider {
     url.searchParams.set("messageId", externalMessageId);
     const res = await fetch(url.toString(), {
       method: "GET",
+      redirect: "error",
       headers: { Authorization: `Bearer ${accessToken}` },
       signal: AbortSignal.timeout(5_000),
     });
@@ -488,6 +515,14 @@ export function getNotificationProvider(): NotificationProvider {
   ].some((v) => Boolean(v?.trim()));
   if (hasAnySmsOrWhatsAppConfig) {
     return new CompositeNotificationProvider();
+  }
+  if (process.env.NODE_ENV === "production") {
+    if (process.env.ALLOW_DEMO_NOTIFICATIONS !== "true") {
+      return new UnconfiguredProductionNotificationProvider();
+    }
+    console.warn(
+      "[SECURITY_WARNING] ALLOW_DEMO_NOTIFICATIONS=true in production — patient notifications are routed to DEMO_NOOP."
+    );
   }
   return new DemoNoOpNotificationProvider();
 }

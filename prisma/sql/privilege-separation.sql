@@ -81,7 +81,14 @@ BEGIN
     "WaitlistEntry",
     "NotificationDelivery",
     "OtpChallenge",
-    "NotificationConsent"
+    "NotificationConsent",
+    "PractitionerCredential",
+    "CareService",
+    "CareReferral",
+    "CareConsent",
+    "GroupSession",
+    "GroupSessionAttendee",
+    "MentalHealthAccessGrant"
   TO "hims_app"';
 
   -- 2) hims_app: Read + Insert + Update + Delete strictly on pre-discharge line items & rate-limit buckets
@@ -101,7 +108,14 @@ BEGIN
     "QueueEvent",
     "PatientVital",
     "ConsultationAmendment",
-    "PatientMergeLog"
+    "PatientMergeLog",
+    "DietaryAssessment",
+    "CarePlan",
+    "CarePlanItem",
+    "PhysioYogaAssessment",
+    "MentalHealthNote",
+    "WellnessAssessment",
+    "CarePlanReview"
   TO "hims_app"';
 
   IF to_regprocedure('public.canonicalize_jsonb(jsonb)') IS NOT NULL THEN
@@ -189,6 +203,56 @@ BEGIN
   IF to_regprocedure('public.user_has_other_org_membership(text)') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.user_has_other_org_membership(text) FROM PUBLIC, "hims_audit_reader"';
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.user_has_other_org_membership(text) TO "hims_app"';
+  END IF;
+  IF to_regprocedure('public.user_has_other_facility_membership(text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.user_has_other_facility_membership(text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.user_has_other_facility_membership(text) TO "hims_app"';
+  END IF;
+
+  -- Track 3 / T3.1: Encrypted TOTP STAFF_MFA SECURITY DEFINER helpers (0 direct table grants)
+  DECLARE
+    v_mfa_sig text;
+    v_mfa_sigs text[] := ARRAY[
+      'public.get_user_mfa_status(text)',
+      'public.read_enroll_mfa_challenge(text)',
+      'public.create_mfa_challenge(text,text,text,text,"UserRole",text,text,timestamp)',
+      'public.begin_mfa_enrollment(text,text,text,integer,text)',
+      'public.get_pending_mfa_secret(text,text)',
+      'public.activate_mfa_enrollment(text,text,bigint,text[],text[],text)',
+      'public.read_mfa_challenge_material(text)',
+      'public.record_mfa_challenge_failure(text)',
+      'public.complete_mfa_challenge_totp(text,bigint)',
+      'public.complete_mfa_challenge_recovery(text,text)',
+      'public.get_user_mfa_secret_for_disable(text)',
+      'public.disable_user_mfa(text,text,bigint,text)'
+    ];
+  BEGIN
+    FOREACH v_mfa_sig IN ARRAY v_mfa_sigs LOOP
+      IF to_regprocedure(v_mfa_sig) IS NOT NULL THEN
+        EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, "hims_audit_reader"', v_mfa_sig);
+        EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO "hims_app"', v_mfa_sig);
+      END IF;
+    END LOOP;
+  END;
+
+  -- Track 3 / T3.2: Global PasswordResetToken SECURITY DEFINER helpers (0 direct table grants)
+  IF to_regprocedure('public.request_password_reset_token(text,text,text,text,timestamp)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.request_password_reset_token(text,text,text,text,timestamp) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.request_password_reset_token(text,text,text,text,timestamp) TO "hims_app"';
+  END IF;
+  IF to_regprocedure('public.confirm_password_reset_token(text,text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.confirm_password_reset_token(text,text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.confirm_password_reset_token(text,text) TO "hims_app"';
+  END IF;
+
+  -- Track 3.6: Atomic MFA attempt reservation & admin auth artifact invalidation helpers
+  IF to_regprocedure('public.reserve_mfa_challenge_attempt(text,text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.reserve_mfa_challenge_attempt(text,text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.reserve_mfa_challenge_attempt(text,text) TO "hims_app"';
+  END IF;
+  IF to_regprocedure('public.invalidate_user_auth_artifacts(text,boolean,boolean,boolean)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.invalidate_user_auth_artifacts(text,boolean,boolean,boolean) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.invalidate_user_auth_artifacts(text,boolean,boolean,boolean) TO "hims_app"';
   END IF;
 
   -- 5) hims_audit_reader: Read-only SELECT strictly on AuditLog & AuditExport (0 PII/PHI/credential tables, 0 sequences, 0 mutations)

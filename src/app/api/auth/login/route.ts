@@ -7,10 +7,13 @@ import { setSessionCookie, signSessionToken } from "@/lib/auth";
 import {
   clearLoginFailures,
   extractClientIp,
+  refundLoginEmailReservation,
   reserveLoginAttempt,
 } from "@/lib/rate-limit";
+import { isDemoLoginBlockedInProd } from "@/lib/demo-policy";
 import { AUTH_MAX_JSON_BYTES, handleApiError, ok, readJsonBody } from "@/lib/api-response";
 import { forbidden, unauthorized } from "@/lib/errors";
+import { createMfaChallengeForLogin, getUserMfaStatus } from "@/services/mfa-service";
 import { loginSchema } from "@/validators/auth";
 
 interface LoginMembership {
@@ -133,17 +136,8 @@ export async function POST(request: NextRequest) {
 
     await reserveLoginAttempt(clientIp, email);
 
-    // E3-A.1 (#40): Block synthetic @hims.demo (and subdomain) authentication in production unless opted in.
-    // Dynamic env key read prevents static compile-time replacement under Turbopack `next build`.
-    const demoFlagKey = "NEXT_PUBLIC_ENABLE_DEMO_LOGIN";
-    const normalizedEmail = email.toLowerCase();
-    const isDemoEmail =
-      normalizedEmail.endsWith("@hims.demo") || normalizedEmail.endsWith(".hims.demo");
-    if (
-      process.env.NODE_ENV === "production" &&
-      process.env[demoFlagKey] !== "true" &&
-      isDemoEmail
-    ) {
+    // E3-A.1 (#40) / F-10.5: Block synthetic @hims.demo (and subdomain) auth in production unless opted in.
+    if (isDemoLoginBlockedInProd(email)) {
       await verifyPassword(password, DUMMY_PASSWORD_HASH);
       await recordAnonLoginFailure(
         email,
@@ -197,7 +191,33 @@ export async function POST(request: NextRequest) {
       throw forbidden("Account has no active membership for the requested facility");
     }
 
-    await clearLoginFailures(clientIp, email);
+    // Track 3 / T3.1 + Track 3.6 / F-01: Enforce MFA before issuing any session cookie.
+    // Do NOT clear login failure buckets before MFA completes — otherwise one IP holding a
+    // compromised password could repeatedly mint fresh challenges.
+    const mfaStatus = await getUserMfaStatus(user.user_id, selectedMembership.role);
+    if (mfaStatus.mfaEnabled || mfaStatus.overdue) {
+      const purpose = mfaStatus.mfaEnabled ? "LOGIN_MFA" : "ENROLL_REQUIRED";
+      const challenge = await createMfaChallengeForLogin({
+        userId: user.user_id,
+        organizationId: selectedMembership.organizationId,
+        facilityId: selectedMembership.facilityId,
+        role: selectedMembership.role,
+        purpose,
+        clientIp,
+      });
+      return ok({
+        mfaRequired: true,
+        mfaEnrollmentRequired: purpose === "ENROLL_REQUIRED",
+        purpose: challenge.purpose,
+        challengeToken: challenge.challengeToken,
+        expiresAt: challenge.expiresAt,
+      });
+    }
+
+    await Promise.all([
+      clearLoginFailures(clientIp, email),
+      refundLoginEmailReservation(email),
+    ]);
 
     await withTenantTransaction(
       {
@@ -237,6 +257,8 @@ export async function POST(request: NextRequest) {
     await setSessionCookie(token, request);
 
     return ok({
+      mfaEnrollmentRecommended: mfaStatus.requiredForAdmin,
+      mfaGraceExpiresAt: mfaStatus.graceExpiresAt,
       user: {
         id: user.user_id,
         name: user.name,
