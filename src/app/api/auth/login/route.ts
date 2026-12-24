@@ -7,8 +7,10 @@ import { setSessionCookie, signSessionToken } from "@/lib/auth";
 import {
   clearLoginFailures,
   extractClientIp,
+  refundLoginEmailReservation,
   reserveLoginAttempt,
 } from "@/lib/rate-limit";
+import { isDemoLoginBlockedInProd } from "@/lib/demo-policy";
 import { AUTH_MAX_JSON_BYTES, handleApiError, ok, readJsonBody } from "@/lib/api-response";
 import { forbidden, unauthorized } from "@/lib/errors";
 import { createMfaChallengeForLogin, getUserMfaStatus } from "@/services/mfa-service";
@@ -134,17 +136,8 @@ export async function POST(request: NextRequest) {
 
     await reserveLoginAttempt(clientIp, email);
 
-    // E3-A.1 (#40): Block synthetic @hims.demo (and subdomain) authentication in production unless opted in.
-    // Dynamic env key read prevents static compile-time replacement under Turbopack `next build`.
-    const demoFlagKey = "NEXT_PUBLIC_ENABLE_DEMO_LOGIN";
-    const normalizedEmail = email.toLowerCase();
-    const isDemoEmail =
-      normalizedEmail.endsWith("@hims.demo") || normalizedEmail.endsWith(".hims.demo");
-    if (
-      process.env.NODE_ENV === "production" &&
-      process.env[demoFlagKey] !== "true" &&
-      isDemoEmail
-    ) {
+    // E3-A.1 (#40) / F-10.5: Block synthetic @hims.demo (and subdomain) auth in production unless opted in.
+    if (isDemoLoginBlockedInProd(email)) {
       await verifyPassword(password, DUMMY_PASSWORD_HASH);
       await recordAnonLoginFailure(
         email,
@@ -221,7 +214,10 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    await clearLoginFailures(clientIp, email);
+    await Promise.all([
+      clearLoginFailures(clientIp, email),
+      refundLoginEmailReservation(email),
+    ]);
 
     await withTenantTransaction(
       {

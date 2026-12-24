@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { UserRole } from "@/generated/prisma/client";
-import { prisma, withTenantTransaction } from "@/lib/prisma";
+import { prisma, withTenantTransaction, withTransaction } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/password";
 import { buildQrSvgPath } from "@/lib/qr-svg";
 import {
@@ -8,6 +8,7 @@ import {
   clearLoginFailures,
   clearRateLimitBucket,
   enforceRateLimitBuckets,
+  refundLoginEmailReservation,
 } from "@/lib/rate-limit";
 import {
   buildOtpauthUri,
@@ -25,7 +26,7 @@ import {
 } from "@/lib/totp";
 import { conflict, forbidden, tooManyRequests, unauthorized } from "@/lib/errors";
 import type { AuthenticatedUser } from "@/lib/rbac";
-import { requireTenantContext } from "@/lib/tenant";
+import { applyTenantContextInTx, assertValidTenantContext, requireTenantContext } from "@/lib/tenant";
 
 export const MFA_CHALLENGE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 export const MFA_RATE_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
@@ -57,7 +58,26 @@ interface MfaStatusRow {
   mfa_grace_started_at: Date | null;
 }
 
+const SKIP_MFA_SQL_MAP = Symbol("skipMfaSqlMap");
+
+async function writeAuditLogUnmapped(
+  tx: Parameters<Parameters<typeof withTransaction>[0]>[0],
+  data: Parameters<Parameters<Parameters<typeof withTransaction>[0]>[0]["auditLog"]["create"]>[0]["data"]
+): Promise<void> {
+  try {
+    await tx.auditLog.create({ data });
+  } catch (err) {
+    if (err && typeof err === "object") {
+      (err as Record<symbol, boolean>)[SKIP_MFA_SQL_MAP] = true;
+    }
+    throw err;
+  }
+}
+
 function mapMfaSqlError(err: unknown): never {
+  if (err && typeof err === "object" && SKIP_MFA_SQL_MAP in err) {
+    throw err;
+  }
   const msg = err instanceof Error ? err.message : "";
   if (msg.includes("MFA_ENROLLMENT_CONFLICT")) {
     throw conflict(
@@ -516,26 +536,47 @@ export async function confirmMfaEnrollment(params: {
   const recoveryIds = recoveryCodes.map(() => `mfarc_${randomUUID().replace(/-/g, "").slice(0, 24)}`);
   const recoveryHashes = recoveryCodes.map((c) => hashRecoveryCode(c));
 
-  let activatedRows: ActivatedRow[] = [];
+  // F-09: Activate MFA factor + write MFA_ENROLLED audit atomically in one DB transaction.
+  let act: ActivatedRow | undefined;
   try {
-    activatedRows =
-      params.actor && orgId && facId
-        ? await withTenantTransaction(
-            { organizationId: orgId, facilityId: facId, userId: targetUserId },
-            (tx) =>
-              tx.$queryRaw<ActivatedRow[]>`
-                SELECT organization_id, facility_id, role, user_name, user_email, session_version
-                FROM public.activate_mfa_enrollment(
-                  ${targetUserId},
-                  ${factorId},
-                  ${check.matchedStep}::bigint,
-                  ${recoveryIds}::text[],
-                  ${recoveryHashes}::text[],
-                  ${null}
-                )
-              `
-          )
-        : await prisma.$queryRaw<ActivatedRow[]>`
+    act = await (params.actor && orgId && facId
+      ? withTenantTransaction(
+          { organizationId: orgId, facilityId: facId, userId: targetUserId },
+          async (tx) => {
+            const rows = await tx.$queryRaw<ActivatedRow[]>`
+              SELECT organization_id, facility_id, role, user_name, user_email, session_version
+              FROM public.activate_mfa_enrollment(
+                ${targetUserId},
+                ${factorId},
+                ${check.matchedStep}::bigint,
+                ${recoveryIds}::text[],
+                ${recoveryHashes}::text[],
+                ${null}
+              )
+            `;
+            const activated = rows[0];
+            const resOrg = activated?.organization_id ?? orgId;
+            const resFac = activated?.facility_id ?? facId;
+            if (activated && resOrg && resFac) {
+              await writeAuditLogUnmapped(tx, {
+                organizationId: resOrg,
+                facilityId: resFac,
+                actorUserId: targetUserId,
+                action: "MFA_ENROLLED",
+                entityType: "User",
+                entityId: targetUserId,
+                details: {
+                  recoveryCodesIssued: recoveryCodes.length,
+                  viaMandatoryChallenge: false,
+                  ip: params.clientIp,
+                },
+              });
+            }
+            return activated;
+          }
+        )
+      : withTransaction(async (tx) => {
+          const rows = await tx.$queryRaw<ActivatedRow[]>`
             SELECT organization_id, facility_id, role, user_name, user_email, session_version
             FROM public.activate_mfa_enrollment(
               ${targetUserId},
@@ -546,41 +587,46 @@ export async function confirmMfaEnrollment(params: {
               ${challengeHash}
             )
           `;
+          const activated = rows[0];
+          const resOrg = activated?.organization_id ?? orgId;
+          const resFac = activated?.facility_id ?? facId;
+          if (activated && resOrg && resFac) {
+            const tenant = assertValidTenantContext({
+              organizationId: resOrg,
+              facilityId: resFac,
+              userId: targetUserId,
+            });
+            await applyTenantContextInTx(tx, tenant);
+            await writeAuditLogUnmapped(tx, {
+              organizationId: tenant.organizationId,
+              facilityId: tenant.facilityId,
+              actorUserId: targetUserId,
+              action: "MFA_ENROLLED",
+              entityType: "User",
+              entityId: targetUserId,
+              details: {
+                recoveryCodesIssued: recoveryCodes.length,
+                viaMandatoryChallenge: Boolean(challengeHash),
+                ip: params.clientIp,
+              },
+            });
+          }
+          return activated;
+        }));
   } catch (err) {
     mapMfaSqlError(err);
   }
 
-  const act = activatedRows[0];
   const resolvedOrg = act?.organization_id ?? orgId;
   const resolvedFac = act?.facility_id ?? facId;
 
   if (params.actor) {
     await clearRateLimitBucket(`mfa_venroll_fail:user:${targetUserId}`);
   } else if (act?.user_email) {
-    await clearLoginFailures(params.clientIp, act.user_email);
-  }
-
-  if (resolvedOrg && resolvedFac) {
-    await withTenantTransaction(
-      { organizationId: resolvedOrg, facilityId: resolvedFac, userId: targetUserId },
-      async (tx) => {
-        await tx.auditLog.create({
-          data: {
-            organizationId: resolvedOrg,
-            facilityId: resolvedFac,
-            actorUserId: targetUserId,
-            action: "MFA_ENROLLED",
-            entityType: "User",
-            entityId: targetUserId,
-            details: {
-              recoveryCodesIssued: recoveryCodes.length,
-              viaMandatoryChallenge: Boolean(challengeHash),
-              ip: params.clientIp,
-            },
-          },
-        });
-      }
-    );
+    await Promise.all([
+      clearLoginFailures(params.clientIp, act.user_email),
+      refundLoginEmailReservation(act.user_email),
+    ]);
   }
 
   // F-03: Return refreshed sessionUser on BOTH challenge and authenticated paths so the
@@ -692,12 +738,36 @@ export async function verifyMfaLoginChallenge(params: {
       );
     }
 
+    // F-09: Commit challenge consumption + LOGIN_MFA_SUCCEEDED audit atomically in one DB tx.
     try {
-      const done = await prisma.$queryRaw<CompletedChallengeRow[]>`
-        SELECT user_id, organization_id, facility_id, role, user_name, user_email, session_version
-        FROM public.complete_mfa_challenge_totp(${tokenHash}, ${check.matchedStep}::bigint)
-      `;
-      completed = done[0];
+      completed = await withTransaction(async (tx) => {
+        const done = await tx.$queryRaw<CompletedChallengeRow[]>`
+          SELECT user_id, organization_id, facility_id, role, user_name, user_email, session_version
+          FROM public.complete_mfa_challenge_totp(${tokenHash}, ${check.matchedStep}::bigint)
+        `;
+        const row = done[0];
+        if (!row) return undefined;
+        const tenant = assertValidTenantContext({
+          organizationId: row.organization_id,
+          facilityId: row.facility_id,
+          userId: row.user_id,
+        });
+        await applyTenantContextInTx(tx, tenant);
+        await writeAuditLogUnmapped(tx, {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+          actorUserId: row.user_id,
+          action: "LOGIN_MFA_SUCCEEDED",
+          entityType: "User",
+          entityId: row.user_id,
+          details: {
+            email: row.user_email,
+            role: row.role,
+            ip: params.clientIp,
+          },
+        });
+        return row;
+      });
     } catch (err) {
       mapMfaSqlError(err);
     }
@@ -707,11 +777,34 @@ export async function verifyMfaLoginChallenge(params: {
     let lastErr: unknown = null;
     for (const codeHash of codeHashes) {
       try {
-        const done = await prisma.$queryRaw<CompletedChallengeRow[]>`
-          SELECT user_id, organization_id, facility_id, role, user_name, user_email, session_version
-          FROM public.complete_mfa_challenge_recovery(${tokenHash}, ${codeHash})
-        `;
-        completed = done[0];
+        completed = await withTransaction(async (tx) => {
+          const done = await tx.$queryRaw<CompletedChallengeRow[]>`
+            SELECT user_id, organization_id, facility_id, role, user_name, user_email, session_version
+            FROM public.complete_mfa_challenge_recovery(${tokenHash}, ${codeHash})
+          `;
+          const row = done[0];
+          if (!row) return undefined;
+          const tenant = assertValidTenantContext({
+            organizationId: row.organization_id,
+            facilityId: row.facility_id,
+            userId: row.user_id,
+          });
+          await applyTenantContextInTx(tx, tenant);
+          await writeAuditLogUnmapped(tx, {
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            actorUserId: row.user_id,
+            action: "LOGIN_MFA_RECOVERY_USED",
+            entityType: "User",
+            entityId: row.user_id,
+            details: {
+              email: row.user_email,
+              role: row.role,
+              ip: params.clientIp,
+            },
+          });
+          return row;
+        });
         if (completed) break;
       } catch (err) {
         const msg = err instanceof Error ? err.message : "";
@@ -740,36 +833,13 @@ export async function verifyMfaLoginChallenge(params: {
     throw unauthorized("MFA challenge verification failed");
   }
 
-  // F-01: Clear login failure buckets ONLY after MFA verification completes successfully.
+  // F-01 + F-07: Clear caller (ip, email) bucket, refund only caller's emailKey reservation,
+  // and clear per-user MFA failure bucket ONLY after MFA completes cleanly.
   await Promise.all([
     clearLoginFailures(params.clientIp, completed.user_email),
+    refundLoginEmailReservation(completed.user_email),
     clearRateLimitBucket(`mfa_fail:user:${completed.user_id}`),
   ]);
-
-  await withTenantTransaction(
-    {
-      organizationId: completed.organization_id,
-      facilityId: completed.facility_id,
-      userId: completed.user_id,
-    },
-    async (tx) => {
-      await tx.auditLog.create({
-        data: {
-          organizationId: completed.organization_id,
-          facilityId: completed.facility_id,
-          actorUserId: completed.user_id,
-          action: usedRecoveryCode ? "LOGIN_MFA_RECOVERY_USED" : "LOGIN_MFA_SUCCEEDED",
-          entityType: "User",
-          entityId: completed.user_id,
-          details: {
-            email: completed.user_email,
-            role: completed.role,
-            ip: params.clientIp,
-          },
-        },
-      });
-    }
-  );
 
   return {
     id: completed.user_id,

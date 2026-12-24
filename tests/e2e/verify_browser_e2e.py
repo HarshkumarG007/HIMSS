@@ -529,6 +529,21 @@ def run_suite() -> None:
             appt_btn = page.locator("button", has_text=synthetic_name).first
             appt_btn.wait_for(state="visible", timeout=TIMEOUT_MS)
             appt_btn.click()
+            # Wait for GET /api/appointments/{id} to complete and unlock the form before filling
+            # (prevents Playwright from racing React's appointment-detail state reset).
+            save_btn = page.get_by_role("button", name="Save Consultation & Complete Visit")
+            save_btn.wait_for(state="visible", timeout=TIMEOUT_MS)
+            page.wait_for_function(
+                """(name) => {
+                    const form = document.querySelector('form');
+                    const h2 = form?.querySelector('h2')?.textContent || '';
+                    const btn = [...(form?.querySelectorAll('button') || [])]
+                        .find((b) => (b.textContent || '').includes('Save Consultation & Complete Visit'));
+                    return Boolean(btn && !btn.disabled && h2.includes(name));
+                }""",
+                arg=synthetic_name,
+                timeout=TIMEOUT_MS,
+            )
 
             page.locator("#consult-symptoms").fill("[PW-E2E] Persistent fever 101F for 3 days")
             page.locator("#consult-diagnosis").fill("[PW-E2E] Acute Viral Pyrexia (Synthetic)")
@@ -539,7 +554,7 @@ def run_suite() -> None:
             page.get_by_label("Frequency for row 1").fill("1-0-1")
             page.get_by_label("Duration for row 1").fill("3 days")
             page.get_by_label("Instructions for row 1").fill("After meals")
-            page.get_by_role("button", name="Save Consultation & Complete Visit").click()
+            save_btn.click()
             page.get_by_text("Consultation completed and locked (read-only)").wait_for(
                 state="visible", timeout=TIMEOUT_MS
             )

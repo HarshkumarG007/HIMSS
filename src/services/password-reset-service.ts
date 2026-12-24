@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { prisma, withTenantTransaction } from "@/lib/prisma";
+import { prisma, withTenantTransaction, withTransaction } from "@/lib/prisma";
+import { applyTenantContextInTx, assertValidTenantContext } from "@/lib/tenant";
+import { isDemoLoginBlockedInProd } from "@/lib/demo-policy";
 import { hashPassword } from "@/lib/password";
 import { assertClientIpForRateLimit, enforceRateLimitBuckets } from "@/lib/rate-limit";
 import {
@@ -14,7 +16,10 @@ import { unauthorized } from "@/lib/errors";
 export const PASSWORD_RESET_TTL_MS = 15 * 60 * 1000; // 15 minutes
 export const PASSWORD_RESET_MAX_PER_IP = 10;
 export const PASSWORD_RESET_MAX_CONFIRM_PER_IP = 20;
-export const PASSWORD_RESET_MAX_PER_EMAIL = 3;
+// F-10.6: Separate per-(ip, email) cap from global per-email cap so one IP cannot silently exhaust
+// a legitimate user's entire reset quota while still capping mailbox bombing across IPs.
+export const PASSWORD_RESET_MAX_PER_IP_EMAIL = 3;
+export const PASSWORD_RESET_MAX_PER_EMAIL = 6;
 export const PASSWORD_RESET_WINDOW_MS = 15 * 60 * 1000;
 
 export const ENUMERATION_FREE_RESET_MESSAGE =
@@ -26,6 +31,7 @@ async function reservePasswordResetRateLimit(ip: string, email: string): Promise
   await enforceRateLimitBuckets(
     [
       { key: `pwreset:ip:${ip}`, limit: PASSWORD_RESET_MAX_PER_IP },
+      { key: `pwreset:ip_email:${ip}:${cleanEmail}`, limit: PASSWORD_RESET_MAX_PER_IP_EMAIL },
       { key: `pwreset:email:${cleanEmail}`, limit: PASSWORD_RESET_MAX_PER_EMAIL },
     ],
     PASSWORD_RESET_WINDOW_MS,
@@ -53,6 +59,15 @@ export async function requestPasswordReset(params: {
   const { rawToken, tokenHash } = generatePasswordResetToken();
   const resetUrl = buildPasswordResetUrl(rawToken, params.requestOrigin);
   await reservePasswordResetRateLimit(params.clientIp, params.email);
+
+  // F-10.5: Block synthetic @hims.demo password-reset tokens/emails in production unless opted in,
+  // returning the exact same enumeration-resistant 200 payload after rate limiting.
+  if (isDemoLoginBlockedInProd(params.email)) {
+    return {
+      accepted: true,
+      message: ENUMERATION_FREE_RESET_MESSAGE,
+    };
+  }
 
   const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MS);
   const resetId = `pwr_${randomUUID().replace(/-/g, "").slice(0, 24)}`;
@@ -152,13 +167,44 @@ export async function confirmPasswordReset(params: {
   const tokenHash = hashPasswordResetToken(params.token);
   const newPasswordHash = await hashPassword(params.newPassword);
 
+  // Note on requestPasswordReset (F-09): email dispatch cannot sit inside a DB transaction;
+  // confirmPasswordReset commits token consumption + PASSWORD_RESET_COMPLETED atomically below.
   let row: ConfirmResetRow | undefined;
   try {
-    const rows = await prisma.$queryRaw<ConfirmResetRow[]>`
-      SELECT user_id, user_email, primary_org_id, primary_fac_id
-      FROM public.confirm_password_reset_token(${tokenHash}, ${newPasswordHash})
-    `;
-    row = rows[0];
+    row = await withTransaction(async (tx) => {
+      const rows = await tx.$queryRaw<ConfirmResetRow[]>`
+        SELECT user_id, user_email, primary_org_id, primary_fac_id
+        FROM public.confirm_password_reset_token(${tokenHash}, ${newPasswordHash})
+      `;
+      const confirmed = rows[0];
+      if (!confirmed) return undefined;
+
+      if (confirmed.primary_org_id && confirmed.primary_fac_id) {
+        const tenant = assertValidTenantContext({
+          organizationId: confirmed.primary_org_id,
+          facilityId: confirmed.primary_fac_id,
+          userId: confirmed.user_id,
+        });
+        await applyTenantContextInTx(tx, tenant);
+        await tx.auditLog.create({
+          data: {
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            actorUserId: confirmed.user_id,
+            action: "PASSWORD_RESET_COMPLETED",
+            entityType: "User",
+            entityId: confirmed.user_id,
+            details: {
+              email: confirmed.user_email,
+              mfaPreserved: true,
+              allSessionsRevoked: true,
+              ip: params.clientIp,
+            },
+          },
+        });
+      }
+      return confirmed;
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";
     if (
@@ -172,34 +218,6 @@ export async function confirmPasswordReset(params: {
 
   if (!row) {
     throw unauthorized("Password reset link is invalid, expired, or already used");
-  }
-
-  if (row.primary_org_id && row.primary_fac_id) {
-    await withTenantTransaction(
-      {
-        organizationId: row.primary_org_id,
-        facilityId: row.primary_fac_id,
-        userId: row.user_id,
-      },
-      async (tx) => {
-        await tx.auditLog.create({
-          data: {
-            organizationId: row.primary_org_id!,
-            facilityId: row.primary_fac_id!,
-            actorUserId: row.user_id,
-            action: "PASSWORD_RESET_COMPLETED",
-            entityType: "User",
-            entityId: row.user_id,
-            details: {
-              email: row.user_email,
-              mfaPreserved: true,
-              allSessionsRevoked: true,
-              ip: params.clientIp,
-            },
-          },
-        });
-      }
-    );
   }
 
   return { passwordReset: true, mfaPreserved: true };

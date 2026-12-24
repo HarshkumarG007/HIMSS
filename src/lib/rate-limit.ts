@@ -347,6 +347,38 @@ export async function clearLoginFailures(
   });
 }
 
+/**
+ * Track 3 P3 (F-07): Refunds ONLY the caller's own pre-auth reservation slot on `emailKey`
+ * after FULL authentication succeeds (password when no MFA, or after MFA completion).
+ * Never lifts an active global lock and never wipes failed attempts from other IPs.
+ */
+export async function refundLoginEmailReservation(
+  email: string,
+  now: Date = new Date()
+): Promise<void> {
+  if (!hasLoginAttemptTable() || !hasAtomicExecuteRaw()) return;
+  const { emailKey } = getThrottleKeys("0.0.0.0", email);
+  // Single atomic CTE: decrements only caller's reservation on an unlocked bucket and removes
+  // the row only when count reaches <= 0 (never wipes prior failures from other IPs).
+  await prisma.$executeRaw`
+    WITH updated AS (
+      UPDATE "LoginAttempt"
+      SET "failures" = "failures" - 1,
+          "updatedAt" = ${now}::timestamp(3)
+      WHERE "key" = ${emailKey}
+        AND "failures" >= 1
+        AND ("lockedUntil" IS NULL OR "lockedUntil" <= ${now}::timestamp(3))
+      RETURNING "key", "failures"
+    )
+    DELETE FROM "LoginAttempt" la
+    USING updated u
+    WHERE la."key" = u."key"
+      AND u."failures" <= 0
+      AND la."failures" <= 0
+      AND (la."lockedUntil" IS NULL OR la."lockedUntil" <= ${now}::timestamp(3))
+  `;
+}
+
 async function reserveBucketAtomic(
   key: string,
   windowMs: number,

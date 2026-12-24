@@ -271,6 +271,7 @@ describe("Batch E3-A.1 — Cross-Tab Facility Assertion & Demo Login Gate", () =
       extractClientIp: vi.fn(() => "203.0.113.10"),
       reserveLoginAttempt: vi.fn(async () => undefined),
       clearLoginFailures: vi.fn(async () => undefined),
+      refundLoginEmailReservation: vi.fn(async () => undefined),
     }));
     vi.doMock("@/lib/prisma", () => ({
       prisma: {
