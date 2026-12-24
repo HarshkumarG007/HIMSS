@@ -1,6 +1,6 @@
 # Track 1 RFC — Offline LAN-First & Multi-Platform Deployment (`Windows`, `macOS`, `iPadOS`, `Android`)
 
-**Status:** **`PROPOSED` — NOT IMPLEMENTED** *(Architecture RFC only; zero code, schema, or packaging changes in current Batch E3 / Track 3 baseline.)*  
+**Status:** **`SCAFFOLDED — NOT PRODUCTION-VERIFIED`** *(Initial Option A LAN-first scaffold landed in `e8c8b37` / `v0.3.0-engineering-baseline`: `deploy/onprem/`, zero-PHI `public/sw.js` + `ServiceWorkerRegistrar`, and compiling `src-tauri/` thin client. Not code-signed, not notarized, not field-tested on hospital LAN hardware.)*  
 **Date:** `2026-12-24 (IST)`  
 **Companion ADR:** [ADR-033](../decisions.md)  
 **Cross-References:** [INDIA_REGULATORY_MATRIX.md](../compliance/INDIA_REGULATORY_MATRIX.md) · [CLINICAL_HAZARD_REGISTER.md](../clinical/CLINICAL_HAZARD_REGISTER.md) *(paper downtime SOP maintained operationally alongside this RFC)*

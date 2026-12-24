@@ -1,22 +1,23 @@
 # Draft PR `#4`–`#8` Consolidation & Safe Merge Checklist
 
-> **Production Safety Boundary:** Merging to `main` is **strictly distinct** from deploying to production or migrating Neon `production`. All 5 Draft PRs remain **`DO-NOT-MERGE`** until human reviewers clear the target gate. Overall real-patient production verdict remains **`FAIL` / `HARD RELEASE HOLD`**; clinical hazards **`CH-01`–`CH-17` remain `UNVALIDATED`**.
+> **Execution Status (`2026-12-24 IST`):** **Option B EXECUTED** — `main` consolidated at **`e8c8b37`** (annotated tag **`v0.3.0-engineering-baseline`**). `release/production` remains frozen at **`06c03ca`** (now **`protected=True`**, ruleset `30397058`). Neon `production` remains untouched at **`16` migrations**.
+> **Production Safety Boundary:** Merging to `main` is **strictly distinct** from deploying to production or migrating Neon `production`. Overall real-patient production verdict remains **`FAIL` / `HARD RELEASE HOLD`**; clinical hazards **`CH-01`–`CH-17` remain `UNVALIDATED`**.
 
 ---
 
-## 1. Exact Branch & Draft PR Lineage (`2026-12-24 IST`)
+## 1. Executed Branch & PR Lineage (`2026-12-24 IST`, All Branches Preserved)
 
-| Ref / PR | Branch | HEAD | Stacked On | Contents | Current Posture |
+| Ref / PR | Branch | HEAD | Outcome / Merge Commit | Contents | Current Posture |
 |---|---|---|---|---|---|
-| **`release/production`** | `release/production` | `06c03ca` | — | Last deployed v0.1.x production baseline (**Vercel Production Branch**) | **FROZEN — Do not change** |
-| **`main`** | `main` | `01c6245` | — | Consolidated Phase 17 + `ADR-032` docs baseline (`protect-main` active) | **Untouched** |
-| **PR `#4`** | `feature/e3-auth-security-hardening` | `98ec0f0` | `main` (`01c6245`) | Track 3 / 3.6 Auth, TOTP MFA, password reset, migrations `#28`–`#32` | Open Draft (`DO-NOT-MERGE`, CI `7/7` green) |
-| **PR `#5`** | `docs/e3-six-gate-evidence` | `9d858fe` | `main` (`01c6245`) | Six-Gate E3 Release Tracker & Gate 6 clinician walkthrough docs | Open Draft (`DO-NOT-MERGE`, CI `7/7` green) |
-| **PR `#6`** | `feature/e3-track3-p3-hardening` | `43a0e4e` | PR `#4` (`98ec0f0`) | Track 3 P3 hardening (`F-07`, `F-09`, `F-10`, E2E Step `3C`) | Open Draft (`DO-NOT-MERGE`, CI `7/7` green) |
-| **PR `#7`** | `docs/adr-033-offline-multiplatform-rfc` | `1edd541` | `main` (`01c6245`) | `ADR-033` Offline LAN-First & Multi-Platform RFC | Open Draft (`DO-NOT-MERGE`, CI `7/7` green) |
-| **PR `#8`** | `feat/hic-phases-18-23-and-offline` | `4ac43ab` *(code)* | PR `#6` (`43a0e4e`) | CI `release` privilege-separation fix, Phases 18–23 HIC + FHIR R4 (`#33`–`#36`), interactive `/hic/*` UI, Track 1 On-Prem LAN/PWA/Tauri 2, real PG18 `MentalHealthNote` RLS suite, E2E Step `3H`, disposable rollback drill | Open Draft (`DO-NOT-MERGE`, CI **`7/7` green** — run `51512007019`) |
+| **`release/production`** | `release/production` | `06c03ca` | Frozen baseline | Last deployed v0.1.x production baseline (**Vercel Production Branch**) | **FROZEN · `protected=True` (ruleset `30397058`)** |
+| **`main`** | `main` | `e8c8b37` | Tag `v0.3.0-engineering-baseline` | Consolidated Track 3 + Phases 18–23 HIC + Track 1 + Docs (`36` migrations) | **`protected=True` · Engineering Baseline Only** |
+| **PR `#4`** | `feature/e3-auth-security-hardening` | `98ec0f0` | Closed / superseded by `#8` (`e8c8b37`) | Track 3 / 3.6 Auth, TOTP MFA, password reset (`#28`–`#32`) | Closed (branch preserved; superseding comment posted) |
+| **PR `#5`** | `docs/e3-six-gate-evidence` | `9d858fe` | **Merged** via `02ffe57` | Six-Gate E3 Release Tracker & Gate 6 clinician walkthrough docs | Merged (branch preserved; counts synced in Slice 1) |
+| **PR `#6`** | `feature/e3-track3-p3-hardening` | `43a0e4e` | Closed / superseded by `#8` (`e8c8b37`) | Track 3 P3 hardening (`F-07`, `F-09`, `F-10`, E2E Step `3C`) | Closed (branch preserved; post `#8` comment if missing) |
+| **PR `#7`** | `docs/adr-033-offline-multiplatform-rfc` | `9c76b07` *(orig `1edd541`)* | **Merged** via `9824390` | `ADR-033` Offline LAN-First & Multi-Platform RFC | Merged (branch preserved; status synced in Slice 1) |
+| **PR `#8`** | `feat/hic-phases-18-23-and-offline` | `3bbd143` *(orig `61a559b`, code `4ac43ab`)* | **Merged** via **`e8c8b37`** | CI `release` privilege fix, Phases 18–23 HIC + FHIR R4 (`#33`–`#36`), `/hic/*` UI, Track 1 LAN/PWA/Tauri 2, PG18 MH RLS, E2E `3H`, rollback drills | Merged (branch preserved; `main` push CI `51518336579` `3/3` green, `release` held at reviewer gate) |
 
-*(Supersession note: PR `#8` already contains every commit from PR `#4` and PR `#6`. PR `#5` and PR `#7` are independent docs-only branches.)*
+*(Neon skills refresh `47` files isolated separately on `chore/neon-skills-refresh` @ `9f893c7`.)*
 
 ---
 
@@ -55,3 +56,11 @@ Do **not** move Vercel Production Branch off `release/production` or apply migra
 4. `verify:pg-objects`, `verify:privileges`, `verify:invariants`, `verify:credentials`, and offline Ed25519 `audit:verify` all pass.
 5. `MFA_ENCRYPTION_KEY`, `MFA_HMAC_KEY`, `PHONE_HASH_SECRET`, `OTP_HASH_SECRET`, `AUTH_SECRET`, and `CRON_SECRET` are configured as separate independent `>=32`-byte secrets.
 6. Practicing clinician signs off **`CH-01`–`CH-07`** (and **`CH-08`–`CH-17`** before enabling HIC modules for real patients).
+
+---
+
+## 5. Standing Engineering Invariants (Slices 1–5)
+
+1. **Migration Rollback Integrity:** Never treat table deletion alone as proof of a valid rollback. CI (`scripts/verify-rollback-drills.ts`) must assert guard refusals, schema/enum/RPC/forced-RLS/privilege invariants post-rollback, `_prisma_migrations` ledger behavior, and clean forward migration reapply on a disposable PostgreSQL 18 DB. Destructive rollbacks on real data require a verified snapshot restore.
+2. **Clinical Data Protection (Slices 2–4):** Issued prescriptions, GST bills, discharge summaries, and consents must be immutable snapshots with traceable amendments preserving original versions and audit history. **`PRIVACY_OFFICER`** must receive **zero** standing clinical-record or `MentalHealthNote` read permission. Zero PHI may enter browser caches, public URLs, or service-worker storage.
+3. **Production Isolation:** Feature slices and engineering consolidations never move Vercel Production Branch off `release/production`, never deploy/migrate Neon `production`, never alter production secrets, and never relax the `FAIL` / `HARD RELEASE HOLD` verdict while `CH-01`–`CH-17` remain `UNVALIDATED`.

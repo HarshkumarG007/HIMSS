@@ -1,5 +1,8 @@
 -- Guarded rollback for HIC Phases 18–22 (Migrations #33–#36).
 -- Run ONLY as a BYPASSRLS / superuser owner on a disposable DB (or after explicit backup).
+-- NOTE: This script intentionally does NOT delete `_prisma_migrations` rows for
+-- 20270105000000–20270108000000. On real databases, restore from a verified snapshot;
+-- on disposable CI round-trip drills, delete those 4 ledger rows explicitly before re-deploying.
 DO $$
 DECLARE
   v_can_bypass boolean;
