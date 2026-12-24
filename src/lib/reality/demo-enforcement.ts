@@ -43,13 +43,20 @@ export function isDemoRuntimeEnforced(): true {
 
 /**
  * Returns true when outbound external integrations (real SMS, WhatsApp, email)
- * must be blocked at the server boundary on demo hosts.
- * Defaults to blocked when `DEMO_BLOCK_EXTERNAL_INTEGRATIONS` is `"true"` (or
- * in any preview/demo deployment setting `DEMO_MODE=true`).
+ * must be blocked at the server boundary on demo or Preview hosts.
+ * Blocks automatically when:
+ *  - `DEMO_BLOCK_EXTERNAL_INTEGRATIONS === "true"`,
+ *  - `DEMO_MODE === "true"`, or
+ *  - `VERCEL_ENV === "preview"` (unless explicitly overridden by
+ *    `ALLOW_LIVE_EXTERNAL_IN_PREVIEW === "true"`).
  */
 export function isDemoExternalDispatchBlocked(): boolean {
+  if (process.env.ALLOW_LIVE_EXTERNAL_IN_PREVIEW === "true") {
+    return false;
+  }
   return (
     process.env.DEMO_BLOCK_EXTERNAL_INTEGRATIONS === "true" ||
-    process.env.DEMO_MODE === "true"
+    process.env.DEMO_MODE === "true" ||
+    process.env.VERCEL_ENV === "preview"
   );
 }

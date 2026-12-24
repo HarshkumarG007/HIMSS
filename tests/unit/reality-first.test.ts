@@ -84,13 +84,20 @@ describe("REALITY FIRST — Transparency, Enforcement & Legal Hygiene Suite", ()
     expect(PRINT_SPECIMEN_STAMPS.LAB_REPORT.stamp).toContain("NOT A DIAGNOSTIC REPORT");
   });
 
-  it("blocks real outbound SMS/WhatsApp/email dispatch when DEMO_BLOCK_EXTERNAL_INTEGRATIONS=true even with env creds set", () => {
+  it("blocks real outbound SMS/WhatsApp/email dispatch when DEMO_BLOCK_EXTERNAL_INTEGRATIONS=true or VERCEL_ENV=preview even with env creds set", () => {
     vi.stubEnv("DEMO_BLOCK_EXTERNAL_INTEGRATIONS", "true");
     vi.stubEnv("SMS_DLT_API_URL", "https://sms.example.invalid/send");
     vi.stubEnv("WHATSAPP_API_URL", "https://wa.example.invalid/send");
     vi.stubEnv("RESEND_API_KEY", "re_fake_key_123456");
     vi.stubEnv("PASSWORD_RESET_FROM_EMAIL", "noreply@example.invalid");
 
+    expect(isDemoExternalDispatchBlocked()).toBe(true);
+    expect(getNotificationProvider().name).toBe("DEMO_NOOP_NOTIFIER");
+    expect(getPasswordResetDeliveryProvider().name).toBe("DEMO_NOOP");
+
+    // Also blocks automatically on Vercel Preview even without DEMO_BLOCK_EXTERNAL_INTEGRATIONS
+    vi.stubEnv("DEMO_BLOCK_EXTERNAL_INTEGRATIONS", "");
+    vi.stubEnv("VERCEL_ENV", "preview");
     expect(isDemoExternalDispatchBlocked()).toBe(true);
     expect(getNotificationProvider().name).toBe("DEMO_NOOP_NOTIFIER");
     expect(getPasswordResetDeliveryProvider().name).toBe("DEMO_NOOP");
