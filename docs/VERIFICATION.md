@@ -609,3 +609,26 @@ Closed the sole remaining `PARTIAL` High finding **`E-H09`** (`6 files changed, 
 - **`himss2-dev` (`br-lucky-queen-avvzdh6e`, `raspy-fire-63347580`):** Applied `#33`–`#36` atomically via `Neon/run_sql_transaction` with exact SHA-256 `_prisma_migrations` checksums. Live SQL verification confirmed `migrations_applied=36`, `forced_rls_tables=55`, `immutability_chain_triggers=20`, exact `MentalHealthNote` policies (`["mh_note_insert_treating_only", "mh_note_select_treating_or_grant"]`), exact `MentalHealthAccessGrant` policies (`["tenant_iso_mhgrant_insert", "tenant_iso_mhgrant_select", "tenant_iso_mhgrant_update"]`), `MhGrant_no_self_grant=true`, `append_only_bad_grants=0`, `audit_reader_hic_grants=0`, `hims_app` `rolbypassrls=false` (`0` rows unset / `ADMIN` / `doc_g6_west` contexts), and `AuditLog` hash chain intact (`229` rows, `last_seq = hwm_seq = 1881`, `head_hash_matches=true`, `broken_adjacent_links=0`).
 - **Neon `production` (`br-snowy-mountain-avv99u0g`):** Verified untouched — `prod_migrations=16`, `prod_patients=4`, `prod_no_mh_note_table=true`.
 - **Consolidation Guide:** [DRAFT_PR_CONSOLIDATION_CHECKLIST.md](operations/DRAFT_PR_CONSOLIDATION_CHECKLIST.md).
+
+---
+
+## 22. `v0.3.0-engineering-baseline`, Draft PR `#9` (Neon Skills) & Draft PR `#10` (Slices 1–5 Integration, `himss2-dev` `36 → 38`) (`2026-12-24 IST`)
+
+> **Release Boundary:** Draft PRs `#9` and `#10` remain **`DO-NOT-MERGE`**. Protected branches (`main` @ `e8c8b37`, `release/production` @ `06c03ca`) and Neon `production` (`16` migrations) remain untouched. Overall real-patient production verdict remains **`FAIL` (`HARD RELEASE HOLD`)**; **`CH-01`–`CH-17` remain `UNVALIDATED`**.
+
+### 22.1 Engineering Baseline & GitHub Housekeeping
+- **Merged to `main` (`e8c8b37`, tag `v0.3.0-engineering-baseline`):** PRs `#5` (`02ffe57`), `#7` (`9824390`), `#8` (`e8c8b37`); PRs `#4` and `#6` marked superseded (`#6` comment: `#issuecomment-8032629015`) with all source branches preserved.
+- **Branch Protection & Stale Gates:** `protect-release-production` active on `release/production` (`06c03ca`). Rejected all three stale waiting `production` deployment gates on push CI runs `51518336579`, `51517219728`, and `51515885463`.
+
+### 22.2 Draft PR `#9` — Neon Agent Skills Refresh (`chore/neon-skills-refresh` @ `9f893c7`)
+- Upgraded Node.js to `22.24.0`; refreshed 7 Neon skills + `39` `references/*.md` + `skills-lock.json` v2 (`47` files, zero app/DB changes).
+- **CI Run [`51583390563`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51583390563):** **`3/3` GREEN** — `verify` (`1m25s`), `pg-verify` (`2m1s`), `browser-verify` (`2m5s`); `pg-staging` & `release` skipped.
+
+### 22.3 Draft PR `#10` — Slices 1–5 Integration & Hardening (`feat/slices-1-5-integration` @ `41def59` code)
+- Integrated Slices 1–5 (`5be2d27`, `4747a23`, `66fe13e`, `ea141c7`, `c3aa0c6`), `7fdd7a7` (`153 × 8` `authz-matrix` + 38-migration rollback drill), `da9496d` (`PRIVACY_OFFICER` mandatory MFA grace + non-empty `PatientCondition` / `hims_app` Slice 4 rollback guard checks), and `41def59` (removed mutable `PatientCondition` & `ActiveMedication` from `APPEND_ONLY_TABLES` in `scripts/verify-pg-objects.ts` & `scripts/check-invariants.ts`, caught by initial PG 18 run `51583394818`).
+- **CI Run [`51584682423`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51584682423) (`41def59`):** **`4/4` GREEN** — `verify` (`1m19s`, `58/58` Vitest / `273/273` tests, `audit:deps`), `pg-verify` (`2m42s`, `38` migrations, PG 18 RLS/concurrency Pass 1 & 2, disposable rollback + forward-reapply drills), `browser-verify` (`2m18s`, Playwright E2E/Hindi/WCAG/Track 3 + post-E2E invariants), `onprem-docker-verify` (`2m32s`, non-root standalone container smoke test + fail-closed DB loss); `pg-staging` & `release` skipped.
+- **Vercel Preview:** Deployment on `da9496d` succeeded (`41def59` skipped via `vercel-ignore-build.sh` as scripts-only); external Preview probes returned SSO-protected `text/html` (`200`), keeping Deployment Protection enforced (zero bypass secrets restored).
+
+### 22.4 Isolated Neon `himss2-dev` (`36 → 38`) & `production` Untouched Check
+- **`himss2-dev` (`br-lucky-queen-avvzdh6e`):** Applied `#37` (`20270109000000_slice3_granular_user_roles`, LF SHA-256 `ebf2e854...`) and `#38` (`20270110000000_slice4_ehr_documents_lifecycle`, LF SHA-256 `9f471e94...`) atomically via `Neon/run_sql_transaction` (`23/23` statements). Verified `migrations_applied=38`, `forced_rls_tables=58`, `immutability_triggers=21`, `user_roles={ADMIN,RECEPTION,DOCTOR,NURSE,PHARMACIST,LAB_TECH,BILLING_CLERK,PRIVACY_OFFICER}`, `bad_patdoc_grants=0`, `audit_reader_slice4_grants=0`, `AuditLog` (`229` rows, `last_seq=hwm_seq=1881`), and `hims_app` (`rolbypassrls=false`, `rolsuper=false`, `0` rows unset across `PatientCondition`, `ActiveMedication`, `PatientDocument`, and `MentalHealthNote`).
+- **`production` (`br-snowy-mountain-avv99u0g`):** Verified untouched — `prod_migrations=16` (`20261219030000_prevent_audit_seq_rewind`), `prod_patients=4`, `prod_no_mh_note=true`, `prod_no_pat_doc=true`.
