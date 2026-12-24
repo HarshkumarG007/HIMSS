@@ -1,9 +1,9 @@
 # Six-Gate External Release-Readiness Tracker (Batch E3 + Track 3 PR `#4`)
 
 **Updated:** `2026-12-24 (IST)`  
-**Engineering Candidate:** Draft PR [`#4`](https://github.com/HarshkumarG007/HIMSS/pull/4) — `feature/e3-auth-security-hardening` @ **`98ec0f0`** (`CI / verify`, `CI / pg-verify`, `CI / browser-verify`: **`3/3` GREEN** in run [`51406926638`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51406926638))  
-**Protected Immutable Refs:** `main` = `01c6245` · `release/production` = `06c03ca` · Neon `production` (`br-snowy-mountain-avv99u0g`) = **`16` migrations**  
-**Phase 18 (`ADR-032` / HIC):** `PROPOSED` (docs-only; **frozen / not started**)  
+**Engineering Baseline (`main`):** **`e8c8b37`** (annotated tag **`v0.3.0-engineering-baseline`**, Option B merge of PRs `#5` `02ffe57`, `#7` `9824390`, `#8` `e8c8b37`; PRs `#4` `98ec0f0` and `#6` `43a0e4e` superseded with branches preserved; `verify`, `pg-verify`, `browser-verify`: **`3/3` GREEN** in run [`51518336579`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51518336579))  
+**Protected Immutable Refs:** `main` = `e8c8b37` (`protected=True`) · `release/production` = `06c03ca` (`protected=True`, ruleset `30397058`, Vercel Production Branch) · Neon `production` (`br-snowy-mountain-avv99u0g`) = **`16` migrations** (`prod_no_mh_note=true`) · Neon `himss2-dev` (`br-lucky-queen-avvzdh6e`) = **`36` migrations** (`55` forced-RLS tables)  
+**Phases 18–23 (`ADR-032` / HIC) & Track 1 (`ADR-033`):** Engineering baseline merged to `main` @ `e8c8b37` (`102` route files / `142` handlers / `31` pages / `55` forced-RLS tables / `36` migrations); **`CH-01`–`CH-17` remain `UNVALIDATED`** and **NOT deployed to production**  
 **Cost Policy:** Strict **₹0 free-tier-only** until a real hospital buyer signs/purchases a deployment  
 **Overall Production Release Verdict:** **`FAIL` / `HARD RELEASE HOLD`** *(real-patient PHI strictly prohibited)*
 
@@ -16,7 +16,7 @@
 | Gate | Folder | Named Owner | Independent Reviewer | Current Status | Key Blocker / ₹0 Reality |
 |---|---|---|---|---|---|
 | **Phase A** *(Containment & Secret Hygiene)* | [00-containment/](00-containment/) | `HarshkumarG007` | Owner-verified | **`PASS`** *(incl. `MFA_HMAC_KEY`/`MFA_ENCRYPTION_KEY` in `Preview`, `himss2-dev` `27→32`, Preview `14/14 PASS`, bypass secret removed + redeploy `dpl_BhUBkPnqGJkSuNpi8W3pMQwShC8H`, `2026-12-24 IST`)* | `Production` untouched (`AUTH_SECRET`, `DATABASE_URL` only; `16` migrations, `0` bytes written); `0` active bypass secrets & `0` shareable links |
-| **Gate 1 — Independent VAPT** | [01-vapt/](01-vapt/vapt-scope-sheet.md) | Certified External VAPT Firm *(CERT-In empanelled preferred)* + Eng Lead | External VAPT Lead | **`PENDING`** *(scope sheet synced to `98ec0f0`)* | Paid vendor engagement deferred until hospital sale; scope covers **`83`** route files / **`110`** handlers / **`26`** pages / **`41`** RLS tables / **`32`** migrations |
+| **Gate 1 — Independent VAPT** | [01-vapt/](01-vapt/vapt-scope-sheet.md) | Certified External VAPT Firm *(CERT-In empanelled preferred)* + Eng Lead | External VAPT Lead | **`PENDING`** *(scope sheet synced to `e8c8b37`)* | Paid vendor engagement deferred until hospital sale; scope covers **`102`** route files / **`142`** handlers / **`31`** pages / **`55`** RLS tables / **`36`** migrations |
 | **Gate 2 — Notification Delivery** | [02-messaging/](02-messaging/README.md) | Telecom/Vendor Ops + Product Lead | `_Pending_` | **`PENDING`** *(drafts ready)* | Buyer Principal Entity (TRAI-DLT), Meta WA Business account, Resend/SES email adapter & external cron scheduler pending sale (`E-H10` fail-closed fix done in PR `#4`) |
 | **Gate 3 — Disaster Recovery** | [03-dr-pitr/](03-dr-pitr/dr-drill-report.md) | Database / SRE Lead | `_Pending_` | **`PARTIAL` (`PENDING` closure)** | Option A PITR `16→27` drill **`PASS`** (RTO `~17s` ready / `4m 00s` verified, RPO `0s`); **snapshot-based restore `UNVALIDATED`** (Free tier `1/1` cap `HTTP 422`); must re-drill **`16→32`** migrations with `MFA_HMAC_KEY` before launch |
 | **Gate 4 — Neon Production Protection & SIEM** | [04-neon-siem/](04-neon-siem/gate4-baseline-audit.md) | Cloud / Database Admin | `_Pending_` | **`PENDING`** *(blueprint ready)* | Live `free_v3` rejected `protected: true` (`HTTP 422`), `schedule: []`, `6h` PITR, `Hobby` Vercel, zero `180`-day CERT-In WORM/SIEM or KMS Ed25519 custody — plan upgrades pending sale |
@@ -29,7 +29,7 @@
 
 ### Gate 1 — Independent VAPT
 - **Acceptance Criteria:** Signed PDF report + findings CSV + retest certificate; **`0` open Critical**, **`0` open High**; all Medium fixed/retested or risk-accepted in writing; live proxy IP extraction (`TRUST_PROXY_PLATFORM`/`TRUSTED_IP_HEADER`) and WAF/Turnstile verified on staging.
-- **Track 3.6 Scope Synced (`2026-12-24 IST`):** [vapt-scope-sheet.md](01-vapt/vapt-scope-sheet.md) updated from `fde536a` to **`98ec0f0`** (`83` route files, **`110`** HTTP handlers, `26` UI pages, `41` forced-RLS tables, `32` migrations, `29` `SECURITY DEFINER` RPCs, MFA/password-reset delta table, and `v2` AAD-bound AES-256-GCM / `reserve_mfa_challenge_attempt()` / `after()` dispatch threat focus).
+- **Current Engineering Baseline Scope Synced (`2026-12-24 IST`):** [vapt-scope-sheet.md](01-vapt/vapt-scope-sheet.md) updated to **`v0.3.0-engineering-baseline` (`e8c8b37`)** — **`102`** route files, **`142`** HTTP handlers (`+32` HIC/FHIR/practitioner handlers over Track 3 `98ec0f0`), **`31`** UI pages, **`55`** forced-RLS tables, **`36`** migrations.
 - **Outstanding Risks:** Zero external adversarial pentest has run against the live deployed stack; internal/AI reviews do **not** satisfy Gate 1.
 
 ### Gate 2 — Notification Delivery (TRAI-DLT, WhatsApp, Email, Cron)
@@ -43,7 +43,7 @@
 
 ### Gate 4 — Neon Production Protection, Access Controls, Migrations & SIEM
 - **Acceptance Criteria:** `protected: true`, automated snapshot schedule, PITR `>= 7–30` days, IP allowlist/private networking, `MIGRATION_DATABASE_URL` absent from Vercel runtime, `MFA_HMAC_KEY` + `MFA_ENCRYPTION_KEY` + `AUTH_SECRET` rotated & separated, `180`-day CERT-In WORM/SIEM archival, KMS/HSM `Ed25519` key custody, runtime alerting (`5xx`, cron, `LOGIN_FAILED`, clock skew), attested IAM/MFA on cloud orgs, and `release` workflow running `apply-privilege-separation.ts` + `verify:privileges` + `verify:invariants`.
-- **Note on `ci.yml` `release` gap:** `ci.yml` `release` job omits `apply-privilege-separation.ts` (though Track 3.6 migration `#32` added conditional `GRANT EXECUTE` blocks so `R-01` is closed, production cutover runbooks must still run `apply-privilege-separation.ts` and `verify:privileges`).
+- **Note on `ci.yml` `release` job:** Fixed in PR `#8` (`e8c8b37`) — `release` now runs `apply-privilege-separation.ts` (without `--create-local-roles`), `verify:pg-objects`, `verify:privileges`, and `verify:invariants`, with `concurrency: group: production-release`. `MIGRATION_DATABASE_URL` remains **absent** in GitHub `production` environment secrets (confirmed `2026-12-24`).
 
 ### Gate 5 — India Compliance & DPDP Act 2023
 - **Acceptance Criteria:** India-region PostgreSQL 18 + India app compute (zero unintended US PHI replicas/logs), signed DPAs (cloud, SMS/WA, email, SIEM), published Privacy Notice, named DPO/grievance officer, DPDP Rules 2025 readiness (core obligations May 13, 2027, `G.S.R. 846(E)`), data-principal rights SOP reconciled with medical-record retention laws, 6-hour CERT-In breach runbook, and verified zero `@hims.demo` accounts / `NEXT_PUBLIC_ENABLE_DEMO_LOGIN` unset.

@@ -16,7 +16,7 @@
 - `SMS_DLT_OTP_TEMPLATE_ID` (DLT template ID for OTP)
 - `SMS_DLT_TEMPLATE_MAP_JSON` (JSON mapping `BOOKING_CONFIRMED`, `TOKEN_CALLED`, `BOOKING_CANCELLED`, `WAITLIST_OFFER` → DLT template IDs)
 
-*Note on `E-H10`:* If **all 11** SMS/WA env vars are unset in production, `getNotificationProvider()` currently falls back to `DemoNoOpNotificationProvider` (whereas `getVerificationProvider()` throws `503`). Gate 2 verification must confirm live `SMS_DLT_*` vars are present and non-stub responses return `ACCEPTED` → `DELIVERED`.
+*Note on `E-H10` (reconciled @ `e8c8b37`):* `getNotificationProvider()` now **fails closed in production** (fixed in Track 3 / PR `#4`, merged in `e8c8b37`) instead of falling back to `DemoNoOpNotificationProvider`. Gate 2 verification must confirm live `SMS_DLT_*` vars are present and non-stub responses return `ACCEPTED` → `DELIVERED`.
 
 ### 1.2 Draft DLT SMS Templates *(Submit Under Buyer's Principal Entity — Adjust `{#var#}` to Portal Rules)*
 

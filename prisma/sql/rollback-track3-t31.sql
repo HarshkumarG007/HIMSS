@@ -16,6 +16,7 @@ BEGIN
   END IF;
 END $$;
 
+DROP FUNCTION IF EXISTS public.reserve_mfa_challenge_attempt(text,text);
 DROP FUNCTION IF EXISTS public.disable_user_mfa(text,text,bigint,text);
 DROP FUNCTION IF EXISTS public.get_user_mfa_secret_for_disable(text);
 DROP FUNCTION IF EXISTS public.complete_mfa_challenge_recovery(text,text);
@@ -34,5 +35,10 @@ DROP TABLE IF EXISTS public."UserMfaRecoveryCode";
 DROP TABLE IF EXISTS public."UserMfaFactor";
 
 ALTER TABLE public."User" DROP COLUMN IF EXISTS "mfaGraceStartedAt";
+
+-- Note: This script does NOT delete rows from `_prisma_migrations`, does NOT drop
+-- `invalidate_user_auth_artifacts` (touches PasswordResetToken from #30), and does NOT
+-- downgrade `load_session_user_context` (extended in #32). On real data, restore from
+-- a verified pre-migration snapshot rather than executing partial SQL rollbacks.
 
 COMMIT;

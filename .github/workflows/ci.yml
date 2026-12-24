@@ -141,15 +141,10 @@ jobs:
           fi
           env -u DATABASE_URL -u PG_TEST_DATABASE_URL -u AUDIT_EXPORT_DATABASE_URL npm run audit:verify -- --dir /tmp/himss-audit-unsigned --allow-unsigned | grep -q "level=hash-chain-only"
 
-      - name: Verify practitioner credentials hygiene & disposable HIC Phases 18-22 rollback drill
+      - name: Verify practitioner credentials hygiene & disposable rollback integrity drills (HIC + Track 3)
         run: |
           npm run verify:credentials
-          node -e "const {Client}=require('pg');(async()=>{const c=new Client({connectionString:process.env.DATABASE_URL});await c.connect();await c.query('DROP DATABASE IF EXISTS himss_hic_rollback_ci');await c.query('CREATE DATABASE himss_hic_rollback_ci');await c.end();})().catch(e=>{console.error(e);process.exit(1);});"
-          ROLLBACK_URL="postgresql://postgres:postgres@localhost:5432/himss_hic_rollback_ci"
-          DATABASE_URL="$ROLLBACK_URL" npx prisma migrate deploy
-          DATABASE_URL="$ROLLBACK_URL" npm run verify:credentials
-          node -e "const fs=require('fs'),{Client}=require('pg');(async()=>{const c=new Client({connectionString:'postgresql://postgres:postgres@localhost:5432/himss_hic_rollback_ci'});await c.connect();await c.query(fs.readFileSync('prisma/sql/rollback-hic-phases-18-22.sql','utf8'));const r=await c.query(\"SELECT count(*)::int AS left_tbls FROM pg_tables WHERE schemaname='public' AND tablename IN ('PractitionerCredential','CareService','CareReferral','CareConsent','DietaryAssessment','CarePlan','CarePlanItem','PhysioYogaAssessment','GroupSession','GroupSessionAttendee','MentalHealthAccessGrant','MentalHealthNote','WellnessAssessment','CarePlanReview')\");const d=await c.query(\"SELECT count(*)::int AS left_cols FROM information_schema.columns WHERE table_schema='public' AND table_name='Doctor' AND column_name IN ('practitionerType','legacyGrandfathered','legacyGrandfatheredAt','legacyGrandfatheredUntil','legacyGrandfatheredApprovedById')\");console.log('HIC ROLLBACK DRILL OK:',{left_tbls:r.rows[0].left_tbls,left_cols:d.rows[0].left_cols});if(r.rows[0].left_tbls!==0||d.rows[0].left_cols!==0)process.exit(1);await c.end();})().catch(e=>{console.error(e);process.exit(1);});"
-          node -e "const {Client}=require('pg');(async()=>{const c=new Client({connectionString:process.env.DATABASE_URL});await c.connect();await c.query('DROP DATABASE IF EXISTS himss_hic_rollback_ci');await c.end();})().catch(e=>{console.error(e);process.exit(1);});"
+          npx tsx scripts/verify-rollback-drills.ts
 
   pg-staging:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -275,8 +270,110 @@ jobs:
         if: failure()
         run: cat /tmp/next-browser-e2e.log || true
 
+  onprem-docker-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Validate deploy/onprem/compose.onprem.yml with CI-only placeholders
+        run: |
+          cat > /tmp/ci.env.onprem <<'EOF'
+          POSTGRES_DB=himss_onprem_ci
+          POSTGRES_OWNER_USER=postgres
+          POSTGRES_OWNER_PASSWORD=ci-only-pg-owner-password-placeholder
+          APP_DATABASE_URL=postgresql://hims_app:hims_app_ci_pass@postgres:5432/himss_onprem_ci
+          AUTH_SECRET=ci-only-placeholder-secret-at-least-32-chars-long
+          MFA_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          MFA_HMAC_KEY=11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff
+          PHONE_HASH_SECRET=ci-only-phone-hmac-secret-at-least-32-chars
+          OTP_HASH_SECRET=ci-only-otp-hmac-secret-at-least-32-chars
+          CRON_SECRET=ci-only-cron-secret-at-least-32-chars-long
+          APP_ORIGIN=https://himss.lan
+          EOF
+          docker compose -f deploy/onprem/compose.onprem.yml --env-file /tmp/ci.env.onprem config -q
+
+      - name: Build on-prem standalone container image (Dockerfile.onprem)
+        run: docker build -f deploy/onprem/Dockerfile.onprem -t himss-onprem:ci .
+
+      - name: Smoke-test non-root container against PostgreSQL 18 as hims_app & fail-closed DB loss
+        run: |
+          npm ci
+          npx prisma generate
+          docker network create himss_onprem_net
+          docker run -d --name himss_onprem_pg --network himss_onprem_net -p 127.0.0.1:5433:5432 \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=himss_onprem_ci \
+            postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+          for i in $(seq 1 30); do
+            if docker exec himss_onprem_pg pg_isready -U postgres -d himss_onprem_ci >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:5433/himss_onprem_ci" npx prisma migrate deploy
+          DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:5433/himss_onprem_ci" npx tsx scripts/apply-privilege-separation.ts --create-local-roles
+          docker run -d --name himss_onprem_app --network himss_onprem_net -p 127.0.0.1:3200:3000 \
+            -e NODE_ENV=production \
+            -e DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@himss_onprem_pg:5432/himss_onprem_ci" \
+            -e AUTH_SECRET="ci-only-placeholder-secret-at-least-32-chars-long" \
+            -e MFA_ENCRYPTION_KEY="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" \
+            -e MFA_HMAC_KEY="11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff" \
+            -e PHONE_HASH_SECRET="ci-only-phone-hmac-secret-at-least-32-chars" \
+            -e OTP_HASH_SECRET="ci-only-otp-hmac-secret-at-least-32-chars" \
+            -e CRON_SECRET="ci-only-cron-secret-at-least-32-chars-long" \
+            -e APP_ORIGIN="https://himss.lan" \
+            -e ALLOW_DEMO_LOGIN="false" \
+            himss-onprem:ci
+          CONTAINER_UID=$(docker exec himss_onprem_app id -u)
+          echo "CONTAINER_UID=$CONTAINER_UID"
+          test "$CONTAINER_UID" = "1001"
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:3200/api/health > /tmp/onprem-health.json 2>/dev/null; then break; fi
+            sleep 1
+          done
+          cat /tmp/onprem-health.json
+          grep -q '"db":"connected"' /tmp/onprem-health.json
+          docker run -d --name himss_onprem_nodb -p 127.0.0.1:3201:3000 \
+            -e NODE_ENV=production \
+            -e DATABASE_URL="postgresql://hims_app:bad@127.0.0.1:5999/unreachable" \
+            -e AUTH_SECRET="ci-only-placeholder-secret-at-least-32-chars-long" \
+            -e MFA_ENCRYPTION_KEY="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" \
+            -e MFA_HMAC_KEY="11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff" \
+            -e PHONE_HASH_SECRET="ci-only-phone-hmac-secret-at-least-32-chars" \
+            -e OTP_HASH_SECRET="ci-only-otp-hmac-secret-at-least-32-chars" \
+            -e CRON_SECRET="ci-only-cron-secret-at-least-32-chars-long" \
+            -e APP_ORIGIN="https://himss.lan" \
+            himss-onprem:ci
+          for i in $(seq 1 30); do
+            CODE=$(curl -sS -o /tmp/onprem-nodb.json -w '%{http_code}' http://127.0.0.1:3201/api/health || true)
+            if [ "$CODE" = "503" ]; then break; fi
+            sleep 1
+          done
+          echo "NODB_STATUS=$CODE"
+          cat /tmp/onprem-nodb.json
+          test "$CODE" = "503"
+          grep -q 'DB_UNAVAILABLE' /tmp/onprem-nodb.json
+
+      - name: Print on-prem logs on failure
+        if: failure()
+        run: |
+          docker logs himss_onprem_app || true
+          docker logs himss_onprem_nodb || true
+
+      - name: Cleanup on-prem CI containers and network
+        if: always()
+        run: |
+          docker rm -f himss_onprem_app himss_onprem_nodb himss_onprem_pg >/dev/null 2>&1 || true
+          docker network rm himss_onprem_net >/dev/null 2>&1 || true
+          rm -f /tmp/ci.env.onprem /tmp/onprem-health.json /tmp/onprem-nodb.json
+
   release:
-    needs: [verify, pg-verify, browser-verify]
+    needs: [verify, pg-verify, browser-verify, onprem-docker-verify]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     concurrency:
       group: production-release
