@@ -73,6 +73,9 @@ const REQUIRED_RLS_TABLES = [
   "MentalHealthNote",
   "WellnessAssessment",
   "CarePlanReview",
+  "PatientCondition",
+  "ActiveMedication",
+  "PatientDocument",
 ] as const;
 
 const APPEND_ONLY_TRIGGERS = [
@@ -96,6 +99,7 @@ const APPEND_ONLY_TRIGGERS = [
   "MentalHealthNote:trg_mentalhealthnote_immutable",
   "WellnessAssessment:trg_wellnessassessment_immutable",
   "CarePlanReview:trg_careplanreview_immutable",
+  "PatientDocument:trg_patientdocument_immutable",
 ] as const;
 
 const APPEND_ONLY_TABLES = [
@@ -116,6 +120,9 @@ const APPEND_ONLY_TABLES = [
   "MentalHealthNote",
   "WellnessAssessment",
   "CarePlanReview",
+  "PatientCondition",
+  "ActiveMedication",
+  "PatientDocument",
 ] as const;
 
 function assert(cond: unknown, message: string): asserts cond {

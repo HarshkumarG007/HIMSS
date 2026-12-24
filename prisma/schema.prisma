@@ -352,6 +352,9 @@ model Organization {
   mentalHealthNotes    MentalHealthNote[]
   wellnessAssessments  WellnessAssessment[]
   carePlanReviews      CarePlanReview[]
+  patientConditions    PatientCondition[]
+  activeMedications    ActiveMedication[]
+  patientDocuments     PatientDocument[]
 }
 
 model Facility {
@@ -414,6 +417,9 @@ model Facility {
   mentalHealthNotes    MentalHealthNote[]
   wellnessAssessments  WellnessAssessment[]
   carePlanReviews      CarePlanReview[]
+  patientConditions    PatientCondition[]
+  activeMedications    ActiveMedication[]
+  patientDocuments     PatientDocument[]
 
   @@unique([organizationId, code])
   @@index([organizationId, active])
@@ -521,6 +527,9 @@ model User {
   escalatedMhNotes           MentalHealthNote[]        @relation("MhNoteEscalatedTo")
   recordedWellnessAssess     WellnessAssessment[]      @relation("WellnessAssessAuthor")
   authoredCarePlanReviews    CarePlanReview[]          @relation("CarePlanReviewAuthor")
+  recordedConditions         PatientCondition[]        @relation("PatientConditionAuthor")
+  recordedActiveMeds         ActiveMedication[]        @relation("ActiveMedicationAuthor")
+  uploadedPatientDocs        PatientDocument[]         @relation("PatientDocumentUploader")
 
   @@index([role, active])
 }
@@ -615,6 +624,9 @@ model Patient {
   mhAccessGrants  MentalHealthAccessGrant[]
   mhNotes         MentalHealthNote[]
   wellnessAssess  WellnessAssessment[]
+  conditions      PatientCondition[]
+  activeMeds      ActiveMedication[]
+  documents       PatientDocument[]
 
   @@unique([organizationId, uhid])
   @@index([organizationId, facilityId, createdAt(sort: Desc)])
@@ -1933,4 +1945,135 @@ model CarePlanReview {
   reviewer     User         @relation("CarePlanReviewAuthor", fields: [reviewerUserId], references: [id], onDelete: Restrict)
 
   @@index([organizationId, facilityId, carePlanId], map: "CarePlanRev_org_fac_plan_idx")
+}
+
+// =====================================================================
+// Slice 4 — Structured EHR Core (Chronic Conditions, Active Meds)
+//           & Append-Only Versioned Private Document Registry
+// =====================================================================
+
+enum ConditionCodeSystem {
+  ICD_11
+  SNOMED_CT
+  ICD_10
+  FREE_TEXT
+}
+
+enum ConditionStatus {
+  ACTIVE
+  RESOLVED
+  INACTIVE
+  ENTERED_IN_ERROR
+}
+
+enum MedicationSource {
+  PRESCRIBED
+  PATIENT_REPORTED
+  EXTERNAL_HOSPITAL
+}
+
+enum MedicationStatus {
+  ACTIVE
+  COMPLETED
+  STOPPED
+  ENTERED_IN_ERROR
+}
+
+// Explicitly excludes mental-health psychotherapy notes (isolated in MentalHealthNote / MHCA 2017).
+enum PatientDocumentCategory {
+  LAB_REPORT
+  IMAGING
+  SIGNED_PRESCRIPTION
+  DISCHARGE_SUMMARY
+  CONSENT_SCAN
+  EXTERNAL_RECORD
+  OTHER
+}
+
+enum DocumentStorageDriver {
+  METADATA_ONLY
+  LOCAL_PRIVATE
+  S3_PRIVATE
+}
+
+model PatientCondition {
+  id             String              @id @default(cuid())
+  organizationId String
+  facilityId     String
+  patientId      String
+  codeSystem     ConditionCodeSystem @default(FREE_TEXT)
+  code           String?
+  displayName    String
+  status         ConditionStatus     @default(ACTIVE)
+  severity       AllergySeverity?
+  onsetDate      DateTime?
+  resolvedDate   DateTime?
+  notes          String?
+  recordedById   String
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  recordedBy   User         @relation("PatientConditionAuthor", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, patientId, status], map: "PatCond_org_fac_pat_stat_idx")
+}
+
+model ActiveMedication {
+  id                   String           @id @default(cuid())
+  organizationId       String
+  facilityId           String
+  patientId            String
+  medicationName       String
+  dosage               String
+  frequency            String
+  route                String?
+  source               MedicationSource @default(PRESCRIBED)
+  status               MedicationStatus @default(ACTIVE)
+  startedAt            DateTime         @default(now())
+  endedAt              DateTime?
+  stopReason           String?
+  sourcePrescriptionId String?
+  recordedById         String
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  recordedBy   User         @relation("ActiveMedicationAuthor", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, patientId, status], map: "ActMed_org_fac_pat_stat_idx")
+}
+
+model PatientDocument {
+  id                   String                  @id @default(cuid())
+  organizationId       String
+  facilityId           String
+  patientId            String
+  category             PatientDocumentCategory
+  title                String
+  version              Int                     @default(1)
+  supersedesDocumentId String?
+  fileName             String
+  mimeType             String
+  sizeBytes            Int
+  sha256Hex            String                  @db.VarChar(64)
+  storageDriver        DocumentStorageDriver   @default(METADATA_ONLY)
+  storageKey           String
+  expiresAt            DateTime?
+  uploadedById         String
+  createdAt            DateTime                @default(now())
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility          @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient           @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  uploadedBy   User              @relation("PatientDocumentUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  supersedes   PatientDocument?  @relation("PatientDocVersionChain", fields: [supersedesDocumentId], references: [id], onDelete: Restrict)
+  revisions    PatientDocument[] @relation("PatientDocVersionChain")
+
+  @@unique([organizationId, facilityId, storageKey], map: "PatDoc_org_fac_key_key")
+  @@index([organizationId, facilityId, patientId, category], map: "PatDoc_org_fac_pat_cat_idx")
 }
