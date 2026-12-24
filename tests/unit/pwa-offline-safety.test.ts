@@ -9,6 +9,7 @@ describe("Track 1 (ADR-033) — Zero-PHI PWA Shell & Tauri 2 Hardening Checks", 
     expect(swSrc).toContain('"/patients"');
     expect(swSrc).toContain('"/consultations"');
     expect(swSrc).toContain('"/hic"');
+    expect(swSrc).toContain('"/print"');
     expect(swSrc).toContain('"/audit-logs"');
     expect(swSrc).toContain('"/offline.html"');
     const swCodeOnly = swSrc.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
