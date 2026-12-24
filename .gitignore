@@ -32,5 +32,6 @@ Thumbs.db
 .vercel
 .env*
 !.env.example
+!deploy/onprem/.env.onprem.example
 src-tauri/target/
 
