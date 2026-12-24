@@ -3,7 +3,11 @@ import { z } from "zod";
 import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { badRequest } from "@/lib/errors";
 import { getIstDayRange } from "@/lib/ist";
-import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
+import {
+  assertPermission,
+  canViewFinancialSummary,
+  type AuthenticatedUser,
+} from "@/lib/rbac";
 import { requireTenantContext } from "@/lib/tenant";
 import { normalizePagination } from "@/validators/common";
 import {
@@ -18,6 +22,8 @@ export async function getDashboardSummary(actor: AuthenticatedUser) {
   const tenant = requireTenantContext(verifiedActor);
   const { gte: startOfDay, lte: endOfDay } = getIstDayRange();
   const isDoctor = verifiedActor.role === "DOCTOR";
+  const isPrivacyOfficer = verifiedActor.role === "PRIVACY_OFFICER";
+  const showFinancials = canViewFinancialSummary(verifiedActor.role);
   const doctorId = verifiedActor.doctorId ?? "__unlinked_doctor__";
 
   const doctorAppointmentScope = isDoctor ? { doctorId } : {};
@@ -56,14 +62,16 @@ export async function getDashboardSummary(actor: AuthenticatedUser) {
     const actAdms = await tx.admission.count({
       where: { status: "ADMITTED", ...doctorAdmissionScope },
     });
-    const pendAgg = isDoctor
+    const pendAgg = !showFinancials
       ? null
       : await tx.bill.aggregate({
           where: { balancePaise: { gt: 0 } },
           _sum: { balancePaise: true },
           _count: { _all: true },
         });
-    const recAppts = await tx.appointment.findMany({
+    const recAppts = isPrivacyOfficer
+      ? []
+      : await tx.appointment.findMany({
       where: doctorAppointmentScope,
       take: 6,
       orderBy: { scheduledAt: "desc" },
@@ -72,7 +80,9 @@ export async function getDashboardSummary(actor: AuthenticatedUser) {
         doctor: { select: { id: true, name: true, department: true } },
       },
     });
-    const actInp = await tx.admission.findMany({
+    const actInp = isPrivacyOfficer
+      ? []
+      : await tx.admission.findMany({
       where: { status: "ADMITTED", ...doctorAdmissionScope },
       take: 6,
       orderBy: { admissionAt: "desc" },
@@ -80,7 +90,7 @@ export async function getDashboardSummary(actor: AuthenticatedUser) {
         patient: { select: { id: true, uhid: true, fullName: true } },
         attendingDoctor: { select: { id: true, name: true } },
         bed: { include: { ward: { select: { name: true } } } },
-        ...(!isDoctor
+        ...(showFinancials
           ? {
               bill: {
                 select: {

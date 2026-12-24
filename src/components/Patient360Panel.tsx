@@ -94,7 +94,7 @@ interface Patient360Payload {
 
 export function Patient360Panel({ patientId }: { patientId: string }) {
   const { role } = useDashboardUser();
-  const canWriteAllergy = role === "DOCTOR" || role === "ADMIN";
+  const canWriteAllergy = role === "DOCTOR" || role === "ADMIN" || role === "NURSE";
   const canAmend = role === "DOCTOR";
   const isAdmin = role === "ADMIN";
 

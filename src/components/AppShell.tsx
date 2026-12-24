@@ -36,31 +36,34 @@ import {
 import { LogoutButton } from "./LogoutButton";
 import { StatusBadge } from "./StatusBadge";
 
+import type { UserRole } from "@/generated/prisma/client";
+import { ALL_USER_ROLES } from "@/lib/rbac";
+
 interface NavItem {
   href: string;
   label: string;
-  roles: Array<"ADMIN" | "RECEPTION" | "DOCTOR">;
+  roles: readonly UserRole[];
   icon: React.ComponentType<{ className?: string }>;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { href: "/dashboard", label: "Dashboard", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: LayoutDashboard },
-  { href: "/patients", label: "Patients", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: Users },
-  { href: "/appointments", label: "Appointments", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: CalendarClock },
-  { href: "/queue", label: "Queue Center", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: ListOrdered },
+  { href: "/dashboard", label: "Dashboard", roles: ALL_USER_ROLES, icon: LayoutDashboard },
+  { href: "/patients", label: "Patients", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE", "PHARMACIST", "LAB_TECH", "BILLING_CLERK"], icon: Users },
+  { href: "/appointments", label: "Appointments", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE", "LAB_TECH", "BILLING_CLERK"], icon: CalendarClock },
+  { href: "/queue", label: "Queue Center", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE"], icon: ListOrdered },
   { href: "/waitlist", label: "Waitlist", roles: ["ADMIN", "RECEPTION"], icon: ListPlus },
-  { href: "/scheduling", label: "Schedule & Capacity", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: CalendarRange },
-  { href: "/consultations", label: "Consultations", roles: ["ADMIN", "DOCTOR"], icon: Stethoscope },
+  { href: "/scheduling", label: "Schedule & Capacity", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE"], icon: CalendarRange },
+  { href: "/consultations", label: "Consultations", roles: ["ADMIN", "DOCTOR", "NURSE", "PHARMACIST"], icon: Stethoscope },
   { href: "/hic", label: "Holistic Care", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: HeartPulse },
-  { href: "/admissions", label: "IPD Admissions", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: Hospital },
-  { href: "/wards", label: "Wards & Beds", roles: ["ADMIN", "RECEPTION"], icon: BedDouble },
-  { href: "/billing", label: "Billing & Payments", roles: ["ADMIN", "RECEPTION"], icon: ReceiptIndianRupee },
+  { href: "/admissions", label: "IPD Admissions", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE", "LAB_TECH", "BILLING_CLERK"], icon: Hospital },
+  { href: "/wards", label: "Wards & Beds", roles: ["ADMIN", "RECEPTION", "NURSE"], icon: BedDouble },
+  { href: "/billing", label: "Billing & Payments", roles: ["ADMIN", "RECEPTION", "BILLING_CLERK"], icon: ReceiptIndianRupee },
   { href: "/discharges", label: "Discharges", roles: ["ADMIN", "RECEPTION"], icon: ClipboardCheck },
-  { href: "/reports", label: "Reports", roles: ["ADMIN", "RECEPTION"], icon: FileBarChart2 },
+  { href: "/reports", label: "Reports", roles: ["ADMIN", "RECEPTION", "BILLING_CLERK"], icon: FileBarChart2 },
   { href: "/doctors", label: "Doctors", roles: ["ADMIN"], icon: FileText },
   { href: "/users", label: "Users", roles: ["ADMIN"], icon: UserCog },
-  { href: "/audit-logs", label: "Audit Logs", roles: ["ADMIN"], icon: ShieldAlert },
-  { href: "/settings/security", label: "Security (MFA)", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: KeyRound },
+  { href: "/audit-logs", label: "Audit Logs", roles: ["ADMIN", "PRIVACY_OFFICER"], icon: ShieldAlert },
+  { href: "/settings/security", label: "Security (MFA)", roles: ALL_USER_ROLES, icon: KeyRound },
 ];
 
 const FACILITY_BROADCAST_CHANNEL = "himss-facility-context";
