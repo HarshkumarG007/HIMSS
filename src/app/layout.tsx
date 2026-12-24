@@ -10,6 +10,7 @@ export const metadata: Metadata = {
   title: "HIMSS Portal | Hospital Information & Management System",
   description:
     "Full-stack Hospital Information Management System with role-based access, UHID registration, OPD scheduling, consultations, IPD bed allocation, integer-paise billing, and audited discharge workflows.",
+  manifest: "/manifest.webmanifest",
 };
 
 export default async function RootLayout({

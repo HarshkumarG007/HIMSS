@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>HIMSS Portal — Hospital LAN Unavailable</title>
+    <style>
+      body { font-family: system-ui, -apple-system, sans-serif; background: #f4f7f7; color: #0f172a; margin: 0; display: grid; min-height: 100vh; place-items: center; padding: 1.5rem; }
+      main { max-width: 30rem; background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 1.75rem; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06); }
+      h1 { font-size: 1.25rem; margin: 0 0 0.75rem; color: #0f766e; }
+      p { font-size: 0.925rem; line-height: 1.5; margin: 0.5rem 0; color: #334155; }
+      .warn { background: #fffbeb; border: 1px solid #fcd34d; color: #78350f; border-radius: 8px; padding: 0.75rem; font-size: 0.85rem; margin-top: 1rem; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Disconnected from Hospital LAN Server</h1>
+      <p>
+        This device cannot reach the facility&apos;s authoritative HIMSS PostgreSQL server.
+        For patient safety, no clinical records or session tokens are cached offline on this tablet.
+      </p>
+      <div class="warn">
+        <strong>Downtime Procedure:</strong> Switch immediately to approved paper downtime
+        forms until LAN connectivity is restored and confirmed by IT. Reconcile entries once online.
+      </div>
+    </main>
+  </body>
+</html>

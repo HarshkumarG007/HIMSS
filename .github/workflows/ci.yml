@@ -297,6 +297,7 @@ jobs:
           fi
           DATABASE_URL="$MIGRATION_DATABASE_URL" npx prisma migrate deploy
           DATABASE_URL="$MIGRATION_DATABASE_URL" npx prisma migrate status
+          DATABASE_URL="$MIGRATION_DATABASE_URL" npx tsx scripts/apply-privilege-separation.ts
           DATABASE_URL="$MIGRATION_DATABASE_URL" npm run verify:pg-objects
           DATABASE_URL="$MIGRATION_DATABASE_URL" npm run verify:privileges
           DATABASE_URL="$MIGRATION_DATABASE_URL" npm run verify:invariants

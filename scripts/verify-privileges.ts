@@ -16,15 +16,26 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   Bed: ["INSERT", "SELECT", "UPDATE"],
   Bill: ["INSERT", "SELECT", "UPDATE"],
   BillItem: ["DELETE", "INSERT", "SELECT", "UPDATE"],
+  CareConsent: ["INSERT", "SELECT", "UPDATE"],
+  CarePlan: ["INSERT", "SELECT"],
+  CarePlanItem: ["INSERT", "SELECT"],
+  CarePlanReview: ["INSERT", "SELECT"],
+  CareReferral: ["INSERT", "SELECT", "UPDATE"],
+  CareService: ["INSERT", "SELECT", "UPDATE"],
   Consultation: ["INSERT", "SELECT"],
   ConsultationAmendment: ["INSERT", "SELECT"],
   Department: ["INSERT", "SELECT", "UPDATE"],
+  DietaryAssessment: ["INSERT", "SELECT"],
   Discharge: ["INSERT", "SELECT"],
   Doctor: ["INSERT", "SELECT", "UPDATE"],
   Facility: ["INSERT", "SELECT", "UPDATE"],
   FacilityMembership: ["INSERT", "SELECT", "UPDATE"],
+  GroupSession: ["INSERT", "SELECT", "UPDATE"],
+  GroupSessionAttendee: ["INSERT", "SELECT", "UPDATE"],
   KioskDevice: ["INSERT", "SELECT", "UPDATE"],
   LoginAttempt: ["DELETE", "INSERT", "SELECT", "UPDATE"],
+  MentalHealthAccessGrant: ["INSERT", "SELECT", "UPDATE"],
+  MentalHealthNote: ["INSERT", "SELECT"],
   NotificationConsent: ["INSERT", "SELECT", "UPDATE"],
   NotificationDelivery: ["INSERT", "SELECT", "UPDATE"],
   Organization: ["INSERT", "SELECT", "UPDATE"],
@@ -34,6 +45,8 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   PatientMergeLog: ["INSERT", "SELECT"],
   PatientVital: ["INSERT", "SELECT"],
   Payment: ["INSERT", "SELECT"],
+  PhysioYogaAssessment: ["INSERT", "SELECT"],
+  PractitionerCredential: ["INSERT", "SELECT", "UPDATE"],
   PrescriptionItem: ["INSERT", "SELECT"],
   PriorityPolicy: ["INSERT", "SELECT", "UPDATE"],
   QueueEvent: ["INSERT", "SELECT"],
@@ -51,6 +64,7 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   PasswordResetToken: [],
   WaitlistEntry: ["INSERT", "SELECT", "UPDATE"],
   Ward: ["INSERT", "SELECT", "UPDATE"],
+  WellnessAssessment: ["INSERT", "SELECT"],
   _prisma_migrations: [],
 };
 
@@ -310,7 +324,7 @@ async function main() {
     }
 
     console.log(
-      `PRIVILEGES OK: hims_app (38 operational/tenant tables; 10 append-only; 2 deletable; 4 zero-grant auth/MFA tables; ${sequencePrivs.length} USAGE-only sequences; 29 SECURITY DEFINER helpers; 0 _prisma_migrations) & hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
+      `PRIVILEGES OK: hims_app (33 operational/tenant tables; 17 append-only; 2 deletable; 6 zero-grant incl. auth/MFA, AuditChainState & _prisma_migrations; ${sequencePrivs.length} USAGE-only sequences; 29 SECURITY DEFINER helpers) & hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
     );
   } finally {
     await prisma.$disconnect();

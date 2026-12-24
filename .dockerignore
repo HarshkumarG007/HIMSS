@@ -1,0 +1,18 @@
+# Never send local secrets, git history, build artifacts, or dumps into Docker build context
+.git
+.github
+.env
+.env.*
+!.env.example
+node_modules
+.next
+out
+coverage
+src-tauri/target
+*.log
+*.dump
+*.sql.gz
+*.pem
+*.key
+.vercel
+.neon

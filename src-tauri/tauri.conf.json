@@ -1,0 +1,21 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "HIMSS Portal",
+  "version": "0.1.0",
+  "identifier": "in.himss.portal.thinclient",
+  "build": {
+    "frontendDist": "../public"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self' https://himss.lan; script-src 'self' https://himss.lan; style-src 'self' https://himss.lan; img-src 'self' https://himss.lan data:; connect-src 'self' https://himss.lan; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "dmg", "app"],
+    "shortDescription": "HIMSS Hospital LAN Thin Client (zero local PHI database)"
+  }
+}

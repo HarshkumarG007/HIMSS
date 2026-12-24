@@ -1,0 +1,265 @@
+import { abdmConsentArtefactSchema } from "@/validators/hic";
+
+/**
+ * Pure Deterministic Read-Only ABDM / FHIR R4 Bundle Mapper (Phase 23, ADR-032).
+ *
+ * CRITICAL BOUNDARIES:
+ *  - ZERO outbound / uncertified live ABDM network calls.
+ *  - NEVER includes `MentalHealthNote` bodies inside the exported bundle.
+ *  - Uses STRICT space-free UCUM units (`10*-1.Cel`, `10*-1.cm`, `mm[Hg]`, `/min`, `%`, `g`)
+ *    matching FHIR R4 / HL7 UCUM grammar.
+ */
+
+export const FHIR_STRICT_UCUM_UNITS = {
+  systolicMmHg: "mm[Hg]",
+  diastolicMmHg: "mm[Hg]",
+  heartRateBpm: "/min",
+  tempCelsiusTenths: "10*-1.Cel",
+  spo2Pct: "%",
+  respRatePerMin: "/min",
+  weightGrams: "g",
+  heightCmTenths: "10*-1.cm",
+} as const;
+
+export interface FhirPatientInput {
+  id: string;
+  uhid: string;
+  fullName: string;
+  gender: "MALE" | "FEMALE" | "OTHER";
+  dateOfBirth: Date | null;
+  phone: string;
+}
+
+export interface FhirAllergyInput {
+  id: string;
+  substance: string;
+  reaction: string;
+  severity: "MILD" | "MODERATE" | "SEVERE" | "LIFE_THREATENING";
+  status: "ACTIVE" | "RESOLVED" | "ENTERED_IN_ERROR";
+}
+
+export interface FhirVitalInput {
+  id: string;
+  recordedAt: Date;
+  systolicMmHg: number | null;
+  diastolicMmHg: number | null;
+  heartRateBpm: number | null;
+  tempCelsiusTenths: number | null;
+  spo2Pct: number | null;
+  respRatePerMin: number | null;
+  weightGrams: number | null;
+  heightCmTenths: number | null;
+}
+
+export interface FhirBundleEntry {
+  fullUrl: string;
+  resource: Record<string, unknown>;
+}
+
+export interface FhirR4Bundle {
+  resourceType: "Bundle";
+  id: string;
+  identifier: { system: string; value: string };
+  type: "document";
+  timestamp: string;
+  meta: {
+    profile: string[];
+    security: Array<{ system: string; code: string; display: string }>;
+  };
+  entry: FhirBundleEntry[];
+}
+
+export function validateAbdmConsentArtefact(input: unknown) {
+  return abdmConsentArtefactSchema.parse(input);
+}
+
+function mapGender(g: FhirPatientInput["gender"]): "male" | "female" | "other" {
+  switch (g) {
+    case "MALE":
+      return "male";
+    case "FEMALE":
+      return "female";
+    default:
+      return "other";
+  }
+}
+
+function mapCriticality(severity: FhirAllergyInput["severity"]): "low" | "high" {
+  return severity === "SEVERE" || severity === "LIFE_THREATENING" ? "high" : "low";
+}
+
+export function buildFhirR4PatientBundle(input: {
+  facilityCode: string;
+  patient: FhirPatientInput;
+  allergies: readonly FhirAllergyInput[];
+  vitals: readonly FhirVitalInput[];
+  generatedAt?: Date;
+}): FhirR4Bundle {
+  const timestamp = (input.generatedAt ?? new Date()).toISOString();
+  const patientRef = `urn:uuid:patient-${input.patient.id}`;
+
+  const patientResource: Record<string, unknown> = {
+    resourceType: "Patient",
+    id: input.patient.id,
+    identifier: [
+      {
+        system: `urn:himss:facility:${input.facilityCode}:uhid`,
+        value: input.patient.uhid,
+      },
+    ],
+    name: [{ text: input.patient.fullName }],
+    gender: mapGender(input.patient.gender),
+    ...(input.patient.dateOfBirth
+      ? { birthDate: input.patient.dateOfBirth.toISOString().slice(0, 10) }
+      : {}),
+    telecom: [{ system: "phone", value: input.patient.phone }],
+  };
+
+  const allergyEntries: FhirBundleEntry[] = input.allergies.map((a) => ({
+    fullUrl: `urn:uuid:allergy-${a.id}`,
+    resource: {
+      resourceType: "AllergyIntolerance",
+      id: a.id,
+      patient: { reference: patientRef },
+      ...(a.status === "ENTERED_IN_ERROR"
+        ? {
+            verificationStatus: {
+              coding: [
+                {
+                  system: "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification",
+                  code: "entered-in-error",
+                },
+              ],
+            },
+          }
+        : {
+            clinicalStatus: {
+              coding: [
+                {
+                  system: "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
+                  code: a.status === "ACTIVE" ? "active" : "resolved",
+                },
+              ],
+            },
+          }),
+      criticality: mapCriticality(a.severity),
+      code: { text: a.substance },
+      reaction: [{ manifestation: [{ text: a.reaction }] }],
+    },
+  }));
+
+  const observationEntries: FhirBundleEntry[] = [];
+  for (const v of input.vitals) {
+    const metrics: Array<{
+      key: keyof typeof FHIR_STRICT_UCUM_UNITS;
+      loinc: string;
+      display: string;
+      value: number | null;
+    }> = [
+      { key: "systolicMmHg", loinc: "8480-6", display: "Systolic blood pressure", value: v.systolicMmHg },
+      { key: "diastolicMmHg", loinc: "8462-4", display: "Diastolic blood pressure", value: v.diastolicMmHg },
+      { key: "heartRateBpm", loinc: "8867-4", display: "Heart rate", value: v.heartRateBpm },
+      { key: "tempCelsiusTenths", loinc: "8310-5", display: "Body temperature", value: v.tempCelsiusTenths },
+      { key: "spo2Pct", loinc: "2708-6", display: "Oxygen saturation", value: v.spo2Pct },
+      { key: "respRatePerMin", loinc: "9279-1", display: "Respiratory rate", value: v.respRatePerMin },
+      { key: "weightGrams", loinc: "29463-7", display: "Body weight", value: v.weightGrams },
+      { key: "heightCmTenths", loinc: "8302-2", display: "Body height", value: v.heightCmTenths },
+    ];
+
+    for (const metric of metrics) {
+      if (metric.value === null || metric.value === undefined) continue;
+      observationEntries.push({
+        fullUrl: `urn:uuid:obs-${v.id}-${metric.key}`,
+        resource: {
+          resourceType: "Observation",
+          id: `${v.id}-${metric.key}`,
+          status: "final",
+          category: [
+            {
+              coding: [
+                {
+                  system: "http://terminology.hl7.org/CodeSystem/observation-category",
+                  code: "vital-signs",
+                },
+              ],
+            },
+          ],
+          code: {
+            coding: [
+              {
+                system: "http://loinc.org",
+                code: metric.loinc,
+                display: metric.display,
+              },
+            ],
+          },
+          subject: { reference: patientRef },
+          effectiveDateTime: v.recordedAt.toISOString(),
+          valueQuantity: {
+            value: metric.value,
+            unit: FHIR_STRICT_UCUM_UNITS[metric.key],
+            system: "http://unitsofmeasure.org",
+            code: FHIR_STRICT_UCUM_UNITS[metric.key],
+          },
+        },
+      });
+    }
+  }
+
+  const compositionResource: Record<string, unknown> = {
+    resourceType: "Composition",
+    id: `comp-${input.patient.id}`,
+    status: "final",
+    type: {
+      coding: [
+        {
+          system: "http://loinc.org",
+          code: "37145-9",
+          display: "OP Consultation Summary (Excludes Confidential Mental Health Notes)",
+        },
+      ],
+    },
+    subject: { reference: patientRef },
+    date: timestamp,
+    author: [{ display: "HIMSS Portal Read-Only Export" }],
+    title: "HIMSS Read-Only FHIR R4 Export Bundle",
+    section: [
+      {
+        title: "Allergies and Intolerances",
+        entry: allergyEntries.map((e) => ({ reference: e.fullUrl })),
+      },
+      {
+        title: "Vital Signs",
+        entry: observationEntries.map((e) => ({ reference: e.fullUrl })),
+      },
+    ],
+  };
+
+  const bundleId = `himss-fhir-${input.patient.id}-${timestamp.replace(/[^0-9]/g, "")}`;
+  return {
+    resourceType: "Bundle",
+    id: bundleId,
+    identifier: {
+      system: `urn:himss:facility:${input.facilityCode}:bundle`,
+      value: bundleId,
+    },
+    type: "document",
+    timestamp,
+    meta: {
+      profile: ["http://hl7.org/fhir/StructureDefinition/Bundle"],
+      security: [
+        {
+          system: "http://terminology.hl7.org/CodeSystem/v3-Confidentiality",
+          code: "R",
+          display: "Mental health notes strictly excluded from standard FHIR bundle",
+        },
+      ],
+    },
+    entry: [
+      { fullUrl: `urn:uuid:comp-${input.patient.id}`, resource: compositionResource },
+      { fullUrl: patientRef, resource: patientResource },
+      ...allergyEntries,
+      ...observationEntries,
+    ],
+  };
+}

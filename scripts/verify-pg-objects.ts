@@ -136,6 +136,20 @@ const REQUIRED_RLS_TABLES = [
   "UserMfaRecoveryCode",
   "MfaChallenge",
   "PasswordResetToken",
+  "PractitionerCredential",
+  "CareService",
+  "CareReferral",
+  "CareConsent",
+  "DietaryAssessment",
+  "CarePlan",
+  "CarePlanItem",
+  "PhysioYogaAssessment",
+  "GroupSession",
+  "GroupSessionAttendee",
+  "MentalHealthAccessGrant",
+  "MentalHealthNote",
+  "WellnessAssessment",
+  "CarePlanReview",
 ] as const;
 
 const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [
@@ -253,6 +267,32 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "PassReset_attempts_bounds",
   "PassReset_expiry_after_created",
   "PassReset_single_terminal",
+  "Doctor_legacy_gf_meta",
+  "PractCred_reg_len",
+  "PractCred_expiry_after_issue",
+  "PractCred_verified_meta",
+  "CareService_fee_nonneg",
+  "CareService_mode_kind",
+  "CareRef_fee_nonneg",
+  "CareRef_exit_reason",
+  "CareRef_initiated_valid",
+  "CareConsent_lang_valid",
+  "CareConsent_fee_nonneg",
+  "CareConsent_hash_hex",
+  "CareConsent_revoke_reason",
+  "CarePlan_version_pos",
+  "CarePlan_food_ack_reason",
+  "PhysioYoga_contra_ack_reason",
+  "GroupSess_max_pos",
+  "GroupAtt_hash_hex",
+  "MhGrant_expiry_after_grant",
+  "MhGrant_just_len",
+  "MhNote_sha_hex",
+  "MhNote_body_len",
+  "MhNote_crisis_escalation",
+  "WellAssess_score_nonneg",
+  "WellAssess_lang_valid",
+  "CarePlanRev_notes_len",
 ] as const;
 
 const REQUIRED_SEQUENCES = [
@@ -311,6 +351,13 @@ const REQUIRED_APPEND_ONLY_TRIGGERS = [
   "Payment:trg_payment_immutable",
   "Discharge:trg_discharge_immutable",
   "QueueEvent:trg_queue_event_immutable",
+  "DietaryAssessment:trg_dietaryassessment_immutable",
+  "CarePlan:trg_careplan_immutable",
+  "CarePlanItem:trg_careplanitem_immutable",
+  "PhysioYogaAssessment:trg_physioyogaassessment_immutable",
+  "MentalHealthNote:trg_mentalhealthnote_immutable",
+  "WellnessAssessment:trg_wellnessassessment_immutable",
+  "CarePlanReview:trg_careplanreview_immutable",
 ] as const;
 
 const APPEND_ONLY_TABLES = [
@@ -324,6 +371,13 @@ const APPEND_ONLY_TABLES = [
   "Payment",
   "Discharge",
   "QueueEvent",
+  "DietaryAssessment",
+  "CarePlan",
+  "CarePlanItem",
+  "PhysioYogaAssessment",
+  "MentalHealthNote",
+  "WellnessAssessment",
+  "CarePlanReview",
 ] as const;
 
 async function main() {
@@ -496,6 +550,21 @@ async function main() {
     if ((policiesByTable.get(tbl) ?? 0) < 1) {
       throw new Error(`RLS VIOLATION on "${tbl}": zero policies in pg_policies`);
     }
+  }
+
+  // CH-16: MentalHealthNote must hold ONLY the two treating/grant policies — never a permissive tenant_iso_* policy!
+  const mhPolicies = rlsPolicies
+    .filter((p) => p.tablename === "MentalHealthNote")
+    .map((p) => p.policyname)
+    .sort();
+  const expectedMhPolicies = ["mh_note_insert_treating_only", "mh_note_select_treating_or_grant"];
+  if (JSON.stringify(mhPolicies) !== JSON.stringify(expectedMhPolicies)) {
+    throw new Error(
+      `RLS POLICY DRIFT on "MentalHealthNote": expected ${JSON.stringify(expectedMhPolicies)}, got ${JSON.stringify(mhPolicies)}`
+    );
+  }
+  if (!checkSet.has("MhGrant_no_self_grant")) {
+    throw new Error("MISSING POSTGRES CHECK CONSTRAINT: MhGrant_no_self_grant");
   }
 
   for (const con of REQUIRED_CHECK_CONSTRAINTS) {

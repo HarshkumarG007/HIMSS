@@ -1,0 +1,19 @@
+{
+  "name": "HIMSS Portal — Clinical Operations",
+  "short_name": "HIMSS",
+  "description": "Hospital Information & Management System (LAN-first tablet thin client — zero offline PHI caching)",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f4f7f7",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

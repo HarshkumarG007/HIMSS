@@ -81,7 +81,14 @@ BEGIN
     "WaitlistEntry",
     "NotificationDelivery",
     "OtpChallenge",
-    "NotificationConsent"
+    "NotificationConsent",
+    "PractitionerCredential",
+    "CareService",
+    "CareReferral",
+    "CareConsent",
+    "GroupSession",
+    "GroupSessionAttendee",
+    "MentalHealthAccessGrant"
   TO "hims_app"';
 
   -- 2) hims_app: Read + Insert + Update + Delete strictly on pre-discharge line items & rate-limit buckets
@@ -101,7 +108,14 @@ BEGIN
     "QueueEvent",
     "PatientVital",
     "ConsultationAmendment",
-    "PatientMergeLog"
+    "PatientMergeLog",
+    "DietaryAssessment",
+    "CarePlan",
+    "CarePlanItem",
+    "PhysioYogaAssessment",
+    "MentalHealthNote",
+    "WellnessAssessment",
+    "CarePlanReview"
   TO "hims_app"';
 
   IF to_regprocedure('public.canonicalize_jsonb(jsonb)') IS NOT NULL THEN

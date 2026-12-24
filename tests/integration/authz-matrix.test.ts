@@ -74,6 +74,9 @@ vi.mock("@/lib/prisma", () => ({
   withTenantTransaction: vi.fn(
     async (_tenant: unknown, cb: (tx: unknown) => Promise<unknown>) => cb(prismaMock)
   ),
+  withMentalHealthTransaction: vi.fn(
+    async (_tenant: unknown, cb: (tx: unknown) => Promise<unknown>) => cb(prismaMock)
+  ),
 }));
 
 import * as admissionsRoute from "@/app/api/admissions/route";
@@ -159,6 +162,25 @@ import * as waitlistCancelRoute from "@/app/api/waitlist/[id]/cancel/route";
 import * as cronWaitlistExpireRoute from "@/app/api/cron/waitlist-expire/route";
 import * as notificationsConsentRoute from "@/app/api/notifications/consent/route";
 import * as wardsRoute from "@/app/api/wards/route";
+import * as practitionersRoute from "@/app/api/practitioners/route";
+import * as hicServicesRoute from "@/app/api/hic/services/route";
+import * as hicCredentialsRoute from "@/app/api/hic/credentials/route";
+import * as hicCredentialIdRoute from "@/app/api/hic/credentials/[id]/route";
+import * as hicReferralsRoute from "@/app/api/hic/referrals/route";
+import * as hicReferralResolveRoute from "@/app/api/hic/referrals/[id]/resolve/route";
+import * as hicConsentsRoute from "@/app/api/hic/consents/route";
+import * as hicNutritionAssessmentsRoute from "@/app/api/hic/nutrition/assessments/route";
+import * as hicNutritionPlansRoute from "@/app/api/hic/nutrition/plans/route";
+import * as hicWellnessAssessmentsRoute from "@/app/api/hic/wellness/assessments/route";
+import * as hicGroupSessionsRoute from "@/app/api/hic/wellness/group-sessions/route";
+import * as hicGroupCheckInRoute from "@/app/api/hic/wellness/group-sessions/[id]/check-in/route";
+import * as hicGroupLockRoute from "@/app/api/hic/wellness/group-sessions/[id]/lock/route";
+import * as hicReviewsRoute from "@/app/api/hic/reviews/route";
+import * as hicReviewsStalledRoute from "@/app/api/hic/reviews/stalled/route";
+import * as hicMhNotesRoute from "@/app/api/hic/mental-health/notes/route";
+import * as hicMhGrantsRoute from "@/app/api/hic/mental-health/grants/route";
+import * as hicMhAssessmentsRoute from "@/app/api/hic/mental-health/assessments/route";
+import * as fhirPatientRoute from "@/app/api/interoperability/fhir/patient/[id]/route";
 
 type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type RouteHandler = (...args: never[]) => Promise<Response>;
@@ -299,6 +321,38 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "notifications/consent/route.ts", method: "POST", access: "patients:write", call: () => notificationsConsentRoute.POST(makeReq("/api/notifications/consent", "POST", {})) },
   { file: "wards/route.ts", method: "GET", access: "wards:read", call: () => wardsRoute.GET(makeReq("/api/wards", "GET")) },
   { file: "wards/route.ts", method: "POST", access: "wards:manage", call: () => wardsRoute.POST(makeReq("/api/wards", "POST", {})) },
+  { file: "practitioners/route.ts", method: "GET", access: "doctors:read", call: () => practitionersRoute.GET() },
+  { file: "hic/services/route.ts", method: "GET", access: "hic:read", call: () => hicServicesRoute.GET() },
+  { file: "hic/services/route.ts", method: "POST", access: "hic:credentials_manage", call: () => hicServicesRoute.POST(makeReq("/api/hic/services", "POST", {})) },
+  { file: "hic/credentials/route.ts", method: "GET", access: "hic:read", call: () => hicCredentialsRoute.GET(makeReq("/api/hic/credentials", "GET")) },
+  { file: "hic/credentials/route.ts", method: "POST", access: "hic:credentials_manage", call: () => hicCredentialsRoute.POST(makeReq("/api/hic/credentials", "POST", {})) },
+  { file: "hic/credentials/[id]/route.ts", method: "PATCH", access: "hic:credentials_manage", call: () => hicCredentialIdRoute.PATCH(makeReq("/api/hic/credentials/test_id", "PATCH", {}), idCtx()) },
+  { file: "hic/referrals/route.ts", method: "GET", access: "hic:read", call: () => hicReferralsRoute.GET(makeReq("/api/hic/referrals", "GET")) },
+  { file: "hic/referrals/route.ts", method: "POST", access: "hic:referrals_manage", call: () => hicReferralsRoute.POST(makeReq("/api/hic/referrals", "POST", {})) },
+  { file: "hic/referrals/[id]/resolve/route.ts", method: "POST", access: "hic:referrals_manage", call: () => hicReferralResolveRoute.POST(makeReq("/api/hic/referrals/test_id/resolve", "POST", {}), idCtx()) },
+  { file: "hic/consents/route.ts", method: "GET", access: "hic:read", call: () => hicConsentsRoute.GET(makeReq("/api/hic/consents", "GET")) },
+  { file: "hic/consents/route.ts", method: "POST", access: "hic:consent_write", call: () => hicConsentsRoute.POST(makeReq("/api/hic/consents", "POST", {})) },
+  { file: "hic/nutrition/assessments/route.ts", method: "GET", access: "hic:read", call: () => hicNutritionAssessmentsRoute.GET(makeReq("/api/hic/nutrition/assessments", "GET")) },
+  { file: "hic/nutrition/assessments/route.ts", method: "POST", access: "hic:plans_write", call: () => hicNutritionAssessmentsRoute.POST(makeReq("/api/hic/nutrition/assessments", "POST", {})) },
+  { file: "hic/nutrition/plans/route.ts", method: "GET", access: "hic:read", call: () => hicNutritionPlansRoute.GET(makeReq("/api/hic/nutrition/plans", "GET")) },
+  { file: "hic/nutrition/plans/route.ts", method: "POST", access: "hic:plans_write", call: () => hicNutritionPlansRoute.POST(makeReq("/api/hic/nutrition/plans", "POST", {})) },
+  { file: "hic/wellness/assessments/route.ts", method: "GET", access: "hic:read", call: () => hicWellnessAssessmentsRoute.GET(makeReq("/api/hic/wellness/assessments", "GET")) },
+  { file: "hic/wellness/assessments/route.ts", method: "POST", access: "hic:plans_write", call: () => hicWellnessAssessmentsRoute.POST(makeReq("/api/hic/wellness/assessments", "POST", {})) },
+  { file: "hic/wellness/group-sessions/route.ts", method: "GET", access: "hic:read", call: () => hicGroupSessionsRoute.GET() },
+  { file: "hic/wellness/group-sessions/route.ts", method: "POST", access: "hic:group_manage", call: () => hicGroupSessionsRoute.POST(makeReq("/api/hic/wellness/group-sessions", "POST", {})) },
+  { file: "hic/wellness/group-sessions/[id]/check-in/route.ts", method: "POST", access: "hic:group_manage", call: () => hicGroupCheckInRoute.POST(makeReq("/api/hic/wellness/group-sessions/test_id/check-in", "POST", {}), idCtx()) },
+  { file: "hic/wellness/group-sessions/[id]/lock/route.ts", method: "POST", access: "hic:group_manage", call: () => hicGroupLockRoute.POST(makeReq("/api/hic/wellness/group-sessions/test_id/lock", "POST"), idCtx()) },
+  { file: "hic/reviews/route.ts", method: "GET", access: "hic:read", call: () => hicReviewsRoute.GET(makeReq("/api/hic/reviews", "GET")) },
+  { file: "hic/reviews/route.ts", method: "POST", access: "hic:plans_review", call: () => hicReviewsRoute.POST(makeReq("/api/hic/reviews", "POST", {})) },
+  { file: "hic/reviews/stalled/route.ts", method: "GET", access: "hic:read", call: () => hicReviewsStalledRoute.GET(makeReq("/api/hic/reviews/stalled", "GET")) },
+  { file: "hic/mental-health/notes/route.ts", method: "GET", access: "hic:mental_health_read", call: () => hicMhNotesRoute.GET(makeReq("/api/hic/mental-health/notes", "GET")) },
+  { file: "hic/mental-health/notes/route.ts", method: "POST", access: "hic:mental_health_write", call: () => hicMhNotesRoute.POST(makeReq("/api/hic/mental-health/notes", "POST", {})) },
+  { file: "hic/mental-health/grants/route.ts", method: "GET", access: "hic:mh_grant_manage", call: () => hicMhGrantsRoute.GET(makeReq("/api/hic/mental-health/grants", "GET")) },
+  { file: "hic/mental-health/grants/route.ts", method: "POST", access: "hic:mh_grant_manage", call: () => hicMhGrantsRoute.POST(makeReq("/api/hic/mental-health/grants", "POST", {})) },
+  { file: "hic/mental-health/grants/route.ts", method: "PATCH", access: "hic:mh_grant_manage", call: () => hicMhGrantsRoute.PATCH(makeReq("/api/hic/mental-health/grants", "PATCH", {})) },
+  { file: "hic/mental-health/assessments/route.ts", method: "GET", access: "hic:mental_health_read", call: () => hicMhAssessmentsRoute.GET(makeReq("/api/hic/mental-health/assessments", "GET")) },
+  { file: "hic/mental-health/assessments/route.ts", method: "POST", access: "hic:mental_health_write", call: () => hicMhAssessmentsRoute.POST(makeReq("/api/hic/mental-health/assessments", "POST", {})) },
+  { file: "interoperability/fhir/patient/[id]/route.ts", method: "GET", access: "hic:fhir_export", call: () => fhirPatientRoute.GET(makeReq("/api/interoperability/fhir/patient/test_id", "GET"), idCtx()) },
 ];
 
 const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
@@ -385,6 +439,25 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "cron/waitlist-expire/route.ts": cronWaitlistExpireRoute,
   "notifications/consent/route.ts": notificationsConsentRoute,
   "wards/route.ts": wardsRoute,
+  "practitioners/route.ts": practitionersRoute,
+  "hic/services/route.ts": hicServicesRoute,
+  "hic/credentials/route.ts": hicCredentialsRoute,
+  "hic/credentials/[id]/route.ts": hicCredentialIdRoute,
+  "hic/referrals/route.ts": hicReferralsRoute,
+  "hic/referrals/[id]/resolve/route.ts": hicReferralResolveRoute,
+  "hic/consents/route.ts": hicConsentsRoute,
+  "hic/nutrition/assessments/route.ts": hicNutritionAssessmentsRoute,
+  "hic/nutrition/plans/route.ts": hicNutritionPlansRoute,
+  "hic/wellness/assessments/route.ts": hicWellnessAssessmentsRoute,
+  "hic/wellness/group-sessions/route.ts": hicGroupSessionsRoute,
+  "hic/wellness/group-sessions/[id]/check-in/route.ts": hicGroupCheckInRoute,
+  "hic/wellness/group-sessions/[id]/lock/route.ts": hicGroupLockRoute,
+  "hic/reviews/route.ts": hicReviewsRoute,
+  "hic/reviews/stalled/route.ts": hicReviewsStalledRoute,
+  "hic/mental-health/notes/route.ts": hicMhNotesRoute,
+  "hic/mental-health/grants/route.ts": hicMhGrantsRoute,
+  "hic/mental-health/assessments/route.ts": hicMhAssessmentsRoute,
+  "interoperability/fhir/patient/[id]/route.ts": fhirPatientRoute,
 };
 
 function collectRouteFiles(dir: string): string[] {
@@ -487,7 +560,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (103 HTTP handlers ×
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(110);
+    expect(matrixPairs).toHaveLength(142);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",

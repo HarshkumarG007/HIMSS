@@ -1,0 +1,70 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+//! HIMSS Portal — Hardened Tauri 2 Thin Client (ADR-033).
+//!
+//! Security boundaries:
+//!  - Zero local database or PHI storage on the endpoint.
+//!  - Navigation strictly restricted to the configured HTTPS hospital LAN hostname (port 443, no userinfo).
+//!  - `withGlobalTauri = false` and least-privilege `core:default` capabilities only.
+//!  - `on_navigation` and `on_new_window` attached to `WebviewWindowBuilder` (Tauri v2 API).
+
+use tauri::{webview::NewWindowResponse, WebviewUrl, WebviewWindowBuilder};
+use url::Url;
+
+const DEFAULT_ALLOWED_HOST: &str = "himss.lan";
+
+fn is_valid_hostname(host: &str) -> bool {
+    if host.is_empty() || host.len() > 253 || host.starts_with('.') || host.ends_with('.') {
+        return false;
+    }
+    host.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
+fn is_allowed_navigation(target: &Url, allowed_host: &str) -> bool {
+    if target.scheme() != "https" {
+        return false;
+    }
+    if !target.username().is_empty() || target.password().is_some() {
+        return false;
+    }
+    if let Some(port) = target.port() {
+        if port != 443 {
+            return false;
+        }
+    }
+    matches!(target.host_str(), Some(h) if h.eq_ignore_ascii_case(allowed_host))
+}
+
+fn main() {
+    let allowed_host = std::env::var("HIMSS_LAN_HOST")
+        .unwrap_or_else(|_| DEFAULT_ALLOWED_HOST.to_string())
+        .trim()
+        .to_ascii_lowercase();
+    assert!(
+        is_valid_hostname(&allowed_host),
+        "HIMSS_LAN_HOST must be a bare DNS hostname"
+    );
+    let start_url = Url::parse(&format!("https://{allowed_host}/dashboard"))
+        .expect("Valid HIMSS_LAN_HOST required");
+
+    let nav_host = allowed_host.clone();
+    tauri::Builder::default()
+        .setup(move |app| {
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(start_url.clone()))
+                .title("HIMSS Portal — Clinical Operations")
+                .inner_size(1280.0, 840.0)
+                .min_inner_size(900.0, 640.0)
+                .on_navigation(move |nav_url| is_allowed_navigation(nav_url, &nav_host))
+                .on_new_window(|_url, _features| NewWindowResponse::Deny)
+                .build()?;
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running HIMSS thin-client application");
+}
