@@ -1,4 +1,5 @@
 import { RemoteBookingFlow } from "@/components/RemoteBookingFlow";
+import { PathContextualWarning } from "@/components/reality/ContextualWarning";
 import { getVerificationProvider } from "@/lib/verification-provider";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +17,14 @@ export default async function BookPage({
     isDemoOtpMode = false;
   }
   return (
-    <RemoteBookingFlow
-      initialLocale={sp.lang === "hi" ? "hi" : "en"}
-      isDemoOtpMode={isDemoOtpMode}
-    />
+    <div className="space-y-3">
+      <div className="mx-auto max-w-4xl px-4 pt-3">
+        <PathContextualWarning pathname="/book" />
+      </div>
+      <RemoteBookingFlow
+        initialLocale={sp.lang === "hi" ? "hi" : "en"}
+        isDemoOtpMode={isDemoOtpMode}
+      />
+    </div>
   );
 }

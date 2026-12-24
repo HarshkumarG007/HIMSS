@@ -6,6 +6,7 @@ import { PRINT_CONSENT_NOTICE } from "@/lib/print-document";
 import { getConsentPrintData } from "@/services/print-service";
 import { PrintToolbar } from "@/components/PrintToolbar";
 import { PrintAccessDenied } from "@/components/PrintAccessDenied";
+import { PrintSpecimenStamp } from "@/components/reality/PrintSpecimenStamp";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +45,7 @@ export default async function PrintConsentPage({
         title={`CareConsent Receipt — ${consent.patient.uhid}`}
       />
       <article className="print-sheet mx-auto max-w-4xl rounded-xl border border-slate-300 bg-white p-8 text-slate-900 shadow-sm">
+        <PrintSpecimenStamp docType="CARE_CONSENT" generatedAt={printedAt} position="top" />
         <header className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-slate-900 pb-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-teal-800">
@@ -125,6 +127,7 @@ export default async function PrintConsentPage({
             Printed: {formatDateTime(printedAt)} IST · Authorized Viewer: {printedByName}
           </p>
         </footer>
+        <PrintSpecimenStamp docType="CARE_CONSENT" generatedAt={printedAt} position="bottom" />
       </article>
     </>
   );

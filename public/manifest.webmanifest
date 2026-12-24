@@ -1,7 +1,7 @@
 {
-  "name": "HIMSS Portal — Clinical Operations",
-  "short_name": "HIMSS",
-  "description": "Hospital Information & Management System (LAN-first tablet thin client — zero offline PHI caching)",
+  "name": "HospitalOS — DEMO (Unvalidated Prototype)",
+  "short_name": "HospitalOS",
+  "description": "Synthetic-data hospital software demonstration prototype. Not affiliated with HIMSS® or certified for clinical use.",
   "start_url": "/dashboard",
   "scope": "/",
   "display": "standalone",

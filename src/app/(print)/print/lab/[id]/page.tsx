@@ -5,6 +5,7 @@ import { withTenantTransaction } from "@/lib/prisma";
 import { requireTenantContext } from "@/lib/tenant";
 import { PrintAccessDenied } from "@/components/PrintAccessDenied";
 import { PrintToolbar } from "@/components/PrintToolbar";
+import { PrintSpecimenStamp } from "@/components/reality/PrintSpecimenStamp";
 import { formatDateTime } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -52,14 +53,17 @@ export default async function PrintLabReportPage({
     return <PrintAccessDenied message="Laboratory report not found in this facility." />;
   }
 
+  const printedAt = new Date();
   return (
-    <div className="mx-auto max-w-3xl bg-white p-8 text-slate-900">
+    <>
       <PrintToolbar
         title={`Lab Report ${order.accessionNumber}`}
         backHref="/lab"
         backLabel="Back to Lab / LIS"
       />
-      <header className="border-b-2 border-teal-700 pb-4">
+      <article className="print-sheet mx-auto max-w-3xl rounded-xl border border-slate-300 bg-white p-8 text-slate-900 shadow-sm">
+        <PrintSpecimenStamp docType="LAB_REPORT" generatedAt={printedAt} position="top" />
+        <header className="border-b-2 border-teal-700 pb-4">
         <p className="text-xs font-semibold uppercase tracking-wide text-teal-700">{order.facility.name} ({order.facility.code})</p>
         <h1 className="text-2xl font-bold">Diagnostic Laboratory Report</h1>
         <p className="text-xs text-slate-600">Accession: {order.accessionNumber} · Status: {order.status} · Priority: {order.priority}</p>
@@ -103,7 +107,9 @@ export default async function PrintLabReportPage({
           Critical Value Alert — {order.criticalAckedAt ? `Acknowledged ${formatDateTime(order.criticalAckedAt)}: ${order.criticalAckNote}` : "Pending clinician acknowledgement"}
         </p>
       )}
-      <p className="mt-8 text-xs text-slate-500">Generated from authoritative immutable lab ledger. Synthetic prototype only — validate clinically before patient care.</p>
-    </div>
+        <p className="mt-8 text-xs text-slate-500">Generated from demonstration immutable lab ledger. Synthetic prototype only — validate clinically before patient care.</p>
+        <PrintSpecimenStamp docType="LAB_REPORT" generatedAt={printedAt} position="bottom" />
+      </article>
+    </>
   );
 }

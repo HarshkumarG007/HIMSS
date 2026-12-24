@@ -4,6 +4,8 @@
  * a committed booking, token issuance, or queue transition.
  */
 
+import { isDemoExternalDispatchBlocked } from "@/lib/reality/demo-enforcement";
+
 export type NotificationChannel = "SMS" | "WHATSAPP" | "IN_APP";
 
 export type NotificationTemplate =
@@ -500,6 +502,9 @@ export class CompositeNotificationProvider implements NotificationProvider {
 }
 
 export function getNotificationProvider(): NotificationProvider {
+  if (isDemoExternalDispatchBlocked()) {
+    return new DemoNoOpNotificationProvider();
+  }
   const hasAnySmsOrWhatsAppConfig = [
     process.env.SMS_DLT_API_URL,
     process.env.SMS_DLT_STATUS_URL,

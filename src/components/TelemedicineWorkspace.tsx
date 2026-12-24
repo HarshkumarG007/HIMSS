@@ -77,21 +77,21 @@ export function TelemedicineWorkspace({ canSchedule, canConduct }: { canSchedule
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Telemedicine (BYO-Video / TPG 2020)</h1>
-          <p className="text-sm text-slate-600">Zero-cost HTTPS-only room linking (e.g., Jitsi / institutional video) with mandatory consent &amp; identity checklist.</p>
+          <h1 className="text-2xl font-bold text-slate-900">Telemedicine Prep (External HTTPS Link Only)</h1>
+          <p className="text-sm text-slate-600">Stores HTTPS meeting links and a checklist only. No built-in encrypted video server, call recording, RMP verification, or e-sign. Public third-party rooms (e.g., public Jitsi URLs) are NOT hospital-controlled clinical infrastructure.</p>
         </div>
-        <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-800 ring-1 ring-blue-200">
-          ₹0 BYO-Video Mode — No Paid Vendor Required
+        <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900 ring-1 ring-amber-300">
+          Link Launcher Only — Not Verified TPG 2020 Compliant
         </span>
       </div>
       {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
       {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
 
       {canSchedule && (
-        <form className="grid gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-4" onSubmit={(e) => { e.preventDefault(); void postJson("/api/telemedicine/sessions", { patientId, doctorId, ...(meetingUrl ? { meetingUrl } : {}) }, "Teleconsult scheduled."); }}>
+        <form className="grid gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-4" onSubmit={(e) => { e.preventDefault(); void postJson("/api/telemedicine/sessions", { patientId, doctorId, ...(meetingUrl ? { meetingUrl } : {}) }, "Demo teleconsult link saved (external video not hosted by HospitalOS)."); }}>
           <select required value={patientId} onChange={(e) => setPatientId(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm"><option value="">Patient…</option>{patients.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
           <select required value={doctorId} onChange={(e) => setDoctorId(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm"><option value="">Doctor…</option>{doctors.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select>
-          <input type="url" placeholder="https://meet.jit.si/himss-room" value={meetingUrl} onChange={(e) => setMeetingUrl(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          <input type="url" placeholder="https://example.invalid/your-approved-room" value={meetingUrl} onChange={(e) => setMeetingUrl(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           <button type="submit" className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white"><Video className="h-4 w-4" aria-hidden="true" />Schedule</button>
         </form>
       )}

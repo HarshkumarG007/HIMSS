@@ -32,6 +32,9 @@ from urllib.parse import urlparse
 from playwright.sync_api import Locator, Page, Response, sync_playwright
 
 BASE_URL = os.environ.get("BASE_URL", "http://127.0.0.1:3100").rstrip("/")
+DEMO_ADMIN_PASSWORD = os.environ.get("DEMO_ADMIN_PASSWORD", "")
+DEMO_RECEPTION_PASSWORD = os.environ.get("DEMO_RECEPTION_PASSWORD", "")
+DEMO_DOCTOR_PASSWORD = os.environ.get("DEMO_DOCTOR_PASSWORD", "")
 IST_OFFSET = timezone(timedelta(hours=5, minutes=30))
 TIMEOUT_MS = 20_000
 
@@ -309,9 +312,13 @@ def wait_settled(page: Page) -> None:
 
 
 def sign_in(page: Page, email: str, password: str) -> None:
+    assert_true(bool(password), f"Missing demo password env var for {email}")
     page.goto(f"{BASE_URL}/login", wait_until="domcontentloaded")
     page.locator("#email").fill(email)
     page.locator("#password").fill(password)
+    ack = page.locator("#login-demo-ack")
+    if not ack.is_checked():
+        ack.check()
     page.get_by_role("button", name="Sign In").click()
     page.wait_for_url(re.compile(r".*/dashboard$"), timeout=TIMEOUT_MS)
     wait_settled(page)
@@ -410,16 +417,47 @@ def run_suite() -> None:
                 "Expected Tab to move focus from #email to #password",
             )
 
+            # REALITY FIRST checks: unchecked clickwrap disables Sign In + public ledger routes render cleanly
+            ack_box = page.locator("#login-demo-ack")
+            assert_true(not ack_box.is_checked(), "Expected #login-demo-ack unchecked by default")
+            assert_true(
+                page.get_by_role("button", name="Sign In").is_disabled(),
+                "Expected Sign In disabled before acknowledging demo notice",
+            )
+            assert_true(
+                page.locator(".reality-watermark-screen").count() == 1,
+                "Expected global screen watermark overlay",
+            )
+            assert_true(
+                page.locator(".reality-ribbon").count() == 1,
+                "Expected global Reality Ribbon",
+            )
+
             # Wrong credentials -> alert banner
             page.locator("#email").fill("reception@hims.demo")
             page.locator("#password").fill("WrongPassword123!")
+            ack_box.check()
             page.get_by_role("button", name="Sign In").click()
             alert = page.locator('[role="alert"]')
             alert.wait_for(state="visible", timeout=TIMEOUT_MS)
 
+            # Verify public Reality First routes return 200 without login & no overflow
+            for pub_route in ("/transparency", "/known-limitations", "/security", "/legal"):
+                resp = page.goto(f"{BASE_URL}{pub_route}", wait_until="domcontentloaded")
+                assert_true(resp is not None and resp.status == 200, f"Expected 200 for {pub_route}")
+                assert_true(
+                    "REALITY-FIRST-DEMO" in (resp.headers.get("x-prototype-mode") or ""),
+                    f"Missing X-Prototype-Mode header on {pub_route}",
+                )
+                wait_settled(page)
+                overflow = page.evaluate(
+                    "() => document.documentElement.scrollWidth - window.innerWidth"
+                )
+                assert_true(overflow <= 1, f"{pub_route} overflowed desktop viewport: +{overflow}px")
+
             # 2. Reception login + Multi-Viewport Responsive + WCAG audit across routes
             log("2. Signing in as RECEPTION and running responsive (375/768/1280) + WCAG checks...")
-            sign_in(page, "reception@hims.demo", "Reception@1234")
+            sign_in(page, "reception@hims.demo", DEMO_RECEPTION_PASSWORD)
 
             # Clear baseline auth/me counter if any prior checks touched it, then track dashboard routes
             tracker.auth_me_calls.clear()
@@ -522,7 +560,7 @@ def run_suite() -> None:
 
             # 3C. Doctor Consultation + RBAC verification
             log("3C. Signing in as DOCTOR (dr.sharma) and completing consultation...")
-            sign_in(page, "dr.sharma@hims.demo", "Doctor@1234")
+            sign_in(page, "dr.sharma@hims.demo", DEMO_DOCTOR_PASSWORD)
             assert_true(
                 page.locator('nav a[href="/users"]').count() == 0
                 and page.locator('nav a[href="/audit-logs"]').count() == 0,
@@ -568,7 +606,7 @@ def run_suite() -> None:
 
             # 3D. Reception Admits Patient, Allocates Available Bed & Creates Itemized Bill
             log("3D. Signing in as RECEPTION -> IPD Admission & Itemized Bill...")
-            sign_in(page, "reception@hims.demo", "Reception@1234")
+            sign_in(page, "reception@hims.demo", DEMO_RECEPTION_PASSWORD)
             page.goto(f"{BASE_URL}/admissions?patientId={patient_id}", wait_until="domcontentloaded")
             wait_settled(page)
             page.wait_for_function(
@@ -696,7 +734,7 @@ def run_suite() -> None:
             )
 
             sign_out(page)
-            sign_in(page, "admin@hims.demo", "Admin@1234")
+            sign_in(page, "admin@hims.demo", DEMO_ADMIN_PASSWORD)
             page.goto(bill_url, wait_until="domcontentloaded")
             wait_settled(page)
 

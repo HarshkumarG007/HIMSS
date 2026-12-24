@@ -44,6 +44,8 @@ import {
 import { staffNavLabel, type StaffLang } from "@/lib/i18n/staff";
 import { LogoutButton } from "./LogoutButton";
 import { StatusBadge } from "./StatusBadge";
+import { PathContextualWarning } from "@/components/reality/ContextualWarning";
+import { APP_BRAND_NAME, NON_AFFILIATION_NOTICE } from "@/lib/reality/demo-enforcement";
 
 import type { UserRole } from "@/generated/prisma/client";
 import { ALL_USER_ROLES } from "@/lib/rbac";
@@ -290,7 +292,7 @@ export function AppShell({
         <div className="flex h-16 items-center justify-center border-b border-slate-200">
           <div
             className="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-700 text-white"
-            title="HIMSS Portal"
+            title={APP_BRAND_NAME}
           >
             <Activity className="h-5 w-5" aria-hidden="true" />
           </div>
@@ -305,13 +307,21 @@ export function AppShell({
             <Activity className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
-            <p className="text-sm font-bold text-slate-900">HIMSS Portal</p>
-            <p className="text-[11px] text-slate-500">Clinical Operations</p>
+            <p className="text-sm font-bold text-slate-900">{APP_BRAND_NAME}</p>
+            <p className="text-[11px] text-slate-600">REALITY FIRST Prototype</p>
           </div>
         </div>
         {renderLinks(false)}
-        <div className="border-t border-slate-200 p-3 text-[11px] text-slate-500">
-          HIMSS Portal — Synthetic Demo Workspace
+        <div className="space-y-1.5 border-t border-slate-200 p-3 text-[11px] text-slate-600">
+          <p className="leading-snug">{NON_AFFILIATION_NOTICE}</p>
+          <p className="flex flex-wrap gap-x-2">
+            <Link href="/transparency" className="font-semibold text-teal-800 underline">
+              Reality Ledger
+            </Link>
+            <Link href="/known-limitations" className="font-semibold text-teal-800 underline">
+              Limitations
+            </Link>
+          </p>
         </div>
       </aside>
 
@@ -329,7 +339,7 @@ export function AppShell({
                   <Activity className="h-4 w-4" aria-hidden="true" />
                 </div>
                 <span className="text-sm font-bold text-slate-900">
-                  HIMSS Portal
+                  {APP_BRAND_NAME}
                 </span>
               </div>
               <button
@@ -359,7 +369,7 @@ export function AppShell({
               <Menu className="h-5 w-5" />
             </button>
             <span className="hidden shrink-0 rounded bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900 ring-1 ring-amber-200 lg:inline-flex">
-              Clinical Operations Suite • Synthetic Demo Data
+              DEMO Workspace • Unvalidated Synthetic Prototype
             </span>
             {facilities.length > 1 ? (
               <div className="flex min-w-0 items-center gap-1.5">
@@ -422,8 +432,9 @@ export function AppShell({
         <main
           id="main-content"
           tabIndex={-1}
-          className="mx-auto w-full max-w-7xl flex-1 p-4 focus:outline-none sm:p-6"
+          className="mx-auto w-full max-w-7xl flex-1 space-y-4 p-4 focus:outline-none sm:p-6"
         >
+          <PathContextualWarning pathname={pathname} />
           {staleFacilityBanner && (
             <div
               role="alert"

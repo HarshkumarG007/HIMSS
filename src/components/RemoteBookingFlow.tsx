@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { AlertTriangle, CalendarClock, Languages, ShieldAlert } from "lucide-react";
 import { getPatientStrings, type PatientLocale } from "@/lib/i18n/patient-access";
 import { QrCodeSvg } from "./QrCodeSvg";
+import { DemoAcknowledgement } from "@/components/reality/DemoAcknowledgement";
 
 interface SlotItem {
   id: string;
@@ -88,6 +89,7 @@ export function RemoteBookingFlow({
   const [departments, setDepartments] = useState<DeptItem[]>([]);
   const [doctors, setDoctors] = useState<DoctorItem[]>([]);
   const [slots, setSlots] = useState<SlotItem[]>([]);
+  const [demoAck, setDemoAck] = useState(false);
   const [selectedDept, setSelectedDept] = useState("");
   const [selectedDoctor, setSelectedDoctor] = useState("");
   const [selectedSlotId, setSelectedSlotId] = useState("");
@@ -544,9 +546,16 @@ export function RemoteBookingFlow({
                   <span>{t.smsConsentLabel}</span>
                 </label>
 
+                <DemoAcknowledgement
+                  id="book-demo-ack"
+                  checked={demoAck}
+                  onChange={setDemoAck}
+                  compact
+                />
+
                 <button
                   type="submit"
-                  disabled={busy || !selectedSlotId || !form.challengeId || form.verificationCode.length !== 6}
+                  disabled={busy || !demoAck || !selectedSlotId || !form.challengeId || form.verificationCode.length !== 6}
                   className="w-full rounded-xl bg-teal-800 px-5 py-3 text-base font-bold text-white hover:bg-teal-900 disabled:opacity-50"
                 >
                   {t.confirmBooking}

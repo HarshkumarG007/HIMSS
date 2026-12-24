@@ -1,6 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
+import { DemoWatermark } from "@/components/reality/DemoWatermark";
+import { RealityRibbon } from "@/components/reality/RealityRibbon";
+import { APP_BRAND_NAME, APP_SHORT_BRAND, NON_AFFILIATION_NOTICE } from "@/lib/reality/demo-enforcement";
 import "./globals.css";
 
 // Force dynamic rendering so Next.js injects the per-request CSP nonce
@@ -15,13 +18,18 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "HIMSS Portal | Hospital Information & Management System",
-  description:
-    "Full-stack Hospital Information Management System with role-based access, UHID registration, OPD scheduling, consultations, IPD bed allocation, integer-paise billing, and audited discharge workflows.",
+  title: `${APP_BRAND_NAME} | Unvalidated Hospital Software Prototype`,
+  description: `Synthetic-data hospital software demonstration prototype (REALITY FIRST). ${NON_AFFILIATION_NOTICE}`,
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+    googleBot: { index: false, follow: false },
+  },
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
-    title: "HIMSS Portal",
+    title: APP_SHORT_BRAND,
     statusBarStyle: "default",
   },
   icons: {
@@ -44,6 +52,8 @@ export default async function RootLayout({
     <html lang="en">
       <body className="min-h-screen antialiased">
         <ServiceWorkerRegistrar />
+        <DemoWatermark />
+        <RealityRibbon />
         {children}
       </body>
     </html>
