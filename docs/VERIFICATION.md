@@ -1,6 +1,6 @@
 # HIMSS Portal — Verification Evidence Log (`VERIFICATION.md`)
 
-**Repository:** `HarshkumarG007/HIMSS` · **Live App:** `https://himss-portal.vercel.app` · **Last Updated:** `2026-12-19 IST`
+**Repository:** `HarshkumarG007/HIMSS` · **Live App:** `https://himss-portal.vercel.app` · **Last Updated:** `2026-12-24 IST`
 
 This document records **exact executed commands, CI runs, database migration states, restore-drill metrics, and live smoke-test evidence**. Every number reflects observed tool output rather than target goals.
 
@@ -584,3 +584,28 @@ Closed the sole remaining `PARTIAL` High finding **`E-H09`** (`6 files changed, 
 - **Gate 3 PITR Drill (`docs/operations/evidence/03-dr-pitr/dr-drill-report.md`):** Isolated branch `dr-gate3-20261223` (`br-quiet-frost-avmuehy1`) restored from `production` (`2026-12-23T04:56:06Z`, `parent_lsn: 0/25D6B30`), upgraded `16 → 27` (`11` delta migrations) + `apply-privilege-separation.ts` (without `--create-local-roles`), passed `migrate diff`, `verify:pg-objects`, `verify:privileges`, `verify:invariants`, `audit:verify:exports`, streaming `hims_audit_reader` Ed25519 export (`audit-4fc3a7e0-e3b9-40c9-bd31-ed47d4862996`, `records=34`), zero-DB offline verify, and negative tamper check (`RTO ~17.3s` ready / `4m 00.2s` verified, `RPO 0s`). Temp branch deleted (`storage_deleted`) and `snap-fancy-fire-avkssov1` preserved untouched. **Snapshot-based restoration remains `UNVALIDATED`** (Free tier `1/1` cap `HTTP 422`).
 - **Gate 4 Live Free-Tier Checks (`docs/operations/evidence/04-neon-siem/gate4-baseline-audit.md`):** `subscription_type: "free_v3"`, `history_retention_seconds: 21600` (`6h`), `schedule: []`, **`update_branch(protected: true)` rejected `[HTTP 422] Protected branches aren't available on your current plan.`**, Vercel `Hobby`, and **`Neon/list_regions` confirms zero India regions** (closest is `aws-ap-southeast-1` Singapore).
 - **₹0 Buyer-Ready Kits (`SECRET_HITS=0`):** [clinician-walkthrough-kit.md](operations/evidence/06-clinical/clinician-walkthrough-kit.md), [vapt-scope-sheet.md](operations/evidence/01-vapt/vapt-scope-sheet.md), [deployment-blueprint-and-cost-matrix.md](operations/evidence/04-neon-siem/deployment-blueprint-and-cost-matrix.md), [dlt-whatsapp-dpdp-templates.md](operations/evidence/05-residency-dpdp/dlt-whatsapp-dpdp-templates.md), [BATCH_E3_RELEASE_RECOVERY_PLAN.md](operations/BATCH_E3_RELEASE_RECOVERY_PLAN.md), and [evidence/README.md](operations/evidence/README.md).
+
+---
+
+## 21. Phases 18–23 HIC, FHIR R4 Prep, Track 1 Offline/PWA/Tauri 2 & `himss2-dev` `36`-Migration Verification (`2026-12-24 IST`)
+
+> **Release Boundary:** Draft PRs `#4`–`#8` remain **`DO-NOT-MERGE`**. Neon `production` (`16` migrations), `main` (`01c6245`), and `release/production` (`06c03ca`) remain untouched. Overall real-patient verdict remains **`FAIL` (`HARD RELEASE HOLD`)**; **`CH-01`–`CH-17` remain `UNVALIDATED`**.
+
+### 21.1 Draft PR `#8` (`feat/hic-phases-18-23-and-offline` @ `4ac43ab` code)
+- **Additive Migrations (`#33`–`#36`):** `20270105000000_phase18_hic_foundation`, `20270106000000_phase19_nutrition_dietetics`, `20270107000000_phase20_yoga_naturopathy_physio`, `20270108000000_phase21_22_mental_health_and_reviews`.
+- **Independent Read-Only Security Audit:** First pass `CHANGES_REQUIRED` (`2` `P1`, `4` `P2`, `P3` items — all fixed with regression coverage in `f89f911`); delta re-review confirmed **`APPROVE`** (incl. `MentalHealthAccessGrant` anti-self-grant CHECK/RLS, `assertDoctorPatientCareRelationship`, `RECEPTION` exclusion from `hic:mental_health_read`, valid `10*-1.cm` UCUM + `ENTERED_IN_ERROR` FHIR mapping, `GROUP_SESSION_LEAD`, crisis self-escalation block, `BYPASSRLS` guards, `.dockerignore`, and Tauri 2 `windows: []` + RFC 1123 HTTPS-only port `443` `WebviewWindowBuilder`).
+- **Offline / PWA / Tauri Polish (`73178d2`):** Mounted zero-PHI `ServiceWorkerRegistrar.tsx` (`https:`/`localhost` guard), digest-pinned all Docker base images (`node:22-alpine`, `postgres:18-alpine`, `caddy:2-alpine`), and added `src-tauri/icons/icon.ico` — **`cargo check --manifest-path src-tauri/Cargo.toml` passed (`1.58s`)**.
+- **Interactive `/hic/*` UI, Playwright E2E Step `3H` & CI Rollback Drill (`4ac43ab`):** Added WCAG-labeled staff write forms & `409` digest-bound acknowledgement flows across `/hic`, `/hic/nutrition`, `/hic/wellness`, `/hic/mental-health`, and `/hic/reviews`; added Step `3H` in `tests/e2e/verify_browser_e2e.py` (init 7 services, WCAG checks, `ADMIN` `403` on `MentalHealthNote`); added `verify:credentials` + disposable `himss_hic_rollback_ci` Phases 18–22 rollback drill in `.github/workflows/ci.yml`.
+- **Local Verification (`4ac43ab`):** `python -m py_compile`, `npm run typecheck`, `npm run lint` (`0` errors / `0` warnings), `npm test` (**`54/54` files, `254/254` tests**, `142` HTTP handlers in `authz-matrix.test.ts`), and `npm run build:webpack` (`31/31` pages) all exited `0`.
+- **GitHub Actions CI Run [`51512007019`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51512007019) (`#46`, `4ac43ab`):** **`completed / success`** (`04:47:12Z`–`04:49:49Z`):
+  - `verify`: **`success`**
+  - `pg-verify`: **`success`** (all `16/16` steps, incl. `tests/pg/hic-mental-health-rls.pg.test.ts`, Pass 1/2, `verify:invariants` on `55` forced-RLS tables / `20` triggers, offline Ed25519 audit verify, `verify:credentials`, and disposable HIC Phases 18–22 rollback drill)
+  - `browser-verify`: **`success`** (incl. Step `3H` `/hic/*` & post-E2E invariants/grants)
+  - `pg-staging` / `release`: `skipped`
+  - `Vercel`: **`success`** (`Deployment has completed`)
+- **Prior Baseline Note (`9fa6f98` run `51503644771` & `01b9677` run `51504508190`):** Verbatim `pg-verify` log confirmed `tests/pg/hic-mental-health-rls.pg.test.ts` `5/5` on both passes (`520ms` / `538ms`) and `PG_OBJECTS OK:` (`55` `ENABLE+FORCE RLS`, `128` CHECKs, `20` triggers, `17` append-only grant checks); `01b9677` deactivated synthetic fixture users/memberships in `afterAll` so Pass 2 `gate2-concurrency` last-active-admin race stays isolated.
+
+### 21.2 Isolated Neon `himss2-dev` (`32 → 36`) & `production` Untouched Check
+- **`himss2-dev` (`br-lucky-queen-avvzdh6e`, `raspy-fire-63347580`):** Applied `#33`–`#36` atomically via `Neon/run_sql_transaction` with exact SHA-256 `_prisma_migrations` checksums. Live SQL verification confirmed `migrations_applied=36`, `forced_rls_tables=55`, `immutability_chain_triggers=20`, exact `MentalHealthNote` policies (`["mh_note_insert_treating_only", "mh_note_select_treating_or_grant"]`), exact `MentalHealthAccessGrant` policies (`["tenant_iso_mhgrant_insert", "tenant_iso_mhgrant_select", "tenant_iso_mhgrant_update"]`), `MhGrant_no_self_grant=true`, `append_only_bad_grants=0`, `audit_reader_hic_grants=0`, `hims_app` `rolbypassrls=false` (`0` rows unset / `ADMIN` / `doc_g6_west` contexts), and `AuditLog` hash chain intact (`229` rows, `last_seq = hwm_seq = 1881`, `head_hash_matches=true`, `broken_adjacent_links=0`).
+- **Neon `production` (`br-snowy-mountain-avv99u0g`):** Verified untouched — `prod_migrations=16`, `prod_patients=4`, `prod_no_mh_note_table=true`.
+- **Consolidation Guide:** [DRAFT_PR_CONSOLIDATION_CHECKLIST.md](operations/DRAFT_PR_CONSOLIDATION_CHECKLIST.md).
