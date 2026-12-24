@@ -9,6 +9,7 @@ import { createPgPrismaClient } from "../src/lib/prisma-factory";
 
 const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   Admission: ["INSERT", "SELECT", "UPDATE"],
+  ActiveMedication: ["INSERT", "SELECT", "UPDATE"],
   Appointment: ["INSERT", "SELECT", "UPDATE"],
   AuditChainState: [],
   AuditExport: ["INSERT", "SELECT"],
@@ -42,6 +43,8 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   OtpChallenge: ["INSERT", "SELECT", "UPDATE"],
   Patient: ["INSERT", "SELECT", "UPDATE"],
   PatientAllergy: ["INSERT", "SELECT", "UPDATE"],
+  PatientCondition: ["INSERT", "SELECT", "UPDATE"],
+  PatientDocument: ["INSERT", "SELECT"],
   PatientMergeLog: ["INSERT", "SELECT"],
   PatientVital: ["INSERT", "SELECT"],
   Payment: ["INSERT", "SELECT"],

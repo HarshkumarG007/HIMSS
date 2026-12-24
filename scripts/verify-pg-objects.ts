@@ -150,6 +150,9 @@ const REQUIRED_RLS_TABLES = [
   "MentalHealthNote",
   "WellnessAssessment",
   "CarePlanReview",
+  "PatientCondition",
+  "ActiveMedication",
+  "PatientDocument",
 ] as const;
 
 const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [
@@ -293,6 +296,17 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "WellAssess_score_nonneg",
   "WellAssess_lang_valid",
   "CarePlanRev_notes_len",
+  "PatCond_display_len",
+  "PatCond_code_pair",
+  "PatCond_resolved_after_onset",
+  "ActMed_name_len",
+  "ActMed_ended_after_started",
+  "ActMed_stop_reason",
+  "PatDoc_version_pos",
+  "PatDoc_size_bounds",
+  "PatDoc_sha256_hex",
+  "PatDoc_mime_allowlist",
+  "PatDoc_title_len",
 ] as const;
 
 const REQUIRED_SEQUENCES = [
@@ -358,6 +372,7 @@ const REQUIRED_APPEND_ONLY_TRIGGERS = [
   "MentalHealthNote:trg_mentalhealthnote_immutable",
   "WellnessAssessment:trg_wellnessassessment_immutable",
   "CarePlanReview:trg_careplanreview_immutable",
+  "PatientDocument:trg_patientdocument_immutable",
 ] as const;
 
 const APPEND_ONLY_TABLES = [
@@ -378,6 +393,9 @@ const APPEND_ONLY_TABLES = [
   "MentalHealthNote",
   "WellnessAssessment",
   "CarePlanReview",
+  "PatientCondition",
+  "ActiveMedication",
+  "PatientDocument",
 ] as const;
 
 async function main() {

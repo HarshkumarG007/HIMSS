@@ -59,7 +59,10 @@ export type Permission =
   | "hic:mental_health_read"
   | "hic:mental_health_write"
   | "hic:mh_grant_manage"
-  | "hic:fhir_export";
+  | "hic:fhir_export"
+  | "ehr:conditions_write"
+  | "documents:read"
+  | "documents:write";
 
 export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   ADMIN: [
@@ -103,6 +106,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "hic:group_manage",
     "hic:mh_grant_manage",
     "hic:fhir_export",
+    "ehr:conditions_write",
+    "documents:read",
+    "documents:write",
   ],
   RECEPTION: [
     "dashboard:read",
@@ -157,6 +163,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "hic:mental_health_write",
     "hic:mh_grant_manage",
     "hic:fhir_export",
+    "ehr:conditions_write",
+    "documents:read",
+    "documents:write",
   ],
 };
 
