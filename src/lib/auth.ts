@@ -76,7 +76,7 @@ export async function clearSessionCookie() {
 }
 
 import { isValidTenantId } from "./tenant";
-import { computeAdminMfaGraceStatus } from "./totp";
+import { computeAdminMfaGraceStatus, isMfaRequiredRole } from "./totp";
 
 interface SessionContextRow {
   user_id: string;
@@ -127,7 +127,7 @@ const loadVerifiedUser = cache(async (token: string): Promise<AuthenticatedUser 
     }
     if (
       !mfaEnabled &&
-      row.role === "ADMIN" &&
+      isMfaRequiredRole(row.role) &&
       computeAdminMfaGraceStatus({
         role: row.role,
         mfaEnabled: false,

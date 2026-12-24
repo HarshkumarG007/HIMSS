@@ -234,9 +234,30 @@ async function runHicRoundTripDrill(adminUrl: string, base: URL) {
           'cred_rb_ci', 'org_rb_ci', 'fac_rb_ci', 'doc_rb_ci', 'MBBS_MD_SMC',
           'SMC', 'RB-001', 'IN', NOW(), 'PENDING', NOW()
         );
+        INSERT INTO "User" ("id", "name", "email", "passwordHash", "role", "updatedAt")
+        VALUES ('usr_s4_rb', 'RB Clinician', 'rb.s4@example.invalid', '$2a$10$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'DOCTOR', NOW());
+        INSERT INTO "Patient" (
+          "id", "organizationId", "facilityId", "uhid", "fullName", "ageYears", "gender",
+          "phone", "address", "emergencyContactName", "emergencyContactPhone", "updatedAt"
+        )
+        VALUES (
+          'pat_s4_rb', 'org_rb_ci', 'fac_rb_ci', 'RB-PAT-001', 'Synthetic RB Patient', 40, 'OTHER',
+          '9000000002', 'Synthetic Test Ward', 'Synthetic Contact', '9000000003', NOW()
+        );
+        INSERT INTO "PatientCondition" (
+          "id", "organizationId", "facilityId", "patientId", "displayName", "recordedById", "updatedAt"
+        )
+        VALUES (
+          'cond_s4_rb', 'org_rb_ci', 'fac_rb_ci', 'pat_s4_rb', 'Synthetic Hypertension', 'usr_s4_rb', NOW()
+        );
       `);
 
       // 1a. Refusal when rows exist without opt-in GUC.
+      await expectThrows(
+        "Slice 4 rollback rejects non-empty rows without hims.allow_slice4_rollback",
+        () => owner.query(slice4RollbackSql),
+        /Slice 4 EHR\/document rows exist/
+      );
       await expectThrows(
         "HIC rollback rejects non-empty rows without hims.allow_hic_rollback",
         () => owner.query(rollbackSql),
@@ -248,6 +269,11 @@ async function runHicRoundTripDrill(adminUrl: string, base: URL) {
       await appClient.connect();
       try {
         await expectThrows(
+          "Slice 4 rollback rejects NOBYPASSRLS hims_app",
+          () => appClient.query(slice4RollbackSql),
+          /BYPASSRLS\/superuser/
+        );
+        await expectThrows(
           "HIC rollback rejects NOBYPASSRLS hims_app",
           () => appClient.query(rollbackSql),
           /BYPASSRLS\/superuser/
@@ -256,8 +282,13 @@ async function runHicRoundTripDrill(adminUrl: string, base: URL) {
         await appClient.end();
       }
 
-      // Roll back Slice 4 (#38) first so total forced-RLS drops 58 -> 55.
-      await owner.query(slice4RollbackSql);
+      // Roll back Slice 4 (#38) first with explicit opt-in GUC so total forced-RLS drops 58 -> 55.
+      await owner.query("SET hims.allow_slice4_rollback = 'on'");
+      try {
+        await owner.query(slice4RollbackSql);
+      } finally {
+        await owner.query("RESET hims.allow_slice4_rollback");
+      }
       const s4Left = await owner.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM pg_tables WHERE schemaname='public' AND tablename = ANY($1)`,
         [SLICE4_TABLES]

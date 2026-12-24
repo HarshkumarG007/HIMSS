@@ -21,6 +21,14 @@ const MFA_AES_HKDF_SALT = Buffer.from("himss-mfa-aes-salt-v2", "utf8");
 const MFA_HMAC_HKDF_SALT = Buffer.from("himss-mfa-hmac-salt-v1", "utf8");
 
 export const DEFAULT_ADMIN_MFA_GRACE_DAYS = 7;
+export const MFA_REQUIRED_ROLES: ReadonlySet<string> = new Set([
+  "ADMIN",
+  "PRIVACY_OFFICER",
+]);
+
+export function isMfaRequiredRole(role: string): boolean {
+  return MFA_REQUIRED_ROLES.has(role);
+}
 
 export interface TotpAadContext {
   userId: string;
@@ -424,13 +432,13 @@ export function computeAdminMfaGraceStatus(params: {
   mfaGraceStartedAt: Date | null;
   now?: Date;
 }): { required: boolean; graceExpiresAt: Date | null; overdue: boolean } {
-  if (params.role !== "ADMIN" || params.mfaEnabled) {
+  if (!isMfaRequiredRole(params.role) || params.mfaEnabled) {
     return { required: false, graceExpiresAt: null, overdue: false };
   }
   const now = params.now ?? new Date();
   const graceDays = getAdminMfaGraceDays();
   if (!params.mfaGraceStartedAt) {
-    // Missing grace anchor on an ADMIN without MFA fails closed (requires immediate enrollment).
+    // Missing grace anchor on a mandatory-MFA role (ADMIN / PRIVACY_OFFICER) fails closed.
     return { required: true, graceExpiresAt: now, overdue: true };
   }
   const expiresAt = new Date(
