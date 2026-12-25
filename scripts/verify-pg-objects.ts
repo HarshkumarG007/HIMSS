@@ -179,6 +179,9 @@ const REQUIRED_RLS_TABLES = [
   "AiDraftReview",
   "FollowUpReminder",
   "AbdmConsentRecord",
+  "ClinicalAlert",
+  "MedicationReconciliation",
+  "PatientReportedOutcome",
 ] as const;
 
 const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [

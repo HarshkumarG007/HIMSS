@@ -47,6 +47,12 @@ export function buildOpenApiSpec() {
       "/api/patients/{id}/journey": { get: { summary: "Unified chronological patient journey timeline (excludes MH notes)" } },
       "/api/follow-ups": { get: { summary: "List follow-up reminders (followups:manage)" }, post: { summary: "Schedule follow-up reminder" } },
       "/api/follow-ups/{id}/transition": { post: { summary: "Update follow-up status (REMINDED_DEMO_NOOP when external dispatch blocked)" } },
+      "/api/clinical/alerts": { get: { summary: "List persistent ClinicalAlert queue (clinical:alerts_manage)" }, post: { summary: "Create traceable ClinicalAlert" } },
+      "/api/clinical/alerts/{id}/acknowledge": { post: { summary: "Acknowledge or dismiss ClinicalAlert (>=5-char note enforced in PG)" } },
+      "/api/clinical/alerts/{id}/escalate": { post: { summary: "Escalate ClinicalAlert to senior reviewer" } },
+      "/api/patients/{id}/med-reconciliation": { get: { summary: "List patient medication reconciliations" }, post: { summary: "Create/sign medication reconciliation" } },
+      "/api/continuity/outcomes": { get: { summary: "List post-discharge PRO check-ins (continuity:manage)" }, post: { summary: "Record PRO check-in with automatic red-flag ClinicalAlert creation" } },
+      "/api/continuity/scorecard": { get: { summary: "Patient Never Gets Lost continuity scorecard (excludes MH notes)" } },
       "/api/audit-logs/export": { get: { summary: "Ed25519-verifiable audit log export with legal-notice header (audit:read)" } },
     },
   };

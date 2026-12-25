@@ -102,6 +102,9 @@ const REQUIRED_RLS_TABLES = [
   "AiDraftReview",
   "FollowUpReminder",
   "AbdmConsentRecord",
+  "ClinicalAlert",
+  "MedicationReconciliation",
+  "PatientReportedOutcome",
 ] as const;
 
 const APPEND_ONLY_TRIGGERS = [

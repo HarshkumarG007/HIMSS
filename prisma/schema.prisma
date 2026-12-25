@@ -381,6 +381,9 @@ model Organization {
   aiDraftReviews       AiDraftReview[]
   followUpReminders    FollowUpReminder[]
   abdmConsentRecords   AbdmConsentRecord[]
+  clinicalAlerts       ClinicalAlert[]
+  medReconciliations   MedicationReconciliation[]
+  patientOutcomes      PatientReportedOutcome[]
 }
 
 model Facility {
@@ -472,6 +475,9 @@ model Facility {
   aiDraftReviews       AiDraftReview[]
   followUpReminders    FollowUpReminder[]
   abdmConsentRecords   AbdmConsentRecord[]
+  clinicalAlerts       ClinicalAlert[]
+  medReconciliations   MedicationReconciliation[]
+  patientOutcomes      PatientReportedOutcome[]
 
   @@unique([organizationId, code])
   @@index([organizationId, active])
@@ -606,6 +612,12 @@ model User {
   createdFollowUps           FollowUpReminder[]        @relation("FollowUpCreator")
   resolvedFollowUps          FollowUpReminder[]        @relation("FollowUpResolver")
   recordedAbdmConsents       AbdmConsentRecord[]       @relation("AbdmConsentRecorder")
+  createdClinicalAlerts      ClinicalAlert[]           @relation("ClinicalAlertCreator")
+  ownedClinicalAlerts        ClinicalAlert[]           @relation("ClinicalAlertOwner")
+  ackedClinicalAlerts        ClinicalAlert[]           @relation("ClinicalAlertAcker")
+  authoredMedRecs            MedicationReconciliation[] @relation("MedRecAuthor")
+  signedMedRecs              MedicationReconciliation[] @relation("MedRecSigner")
+  recordedOutcomes           PatientReportedOutcome[]  @relation("OutcomeRecorder")
   enteredLabResults          LabResult[]               @relation("LabResultAuthor")
   createdTariffs             TariffItem[]              @relation("TariffCreator")
   createdClaims              InsuranceClaim[]          @relation("ClaimCreator")
@@ -725,6 +737,9 @@ model Patient {
   aiDraftReviews  AiDraftReview[]
   followUps       FollowUpReminder[]
   abdmConsents    AbdmConsentRecord[]
+  clinicalAlerts  ClinicalAlert[]
+  medRecs         MedicationReconciliation[]
+  outcomes        PatientReportedOutcome[]
 
   @@unique([organizationId, uhid])
   @@index([organizationId, facilityId, createdAt(sort: Desc)])
@@ -3083,4 +3098,114 @@ model AbdmConsentRecord {
 
   @@unique([organizationId, facilityId, artefactRef], map: "AbdmConsent_org_fac_ref_key")
   @@index([organizationId, facilityId, patientId, status], map: "AbdmConsent_org_fac_pat_stat_idx")
+}
+
+// ===== Slice 16A: Persistent ClinicalAlert Queue, MedicationReconciliation & Post-Discharge PRO =====
+
+enum ClinicalAlertSeverity {
+  WARNING
+  CRITICAL
+}
+
+enum ClinicalAlertStatus {
+  OPEN
+  ESCALATED
+  ACKNOWLEDGED
+  DISMISSED
+}
+
+enum MedRecStage {
+  OPD_REVIEW
+  ADMISSION
+  TRANSFER
+  DISCHARGE
+}
+
+enum MedRecStatus {
+  DRAFT
+  SIGNED
+}
+
+model ClinicalAlert {
+  id                  String                @id @default(cuid())
+  organizationId      String
+  facilityId          String
+  patientId           String
+  sourceKind          String
+  sourceEntityId      String?
+  severity            ClinicalAlertSeverity
+  code                String
+  message             String
+  status              ClinicalAlertStatus   @default(OPEN)
+  slaDueAt            DateTime?
+  escalationNote      String?
+  ownerUserId         String?
+  createdById         String
+  acknowledgedById    String?
+  acknowledgedAt      DateTime?
+  acknowledgementNote String?
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility       Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient        Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  createdBy      User         @relation("ClinicalAlertCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  owner          User?        @relation("ClinicalAlertOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
+  acknowledgedBy User?        @relation("ClinicalAlertAcker", fields: [acknowledgedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, facilityId, status, severity, createdAt], map: "ClinAlert_org_fac_stat_sev_idx")
+  @@index([organizationId, facilityId, patientId, status], map: "ClinAlert_org_fac_pat_stat_idx")
+}
+
+model MedicationReconciliation {
+  id                     String       @id @default(cuid())
+  organizationId         String
+  facilityId             String
+  patientId              String
+  stage                  MedRecStage
+  status                 MedRecStatus @default(DRAFT)
+  homeMedsJson           Json
+  activeMedsSnapshotJson Json
+  discrepancyNotes       String?
+  authoredById           String
+  signedById             String?
+  signedAt               DateTime?
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  authoredBy   User         @relation("MedRecAuthor", fields: [authoredById], references: [id], onDelete: Restrict)
+  signedBy     User?        @relation("MedRecSigner", fields: [signedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, facilityId, patientId, createdAt], map: "MedRec_org_fac_pat_dt_idx")
+}
+
+model PatientReportedOutcome {
+  id                  String   @id @default(cuid())
+  organizationId      String
+  facilityId          String
+  patientId           String
+  painScore           Int
+  feverReported       Boolean  @default(false)
+  breathingDifficulty Boolean  @default(false)
+  woundConcern        Boolean  @default(false)
+  medAdherence        String   @default("AS_PRESCRIBED")
+  freeTextNote        String?
+  escalationTriggered Boolean  @default(false)
+  linkedAlertId       String?
+  recordedById        String
+  reportedAt          DateTime @default(now())
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  recordedBy   User         @relation("OutcomeRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, patientId, reportedAt], map: "Pro_org_fac_pat_dt_idx")
+  @@index([organizationId, facilityId, escalationTriggered, reportedAt], map: "Pro_org_fac_esc_dt_idx")
 }

@@ -207,6 +207,12 @@ import * as followUpsRoute from "@/app/api/follow-ups/route";
 import * as followUpTransitionRoute from "@/app/api/follow-ups/[id]/transition/route";
 import * as abdmConsentsRoute from "@/app/api/interoperability/abdm-consents/route";
 import * as abdmConsentRevokeRoute from "@/app/api/interoperability/abdm-consents/[id]/revoke/route";
+import * as clinicalAlertsRoute from "@/app/api/clinical/alerts/route";
+import * as clinicalAlertAckRoute from "@/app/api/clinical/alerts/[id]/acknowledge/route";
+import * as clinicalAlertEscalateRoute from "@/app/api/clinical/alerts/[id]/escalate/route";
+import * as patientMedRecRoute from "@/app/api/patients/[id]/med-reconciliation/route";
+import * as continuityOutcomesRoute from "@/app/api/continuity/outcomes/route";
+import * as continuityScorecardRoute from "@/app/api/continuity/scorecard/route";
 import * as pharmacyPoRoute from "@/app/api/pharmacy/purchase-orders/route";
 import * as pharmacyPoReceiveRoute from "@/app/api/pharmacy/purchase-orders/[id]/receive/route";
 import * as pharmacyDispensesRoute from "@/app/api/pharmacy/dispenses/route";
@@ -497,6 +503,15 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "interoperability/abdm-consents/route.ts", method: "GET", access: "abdm:consent_manage", call: () => abdmConsentsRoute.GET() },
   { file: "interoperability/abdm-consents/route.ts", method: "POST", access: "abdm:consent_manage", call: () => abdmConsentsRoute.POST(makeReq("/api/interoperability/abdm-consents", "POST", {})) },
   { file: "interoperability/abdm-consents/[id]/revoke/route.ts", method: "POST", access: "abdm:consent_manage", call: () => abdmConsentRevokeRoute.POST(makeReq("/api/interoperability/abdm-consents/test_id/revoke", "POST", {}), idCtx()) },
+  { file: "clinical/alerts/route.ts", method: "GET", access: "clinical:alerts_manage", call: () => clinicalAlertsRoute.GET() },
+  { file: "clinical/alerts/route.ts", method: "POST", access: "clinical:alerts_manage", call: () => clinicalAlertsRoute.POST(makeReq("/api/clinical/alerts", "POST", {})) },
+  { file: "clinical/alerts/[id]/acknowledge/route.ts", method: "POST", access: "clinical:alerts_manage", call: () => clinicalAlertAckRoute.POST(makeReq("/api/clinical/alerts/test_id/acknowledge", "POST", {}), idCtx()) },
+  { file: "clinical/alerts/[id]/escalate/route.ts", method: "POST", access: "clinical:alerts_manage", call: () => clinicalAlertEscalateRoute.POST(makeReq("/api/clinical/alerts/test_id/escalate", "POST", {}), idCtx()) },
+  { file: "patients/[id]/med-reconciliation/route.ts", method: "GET", access: "clinical:alerts_manage", call: () => patientMedRecRoute.GET(makeReq("/api/patients/test_id/med-reconciliation", "GET"), idCtx()) },
+  { file: "patients/[id]/med-reconciliation/route.ts", method: "POST", access: "clinical:alerts_manage", call: () => patientMedRecRoute.POST(makeReq("/api/patients/test_id/med-reconciliation", "POST", {}), idCtx()) },
+  { file: "continuity/outcomes/route.ts", method: "GET", access: "continuity:manage", call: () => continuityOutcomesRoute.GET() },
+  { file: "continuity/outcomes/route.ts", method: "POST", access: "continuity:manage", call: () => continuityOutcomesRoute.POST(makeReq("/api/continuity/outcomes", "POST", {})) },
+  { file: "continuity/scorecard/route.ts", method: "GET", access: "continuity:manage", call: () => continuityScorecardRoute.GET() },
 ];
 
 const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
@@ -661,6 +676,12 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "follow-ups/[id]/transition/route.ts": followUpTransitionRoute,
   "interoperability/abdm-consents/route.ts": abdmConsentsRoute,
   "interoperability/abdm-consents/[id]/revoke/route.ts": abdmConsentRevokeRoute,
+  "clinical/alerts/route.ts": clinicalAlertsRoute,
+  "clinical/alerts/[id]/acknowledge/route.ts": clinicalAlertAckRoute,
+  "clinical/alerts/[id]/escalate/route.ts": clinicalAlertEscalateRoute,
+  "patients/[id]/med-reconciliation/route.ts": patientMedRecRoute,
+  "continuity/outcomes/route.ts": continuityOutcomesRoute,
+  "continuity/scorecard/route.ts": continuityScorecardRoute,
 };
 
 function collectRouteFiles(dir: string): string[] {
@@ -781,7 +802,7 @@ const ROLE_ACTORS: Record<UserRole, AuthenticatedUser> = {
   },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (226 HTTP handlers × Unauth / 8 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (235 HTTP handlers × Unauth / 8 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -808,7 +829,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (226 HTTP handlers ×
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(226);
+    expect(matrixPairs).toHaveLength(235);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",

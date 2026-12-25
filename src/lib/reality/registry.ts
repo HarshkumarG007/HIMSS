@@ -17,6 +17,36 @@ import { PLACEHOLDER_CONTACT_EMAIL, REALITY_LAST_REVIEWED } from "./demo-enforce
 
 export const CAPABILITY_DISCLOSURES: readonly CapabilityDisclosure[] = [
   {
+    id: "cap-slice16a-safety-continuity",
+    name: "Persistent Clinical Alerts, Medication Reconciliation & Post-Discharge Continuity (Slice 16A, Migration #46)",
+    domain: "Clinical Safety & Continuity",
+    status: "implemented",
+    secondaryStatuses: ["not_verified"],
+    actualBehavior:
+      "Tracks unresolved ClinicalAlert rows with SLA timestamps, escalation, and DB-enforced >=5-char acknowledgement notes; records MedicationReconciliation drafts/signatures; captures post-discharge PatientReportedOutcome check-ins that deterministically open CRITICAL ClinicalAlert rows on red flags; and computes the Patient Never Gets Lost continuity scorecard (strictly excluding MentalHealthNote and scoped to DOCTOR care relationships).",
+    limitations: [
+      "Deterministic red-flag rules are NOT a substitute for practicing-clinician triage or 108/112 emergency services.",
+      "Does not yet auto-send SMS/WhatsApp reminders for post-discharge check-ins (DEMO_NOOP).",
+      "Clinical hazards CH-01 through CH-17 remain UNVALIDATED.",
+    ],
+    potentialConsequences: [
+      "Relying solely on prototype red-flag rules or delayed acknowledgements in a real clinical setting could miss patient deterioration.",
+    ],
+    safeguards: [
+      "DB CHECK ClinAlert_ack_gate prevents closing alerts without actor, timestamp, and >=5-char note.",
+      "PRIVACY_OFFICER, ADMIN, RECEPTION, and BILLING_CLERK hold zero clinical:alerts_manage or continuity:manage rights.",
+    ],
+    evidence: [
+      "tests/unit/slice16a-safety-continuity.test.ts",
+      "tests/integration/authz-matrix.test.ts (234 HTTP handlers x 8 roles)",
+    ],
+    explicitlyNotClaimed: ["Clinical safety validation", "Autonomous emergency triage"],
+    externalDependencies: ["Practicing-clinician hazard review (Gate 6)"],
+    independentValidation: false,
+    lastVerified: REALITY_LAST_REVIEWED,
+    productionApproval: "not_approved",
+  },
+  {
     id: "cap-ai-assist",
     name: "Local Air-Gapped AI & Decision-Support Studio (Slice 15, Migration #45)",
     domain: "Clinical & Ops Assistance",
@@ -754,6 +784,13 @@ export const RELEASE_BLOCKERS: readonly ReleaseBlockerRecord[] = [
 ];
 
 export const DISCLOSURE_CHANGELOG: readonly DisclosureChangelogEntry[] = [
+  {
+    version: "1.0.4",
+    date: REALITY_LAST_REVIEWED,
+    summary:
+      "Published docs/HIMSS_3_AUDIT.md, HIMSS_3_ARCHITECTURE.md, and HIMSS_3_IMPLEMENTATION_PLAN.md; implemented Slice 16A (Migration #46: 3 forced-RLS tables -> 87 total): persistent ClinicalAlert ack/escalation queue, MedicationReconciliation sign-off, PatientReportedOutcome post-discharge check-ins with automatic CRITICAL alert escalation, Patient Never Gets Lost continuity scorecard, /continuity workspace, and 31-item 5-language staff nav. authz-matrix expanded to 234 HTTP handlers x 8 roles.",
+    ref: "feat/reality-first-transparency",
+  },
   {
     version: "1.0.3",
     date: REALITY_LAST_REVIEWED,

@@ -111,7 +111,10 @@ BEGIN
     "IntegrationOutboxEvent",
     "AiDraftReview",
     "FollowUpReminder",
-    "AbdmConsentRecord"
+    "AbdmConsentRecord",
+    "ClinicalAlert",
+    "MedicationReconciliation",
+    "PatientReportedOutcome"
   TO "hims_app"';
 
   -- 2) hims_app: Read + Insert + Update + Delete strictly on pre-discharge line items & rate-limit buckets

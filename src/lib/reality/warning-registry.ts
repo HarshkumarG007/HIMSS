@@ -139,6 +139,7 @@ export const CONTEXTUAL_WARNINGS: readonly ContextualWarningSpec[] = [
       "/field-drafts",
       "/ai-studio",
       "/follow-ups",
+      "/continuity",
     ],
     level: "L3_SAFETY_CRITICAL",
     title: "Unvalidated Clinical Documentation Prototype (CH-01–CH-17 Open)",
