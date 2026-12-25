@@ -378,6 +378,9 @@ model Organization {
   dataPrincipalReqs    DataPrincipalRequest[]
   breakGlassRequests   BreakGlassRequest[]
   integrationOutbox    IntegrationOutboxEvent[]
+  aiDraftReviews       AiDraftReview[]
+  followUpReminders    FollowUpReminder[]
+  abdmConsentRecords   AbdmConsentRecord[]
 }
 
 model Facility {
@@ -466,6 +469,9 @@ model Facility {
   dataPrincipalReqs    DataPrincipalRequest[]
   breakGlassRequests   BreakGlassRequest[]
   integrationOutbox    IntegrationOutboxEvent[]
+  aiDraftReviews       AiDraftReview[]
+  followUpReminders    FollowUpReminder[]
+  abdmConsentRecords   AbdmConsentRecord[]
 
   @@unique([organizationId, code])
   @@index([organizationId, active])
@@ -595,6 +601,11 @@ model User {
   processedDpdpRequests      DataPrincipalRequest[]    @relation("DpdpRequestProcessor")
   requestedBreakGlass        BreakGlassRequest[]       @relation("BreakGlassRequester")
   approvedBreakGlass         BreakGlassRequest[]       @relation("BreakGlassApprover")
+  requestedAiDrafts          AiDraftReview[]           @relation("AiDraftRequester")
+  reviewedAiDrafts           AiDraftReview[]           @relation("AiDraftReviewer")
+  createdFollowUps           FollowUpReminder[]        @relation("FollowUpCreator")
+  resolvedFollowUps          FollowUpReminder[]        @relation("FollowUpResolver")
+  recordedAbdmConsents       AbdmConsentRecord[]       @relation("AbdmConsentRecorder")
   enteredLabResults          LabResult[]               @relation("LabResultAuthor")
   createdTariffs             TariffItem[]              @relation("TariffCreator")
   createdClaims              InsuranceClaim[]          @relation("ClaimCreator")
@@ -711,6 +722,9 @@ model Patient {
   fieldDrafts     FieldDraftSubmission[]
   dpdpRequests    DataPrincipalRequest[]
   breakGlassReqs  BreakGlassRequest[]
+  aiDraftReviews  AiDraftReview[]
+  followUps       FollowUpReminder[]
+  abdmConsents    AbdmConsentRecord[]
 
   @@unique([organizationId, uhid])
   @@index([organizationId, facilityId, createdAt(sort: Desc)])
@@ -2937,4 +2951,136 @@ model IntegrationOutboxEvent {
 
   @@unique([organizationId, facilityId, idempotencyKey], map: "Outbox_org_fac_idem_key")
   @@index([organizationId, facilityId, status, nextRetryAt], map: "Outbox_org_fac_stat_idx")
+}
+
+// ===== Slice 15: Human-in-the-Loop Local AI Draft Review, Follow-Ups & Local ABDM Consent Ledger =====
+
+enum AiEngineKind {
+  SOAP_DRAFT
+  CODE_ASSIST
+  HANDOUT_TRANSLATE
+  SAFETY_BRIEF
+  EARLY_WARNING
+  OPS_FORECAST
+  NL_OPS_QUERY
+}
+
+enum AiProviderMode {
+  DETERMINISTIC_LOCAL
+  OLLAMA_LOCAL
+}
+
+enum AiDraftReviewStatus {
+  PENDING_REVIEW
+  ACCEPTED_EDITED
+  REJECTED
+}
+
+enum FollowUpCategory {
+  OPD_REVIEW
+  VACCINE_DUE
+  CHRONIC_CARE
+  LAB_REPEAT
+  POST_DISCHARGE
+}
+
+enum FollowUpStatus {
+  DUE
+  REMINDED_DEMO_NOOP
+  BOOKED
+  COMPLETED
+  CANCELLED
+}
+
+enum AbdmConsentStatus {
+  GRANTED
+  REVOKED
+  EXPIRED
+}
+
+model AiDraftReview {
+  id               String              @id @default(cuid())
+  organizationId   String
+  facilityId       String
+  patientId        String?
+  engineKind       AiEngineKind
+  providerMode     AiProviderMode      @default(DETERMINISTIC_LOCAL)
+  modelLabel       String
+  inputSha256      String              @db.VarChar(64)
+  redactionCount   Int                 @default(0)
+  redactionSummary Json
+  draftJson        Json
+  citationsJson    Json
+  confidenceBand   String
+  reviewStatus     AiDraftReviewStatus @default(PENDING_REVIEW)
+  clinicianNote    String?
+  requestedById    String
+  reviewedById     String?
+  reviewedAt       DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient?     @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  requestedBy  User         @relation("AiDraftRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  reviewedBy   User?        @relation("AiDraftReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, facilityId, reviewStatus, createdAt], map: "AiDraft_org_fac_stat_idx")
+  @@index([organizationId, facilityId, engineKind, createdAt], map: "AiDraft_org_fac_eng_idx")
+}
+
+model FollowUpReminder {
+  id             String           @id @default(cuid())
+  organizationId String
+  facilityId     String
+  patientId      String
+  category       FollowUpCategory
+  title          String
+  dueDate        DateTime
+  status         FollowUpStatus   @default(DUE)
+  notes          String?
+  lastChannel    String?
+  remindedAt     DateTime?
+  createdById    String
+  resolvedById   String?
+  resolvedAt     DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  createdBy    User         @relation("FollowUpCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  resolvedBy   User?        @relation("FollowUpResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, facilityId, status, dueDate], map: "FollowUp_org_fac_stat_due_idx")
+  @@index([organizationId, facilityId, patientId, dueDate], map: "FollowUp_org_fac_pat_due_idx")
+}
+
+model AbdmConsentRecord {
+  id                   String            @id @default(cuid())
+  organizationId       String
+  facilityId           String
+  patientId            String
+  artefactRef          String
+  purposeCode          String
+  hiTypes              Json
+  mentalHealthExcluded Boolean           @default(true)
+  status               AbdmConsentStatus @default(GRANTED)
+  validFrom            DateTime
+  validUntil           DateTime
+  revokedReason        String?
+  revokedAt            DateTime?
+  recordedById         String
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  recordedBy   User         @relation("AbdmConsentRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, facilityId, artefactRef], map: "AbdmConsent_org_fac_ref_key")
+  @@index([organizationId, facilityId, patientId, status], map: "AbdmConsent_org_fac_pat_stat_idx")
 }

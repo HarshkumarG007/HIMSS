@@ -98,6 +98,9 @@ export function buildFhirR4PatientBundle(input: {
   medications?: ReadonlyArray<{ id: string; name: string; dosage: string; status: string }>;
   diagnosticReports?: ReadonlyArray<{ id: string; code: string; name: string; loincCode?: string | null; status: string; issuedAt: Date }>;
   documents?: ReadonlyArray<{ id: string; title: string; category: string; mimeType: string; sha256Hex: string }>;
+  conditions?: ReadonlyArray<{ id: string; displayName: string; code?: string | null; codeSystem: string; status: string }>;
+  immunizations?: ReadonlyArray<{ id: string; vaccineName: string; cvxCode?: string | null; doseNumber: number; lotNumber: string; administeredAt: Date }>;
+  carePlans?: ReadonlyArray<{ id: string; title: string; serviceCategory: string; status: string }>;
   generatedAt?: Date;
 }): FhirR4Bundle {
   const timestamp = (input.generatedAt ?? new Date()).toISOString();
@@ -331,6 +334,54 @@ export function buildFhirR4PatientBundle(input: {
           subject: { reference: patientRef },
           description: doc.title,
           content: [{ attachment: { contentType: doc.mimeType, hash: doc.sha256Hex } }],
+        },
+      })),
+      ...(input.conditions ?? []).map((cond) => ({
+        fullUrl: `urn:uuid:cond-${cond.id}`,
+        resource: {
+          resourceType: "Condition",
+          id: cond.id,
+          clinicalStatus: {
+            coding: [
+              {
+                system: "http://terminology.hl7.org/CodeSystem/condition-clinical",
+                code: cond.status === "ACTIVE" ? "active" : cond.status === "RESOLVED" ? "resolved" : "inactive",
+              },
+            ],
+          },
+          code: {
+            ...(cond.code ? { coding: [{ system: `urn:himss:codesystem:${cond.codeSystem}`, code: cond.code, display: cond.displayName }] } : {}),
+            text: cond.displayName,
+          },
+          subject: { reference: patientRef },
+        },
+      })),
+      ...(input.immunizations ?? []).map((imm) => ({
+        fullUrl: `urn:uuid:imm-${imm.id}`,
+        resource: {
+          resourceType: "Immunization",
+          id: imm.id,
+          status: "completed",
+          vaccineCode: {
+            ...(imm.cvxCode ? { coding: [{ system: "http://hl7.org/fhir/sid/cvx", code: imm.cvxCode, display: imm.vaccineName }] } : {}),
+            text: imm.vaccineName,
+          },
+          patient: { reference: patientRef },
+          occurrenceDateTime: imm.administeredAt.toISOString(),
+          lotNumber: imm.lotNumber,
+          protocolApplied: [{ doseNumberPositiveInt: imm.doseNumber }],
+        },
+      })),
+      ...(input.carePlans ?? []).map((cp) => ({
+        fullUrl: `urn:uuid:cp-${cp.id}`,
+        resource: {
+          resourceType: "CarePlan",
+          id: cp.id,
+          status: cp.status === "ACTIVE" ? "active" : "completed",
+          intent: "plan",
+          title: cp.title,
+          category: [{ text: cp.serviceCategory }],
+          subject: { reference: patientRef },
         },
       })),
     ],

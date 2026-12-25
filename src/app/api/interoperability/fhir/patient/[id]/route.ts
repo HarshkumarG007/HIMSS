@@ -24,7 +24,7 @@ export async function GET(
     const bundle = await withTenantTransaction(tenant, async (tx) => {
       await assertDoctorPatientCareRelationship(tx, actor, tenant, id);
 
-      const [facility, patient, allergies, vitals, appointments, medications, labOrders, documents] =
+      const [facility, patient, allergies, vitals, appointments, medications, labOrders, documents, conditions, immunizations, carePlans] =
         await Promise.all([
           tx.facility.findUnique({
             where: { id: tenant.facilityId },
@@ -101,6 +101,27 @@ export async function GET(
             orderBy: { createdAt: "desc" },
             take: 50,
           }),
+          tx.patientCondition.findMany({
+            where: { patientId: id },
+            select: { id: true, displayName: true, code: true, codeSystem: true, status: true },
+            orderBy: { createdAt: "desc" },
+            take: 50,
+          }),
+          tx.immunizationRecord.findMany({
+            where: { patientId: id },
+            select: { id: true, vaccineName: true, cvxCode: true, doseNumber: true, lotNumber: true, administeredAt: true },
+            orderBy: { administeredAt: "desc" },
+            take: 50,
+          }),
+          tx.carePlan.findMany({
+            where: {
+              patientId: id,
+              serviceCategory: { not: "MENTAL_WELLNESS" },
+            },
+            select: { id: true, title: true, serviceCategory: true, reviewStatus: true },
+            orderBy: { createdAt: "desc" },
+            take: 25,
+          }),
         ]);
 
       if (!patient) throw notFound("Patient not found in this facility");
@@ -127,6 +148,9 @@ export async function GET(
             medicationCount: medications.length,
             diagnosticReportCount: labOrders.length,
             documentCount: documents.length,
+            conditionCount: conditions.length,
+            immunizationCount: immunizations.length,
+            carePlanCount: carePlans.length,
             mentalHealthNotesExcluded: true,
           },
         },
@@ -158,6 +182,14 @@ export async function GET(
           issuedAt: l.verifiedAt ?? l.createdAt,
         })),
         documents,
+        conditions,
+        immunizations,
+        carePlans: carePlans.map((cp) => ({
+          id: cp.id,
+          title: cp.title,
+          serviceCategory: cp.serviceCategory,
+          status: cp.reviewStatus === "APPROVED" ? "ACTIVE" : cp.reviewStatus,
+        })),
       });
     });
 

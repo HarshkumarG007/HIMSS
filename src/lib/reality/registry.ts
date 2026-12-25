@@ -17,6 +17,67 @@ import { PLACEHOLDER_CONTACT_EMAIL, REALITY_LAST_REVIEWED } from "./demo-enforce
 
 export const CAPABILITY_DISCLOSURES: readonly CapabilityDisclosure[] = [
   {
+    id: "cap-ai-assist",
+    name: "Local Air-Gapped AI & Decision-Support Studio (Slice 15, Migration #45)",
+    domain: "Clinical & Ops Assistance",
+    status: "implemented",
+    secondaryStatuses: ["not_verified"],
+    actualBehavior:
+      "Runs zero-rupee deterministic local NLP/statistical engines (SOAP draft structurer, terminology code ranker, 5-language handout drafts, NEWS2-inspired screening score, starter 7-rule class DDI check, EWMA queue/stockout/TAT forecasting, allow-listed NL ops query router) with optional loopback/LAN-only Ollama refinement. Pre-inference regex de-identification + hard MHCA 2017 mental-health exclusion. Persists metadata/draft reviews in AiDraftReview requiring >=5-char clinician note.",
+    limitations: [
+      "Deterministic/rule-based local engines only unless a hospital installs its own local Ollama model on loopback/LAN.",
+      "Public cloud LLM APIs (OpenAI/Anthropic/Gemini) are hard-blocked to prevent uncontracted PHI egress.",
+      "Starter DDI checker (~7 class pairs) and code ranker are educational subsets — NOT licensed comprehensive databases.",
+      "Best-effort regex de-identification does NOT certify HIPAA Safe Harbor or DPDP anonymization.",
+      "Zero CDSCO Medical Device Software (MDSW) clearance or clinical validation.",
+    ],
+    potentialConsequences: [
+      "Treating draft outputs, screening scores, or missing-alert states as diagnostic orders or prescribing guarantees can cause patient harm.",
+    ],
+    safeguards: [
+      "RBAC separation: ai:clinical_assist excludes ADMIN, RECEPTION, BILLING_CLERK, PRIVACY_OFFICER.",
+      "Hard MHCA exclusion rejects mental-health psychotherapy content before inference.",
+      "DB CHECK constraint enforces reviewer ID, timestamp, and >=5-char note for non-pending decisions.",
+    ],
+    evidence: [
+      "tests/unit/slice15-ai-progression.test.ts",
+      "tests/integration/authz-matrix.test.ts (226 HTTP handlers x 8 roles)",
+    ],
+    explicitlyNotClaimed: [
+      "Autonomous diagnosis or dosing",
+      "CDSCO MDSW clearance",
+      "Certified medical translation",
+      "Full licensed DDI/ICD-11/SNOMED/RxNorm coverage",
+    ],
+    externalDependencies: ["Optional buyer-hosted local Ollama on hospital LAN"],
+    independentValidation: false,
+    lastVerified: REALITY_LAST_REVIEWED,
+    productionApproval: "not_approved",
+  },
+  {
+    id: "cap-followups-abdm-local",
+    name: "Unified Patient Journey, Follow-Up Reminders & Local ABDM Consent Ledger (Slice 15)",
+    domain: "Interoperability & Continuity",
+    status: "implemented",
+    secondaryStatuses: ["simulated", "not_verified"],
+    actualBehavior:
+      "Chronological patient journey timeline (excluding MentalHealthNote), follow-up recall queue with REMINDED_DEMO_NOOP dispatch state, local ABDM/DPDP consent artefact ledger with DB CHECK mentalHealthExcluded = true, complete 5-language staff nav (30 items across EN/HI/MR/BN/TA), and FHIR R4 bundle extended with Condition, Immunization, and non-MH CarePlan resources.",
+    limitations: [
+      "No live NHA ABDM network exchange, SMS, or WhatsApp delivery.",
+      "Local consent records are prototype metadata — not legally reviewed DPDP/ABDM consent manager artefacts.",
+    ],
+    potentialConsequences: [
+      "Assuming a patient received an SMS reminder or completed live ABDM exchange could cause missed follow-ups.",
+    ],
+    safeguards: ["DB CHECK enforces mentalHealthExcluded=true and validUntil > validFrom."],
+    evidence: ["tests/unit/slice15-ai-progression.test.ts", "authz-matrix (226 x 8)"],
+    explicitlyNotClaimed: ["ABDM M1-M3 certification", "Live SMS/WhatsApp delivery"],
+    externalDependencies: ["NHA ABDM sandbox/certification", "TRAI-DLT SMS & WhatsApp APIs"],
+    independentValidation: false,
+    lastVerified: REALITY_LAST_REVIEWED,
+    productionApproval: "not_approved",
+  },
+  {
     id: "cap-auth-mfa",
     name: "Authentication, RBAC (8 Roles), TOTP MFA & Password Reset",
     domain: "Security & Access",
@@ -693,6 +754,13 @@ export const RELEASE_BLOCKERS: readonly ReleaseBlockerRecord[] = [
 ];
 
 export const DISCLOSURE_CHANGELOG: readonly DisclosureChangelogEntry[] = [
+  {
+    version: "1.0.3",
+    date: REALITY_LAST_REVIEWED,
+    summary:
+      "Added Slice 15 (Migration #45: 3 forced-RLS tables -> 84 total): air-gapped Local AI & Decision-Support Studio (SOAP draft, de-ID + MHCA exclusion gate, loopback/LAN-only Ollama router, code ranker, 5-language handout drafts, NEWS2-inspired EWS, 7-rule starter DDI, EWMA queue/stockout/TAT forecasting, allow-listed NL ops query router, AiDraftReview audit queue), unified Patient Journey timeline, Follow-Up Reminders (DEMO_NOOP), local ABDM consent ledger (DB mentalHealthExcluded=true), FHIR R4 Condition/Immunization/CarePlan upgrades, full 5-language 30-item staff nav, and fixed LAB_TECH accidental dpdp/outbox permission leak. authz-matrix expanded to 226 HTTP handlers x 8 roles.",
+    ref: "feat/reality-first-transparency",
+  },
   {
     version: "1.0.2",
     date: REALITY_LAST_REVIEWED,

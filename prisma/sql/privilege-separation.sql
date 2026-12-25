@@ -108,7 +108,10 @@ BEGIN
     "FieldDraftSubmission",
     "DataPrincipalRequest",
     "BreakGlassRequest",
-    "IntegrationOutboxEvent"
+    "IntegrationOutboxEvent",
+    "AiDraftReview",
+    "FollowUpReminder",
+    "AbdmConsentRecord"
   TO "hims_app"';
 
   -- 2) hims_app: Read + Insert + Update + Delete strictly on pre-discharge line items & rate-limit buckets

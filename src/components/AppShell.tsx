@@ -6,6 +6,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Activity,
   BedDouble,
+  BellRing,
+  Bot,
   Building2,
   CalendarClock,
   CalendarRange,
@@ -74,6 +76,8 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/lab", label: "Laboratory (LIS)", roles: ["ADMIN", "DOCTOR", "NURSE", "LAB_TECH"], icon: FlaskConical },
   { href: "/clinical/extended", label: "ICU, Vaccines & IDSP", roles: ["ADMIN", "DOCTOR", "NURSE", "LAB_TECH", "PHARMACIST"], icon: Activity },
   { href: "/field-drafts", label: "Field Draft Sync", roles: ["DOCTOR", "NURSE"], icon: ClipboardCheck },
+  { href: "/ai-studio", label: "Local AI Studio", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE", "PHARMACIST", "LAB_TECH", "BILLING_CLERK"], icon: Bot },
+  { href: "/follow-ups", label: "Follow-Ups & Consent", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE", "PRIVACY_OFFICER"], icon: BellRing },
   { href: "/hic", label: "Holistic Care", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: HeartPulse },
   { href: "/telemedicine", label: "Telemedicine", roles: ["ADMIN", "DOCTOR", "NURSE"], icon: Video },
   { href: "/portal", label: "Patient Portal", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE", "PHARMACIST", "LAB_TECH", "BILLING_CLERK"], icon: UserCheck },

@@ -74,7 +74,11 @@ export type Permission =
   | "surveillance:manage"
   | "field_drafts:write"
   | "dpdp:requests_manage"
-  | "outbox:manage";
+  | "outbox:manage"
+  | "ai:clinical_assist"
+  | "ai:ops_assist"
+  | "followups:manage"
+  | "abdm:consent_manage";
 
 export const ALL_USER_ROLES = [
   "ADMIN",
@@ -164,6 +168,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "surveillance:manage",
     "dpdp:requests_manage",
     "outbox:manage",
+    "ai:ops_assist",
+    "followups:manage",
+    "abdm:consent_manage",
   ],
   RECEPTION: [
     "dashboard:read",
@@ -190,6 +197,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "hic:referrals_manage",
     "hic:consent_write",
     "hic:group_manage",
+    "ai:ops_assist",
+    "followups:manage",
   ],
   DOCTOR: [
     "dashboard:read",
@@ -228,6 +237,10 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "clinical:icu_write",
     "surveillance:manage",
     "field_drafts:write",
+    "ai:clinical_assist",
+    "ai:ops_assist",
+    "followups:manage",
+    "abdm:consent_manage",
   ],
   NURSE: [
     "dashboard:read",
@@ -248,6 +261,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "lab:read",
     "clinical:icu_write",
     "field_drafts:write",
+    "ai:clinical_assist",
+    "followups:manage",
   ],
   PHARMACIST: [
     "dashboard:read",
@@ -257,6 +272,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "pharmacy:read",
     "pharmacy:manage",
     "pharmacy:dispense",
+    "ai:clinical_assist",
   ],
   LAB_TECH: [
     "dashboard:read",
@@ -267,8 +283,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "lab:read",
     "lab:manage",
     "surveillance:manage",
-    "dpdp:requests_manage",
-    "outbox:manage",
+    "ai:clinical_assist",
   ],
   BILLING_CLERK: [
     "dashboard:read",
@@ -280,6 +295,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "billing:write",
     "payments:record",
     "reports:read",
+    "ai:ops_assist",
   ],
   // PRIVACY_OFFICER strictly governs audit logs, DPDP request tracking & break-glass oversight.
   // NEVER grant standing clinical-record, patient-chart, billing, or MentalHealthNote read rights.
@@ -288,6 +304,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "audit:read",
     "hic:mh_grant_manage",
     "dpdp:requests_manage",
+    "abdm:consent_manage",
   ],
 };
 

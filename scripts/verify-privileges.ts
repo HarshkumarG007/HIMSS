@@ -8,8 +8,10 @@
 import { createPgPrismaClient } from "../src/lib/prisma-factory";
 
 const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
+  AbdmConsentRecord: ["INSERT", "SELECT", "UPDATE"],
   Admission: ["INSERT", "SELECT", "UPDATE"],
   ActiveMedication: ["INSERT", "SELECT", "UPDATE"],
+  AiDraftReview: ["INSERT", "SELECT", "UPDATE"],
   AmbulanceDispatch: ["INSERT", "SELECT", "UPDATE"],
   AmbulanceUnit: ["INSERT", "SELECT", "UPDATE"],
   Appointment: ["INSERT", "SELECT", "UPDATE"],
@@ -38,6 +40,7 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   Facility: ["INSERT", "SELECT", "UPDATE"],
   FacilityMembership: ["INSERT", "SELECT", "UPDATE"],
   FieldDraftSubmission: ["INSERT", "SELECT", "UPDATE"],
+  FollowUpReminder: ["INSERT", "SELECT", "UPDATE"],
   GoodsReceipt: ["INSERT", "SELECT"],
   GroupSession: ["INSERT", "SELECT", "UPDATE"],
   GroupSessionAttendee: ["INSERT", "SELECT", "UPDATE"],

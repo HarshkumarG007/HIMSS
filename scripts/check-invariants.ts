@@ -99,6 +99,9 @@ const REQUIRED_RLS_TABLES = [
   "DataPrincipalRequest",
   "BreakGlassRequest",
   "IntegrationOutboxEvent",
+  "AiDraftReview",
+  "FollowUpReminder",
+  "AbdmConsentRecord",
 ] as const;
 
 const APPEND_ONLY_TRIGGERS = [

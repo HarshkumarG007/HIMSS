@@ -11,6 +11,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { JourneyRail } from "@/components/JourneyRail";
 import { Patient360Panel } from "@/components/Patient360Panel";
 import { EhrDocumentsPanel } from "@/components/EhrDocumentsPanel";
+import { PatientJourneyPanel } from "@/components/PatientJourneyPanel";
 import { SkeletonTable } from "@/components/LoadingSkeleton";
 
 interface PatientProfileData {
@@ -521,6 +522,9 @@ export default function PatientProfilePage() {
 
       {/* Slice 4 Structured EHR Conditions, Active Medications & Versioned Documents */}
       <EhrDocumentsPanel patientId={id} />
+
+      {/* Slice 15 Unified Chronological Patient Journey (Excludes MentalHealthNote) */}
+      <PatientJourneyPanel patientId={id} />
 
       {/* Billing & Payments (Hidden from Doctor role) */}
       {role !== "DOCTOR" && (

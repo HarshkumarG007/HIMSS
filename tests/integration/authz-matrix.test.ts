@@ -193,6 +193,20 @@ import * as fhirPatientRoute from "@/app/api/interoperability/fhir/patient/[id]/
 import * as pharmacyCatalogRoute from "@/app/api/pharmacy/catalog/route";
 import * as pharmacyBatchesRoute from "@/app/api/pharmacy/batches/route";
 import * as pharmacyBatchRecallRoute from "@/app/api/pharmacy/batches/[id]/recall/route";
+import * as aiSoapDraftRoute from "@/app/api/ai/soap-draft/route";
+import * as aiCodeAssistRoute from "@/app/api/ai/code-assist/route";
+import * as aiHandoutRoute from "@/app/api/ai/handout/route";
+import * as aiEarlyWarningRoute from "@/app/api/ai/early-warning/route";
+import * as aiSafetyBriefRoute from "@/app/api/ai/safety-brief/route";
+import * as aiOpsForecastRoute from "@/app/api/ai/ops-forecast/route";
+import * as aiOpsQueryRoute from "@/app/api/ai/ops-query/route";
+import * as aiDraftsRoute from "@/app/api/ai/drafts/route";
+import * as aiDraftReviewRoute from "@/app/api/ai/drafts/[id]/review/route";
+import * as patientJourneyRoute from "@/app/api/patients/[id]/journey/route";
+import * as followUpsRoute from "@/app/api/follow-ups/route";
+import * as followUpTransitionRoute from "@/app/api/follow-ups/[id]/transition/route";
+import * as abdmConsentsRoute from "@/app/api/interoperability/abdm-consents/route";
+import * as abdmConsentRevokeRoute from "@/app/api/interoperability/abdm-consents/[id]/revoke/route";
 import * as pharmacyPoRoute from "@/app/api/pharmacy/purchase-orders/route";
 import * as pharmacyPoReceiveRoute from "@/app/api/pharmacy/purchase-orders/[id]/receive/route";
 import * as pharmacyDispensesRoute from "@/app/api/pharmacy/dispenses/route";
@@ -467,6 +481,22 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "codes/search/route.ts", method: "GET", access: "AUTH", call: () => codesSearchRoute.GET(makeReq("/api/codes/search?type=diagnosis&q=fever", "GET")) },
   { file: "metrics/route.ts", method: "GET", access: "audit:read", call: () => metricsRoute.GET() },
   { file: "openapi/route.ts", method: "GET", access: "AUTH", call: () => openapiRoute.GET() },
+  { file: "ai/soap-draft/route.ts", method: "POST", access: "ai:clinical_assist", call: () => aiSoapDraftRoute.POST(makeReq("/api/ai/soap-draft", "POST", {})) },
+  { file: "ai/code-assist/route.ts", method: "POST", access: "ai:clinical_assist", call: () => aiCodeAssistRoute.POST(makeReq("/api/ai/code-assist", "POST", {})) },
+  { file: "ai/handout/route.ts", method: "POST", access: "ai:clinical_assist", call: () => aiHandoutRoute.POST(makeReq("/api/ai/handout", "POST", {})) },
+  { file: "ai/early-warning/route.ts", method: "POST", access: "ai:clinical_assist", call: () => aiEarlyWarningRoute.POST(makeReq("/api/ai/early-warning", "POST", {})) },
+  { file: "ai/safety-brief/route.ts", method: "POST", access: "ai:clinical_assist", call: () => aiSafetyBriefRoute.POST(makeReq("/api/ai/safety-brief", "POST", {})) },
+  { file: "ai/ops-forecast/route.ts", method: "GET", access: "ai:ops_assist", call: () => aiOpsForecastRoute.GET(makeReq("/api/ai/ops-forecast?days=30", "GET")) },
+  { file: "ai/ops-query/route.ts", method: "POST", access: "ai:ops_assist", call: () => aiOpsQueryRoute.POST(makeReq("/api/ai/ops-query", "POST", {})) },
+  { file: "ai/drafts/route.ts", method: "GET", access: "AUTH", call: () => aiDraftsRoute.GET() },
+  { file: "ai/drafts/[id]/review/route.ts", method: "POST", access: "ai:clinical_assist", call: () => aiDraftReviewRoute.POST(makeReq("/api/ai/drafts/test_id/review", "POST", {}), idCtx()) },
+  { file: "patients/[id]/journey/route.ts", method: "GET", access: "patients:read", call: () => patientJourneyRoute.GET(makeReq("/api/patients/test_id/journey", "GET"), idCtx()) },
+  { file: "follow-ups/route.ts", method: "GET", access: "followups:manage", call: () => followUpsRoute.GET() },
+  { file: "follow-ups/route.ts", method: "POST", access: "followups:manage", call: () => followUpsRoute.POST(makeReq("/api/follow-ups", "POST", {})) },
+  { file: "follow-ups/[id]/transition/route.ts", method: "POST", access: "followups:manage", call: () => followUpTransitionRoute.POST(makeReq("/api/follow-ups/test_id/transition", "POST", {}), idCtx()) },
+  { file: "interoperability/abdm-consents/route.ts", method: "GET", access: "abdm:consent_manage", call: () => abdmConsentsRoute.GET() },
+  { file: "interoperability/abdm-consents/route.ts", method: "POST", access: "abdm:consent_manage", call: () => abdmConsentsRoute.POST(makeReq("/api/interoperability/abdm-consents", "POST", {})) },
+  { file: "interoperability/abdm-consents/[id]/revoke/route.ts", method: "POST", access: "abdm:consent_manage", call: () => abdmConsentRevokeRoute.POST(makeReq("/api/interoperability/abdm-consents/test_id/revoke", "POST", {}), idCtx()) },
 ];
 
 const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
@@ -617,6 +647,20 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "codes/search/route.ts": codesSearchRoute,
   "metrics/route.ts": metricsRoute,
   "openapi/route.ts": openapiRoute,
+  "ai/soap-draft/route.ts": aiSoapDraftRoute,
+  "ai/code-assist/route.ts": aiCodeAssistRoute,
+  "ai/handout/route.ts": aiHandoutRoute,
+  "ai/early-warning/route.ts": aiEarlyWarningRoute,
+  "ai/safety-brief/route.ts": aiSafetyBriefRoute,
+  "ai/ops-forecast/route.ts": aiOpsForecastRoute,
+  "ai/ops-query/route.ts": aiOpsQueryRoute,
+  "ai/drafts/route.ts": aiDraftsRoute,
+  "ai/drafts/[id]/review/route.ts": aiDraftReviewRoute,
+  "patients/[id]/journey/route.ts": patientJourneyRoute,
+  "follow-ups/route.ts": followUpsRoute,
+  "follow-ups/[id]/transition/route.ts": followUpTransitionRoute,
+  "interoperability/abdm-consents/route.ts": abdmConsentsRoute,
+  "interoperability/abdm-consents/[id]/revoke/route.ts": abdmConsentRevokeRoute,
 };
 
 function collectRouteFiles(dir: string): string[] {
@@ -737,7 +781,7 @@ const ROLE_ACTORS: Record<UserRole, AuthenticatedUser> = {
   },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (210 HTTP handlers × Unauth / 8 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (226 HTTP handlers × Unauth / 8 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -764,7 +808,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (210 HTTP handlers ×
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(210);
+    expect(matrixPairs).toHaveLength(226);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",
