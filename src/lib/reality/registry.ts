@@ -878,6 +878,13 @@ export const RELEASE_BLOCKERS: readonly ReleaseBlockerRecord[] = [
 
 export const DISCLOSURE_CHANGELOG: readonly DisclosureChangelogEntry[] = [
   {
+    version: "1.0.9",
+    date: REALITY_LAST_REVIEWED,
+    summary:
+      "Tier 1 Engineering Hardening: synced RB-10 to #50 (himss2-dev verified at 50; production untouched at 16), neutral HospitalOS — DEMO Tauri desktop branding + cargo test CI job, Playwright E2E expansion for Slices 6-17 + all 5 /print/* specimens, ISO/IEC 16388 Code 39 SVG lab accession barcode, and Migration #51 (resolve_shared_record_grant_by_hash SECURITY DEFINER RPC + POST /api/public/shared-records/redeem + /shared-record viewer with body-only tokens, timingSafeEqual, strict scope allow-list, indirect MHCA exclusion, rate limiting, no-store headers, and immediate revocation). authz-matrix expanded to 259 HTTP handlers x 8 roles.",
+    ref: "feat/reality-first-transparency",
+  },
+  {
     version: "1.0.8",
     date: REALITY_LAST_REVIEWED,
     summary:

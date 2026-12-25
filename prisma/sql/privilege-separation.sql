@@ -248,6 +248,10 @@ BEGIN
     EXECUTE 'REVOKE ALL ON FUNCTION public.resolve_queue_token_by_code(text) FROM PUBLIC, "hims_audit_reader"';
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.resolve_queue_token_by_code(text) TO "hims_app"';
   END IF;
+  IF to_regprocedure('public.resolve_shared_record_grant_by_hash(text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.resolve_shared_record_grant_by_hash(text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.resolve_shared_record_grant_by_hash(text) TO "hims_app"';
+  END IF;
   IF to_regprocedure('public.resolve_active_facility_by_code(text)') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.resolve_active_facility_by_code(text) FROM PUBLIC, "hims_audit_reader"';
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.resolve_active_facility_by_code(text) TO "hims_app"';

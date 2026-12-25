@@ -120,6 +120,7 @@ import * as queueSessionCallNextRoute from "@/app/api/queue/sessions/[id]/call-n
 import * as publicQueueCodeRoute from "@/app/api/public/queue/[code]/route";
 import * as publicQueueCancelRoute from "@/app/api/public/queue/[code]/cancel/route";
 import * as publicDisplayFacRoute from "@/app/api/public/display/[facilityCode]/route";
+import * as publicSharedRedeemRoute from "@/app/api/public/shared-records/redeem/route";
 import * as publicSlotsRoute from "@/app/api/public/slots/route";
 import * as publicGuestOtpRoute from "@/app/api/public/guest/otp/route";
 import * as publicGuestBookRoute from "@/app/api/public/guest/book/route";
@@ -349,6 +350,7 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "public/queue/[code]/route.ts", method: "GET", access: "PUBLIC", call: () => publicQueueCodeRoute.GET(makeReq("/api/public/queue/abcdefghijklmnop1234", "GET"), { params: Promise.resolve({ code: "abcdefghijklmnop1234" }) }) },
   { file: "public/queue/[code]/cancel/route.ts", method: "POST", access: "PUBLIC", call: () => publicQueueCancelRoute.POST(makeReq("/api/public/queue/abcdefghijklmnop1234/cancel", "POST"), { params: Promise.resolve({ code: "abcdefghijklmnop1234" }) }) },
   { file: "public/display/[facilityCode]/route.ts", method: "GET", access: "PUBLIC", call: () => publicDisplayFacRoute.GET(makeReq("/api/public/display/MAIN", "GET"), { params: Promise.resolve({ facilityCode: "MAIN" }) }) },
+  { file: "public/shared-records/redeem/route.ts", method: "POST", access: "PUBLIC", call: () => publicSharedRedeemRoute.POST(makeReq("/api/public/shared-records/redeem", "POST", { token: "invalid_short_token_value" })) },
   { file: "public/slots/route.ts", method: "GET", access: "PUBLIC", call: () => publicSlotsRoute.GET(makeReq("/api/public/slots?facilityCode=MAIN", "GET")) },
   { file: "public/guest/otp/route.ts", method: "POST", access: "PUBLIC", call: () => publicGuestOtpRoute.POST(makeReq("/api/public/guest/otp", "POST", {})) },
   { file: "public/guest/book/route.ts", method: "POST", access: "PUBLIC", call: () => publicGuestBookRoute.POST(makeReq("/api/public/guest/book", "POST", {})) },
@@ -598,6 +600,7 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "public/queue/[code]/route.ts": publicQueueCodeRoute,
   "public/queue/[code]/cancel/route.ts": publicQueueCancelRoute,
   "public/display/[facilityCode]/route.ts": publicDisplayFacRoute,
+  "public/shared-records/redeem/route.ts": publicSharedRedeemRoute,
   "public/slots/route.ts": publicSlotsRoute,
   "public/guest/otp/route.ts": publicGuestOtpRoute,
   "public/guest/book/route.ts": publicGuestBookRoute,
@@ -882,7 +885,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (258 HTTP handlers ×
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(258);
+    expect(matrixPairs).toHaveLength(259);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",
@@ -895,6 +898,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (258 HTTP handlers ×
       "public/queue/[code]/route.ts",
       "public/queue/[code]/cancel/route.ts",
       "public/display/[facilityCode]/route.ts",
+      "public/shared-records/redeem/route.ts",
       "public/slots/route.ts",
       "public/guest/otp/route.ts",
       "public/guest/book/route.ts",

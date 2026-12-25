@@ -26,7 +26,12 @@ export interface DeidentifyResult {
 }
 
 const MENTAL_HEALTH_REFUSAL_PATTERN =
-  /\b(?:mental\s*health\s*note|psychotherapy\s*session|mhca\s*2017|confidential\s*psychiatric\s*note|therapy\s*process\s*note)\b/i;
+  /\b(?:mental\s*health\s*note|psychotherapy\s*session|mhca\s*2017|confidential\s*psychiatric\s*note|therapy\s*process\s*note|psychiatry|psychiatric|psychotherapy)\b/i;
+
+export function isMentalHealthExcludedText(text: string | null | undefined): boolean {
+  if (!text) return false;
+  return MENTAL_HEALTH_REFUSAL_PATTERN.test(text);
+}
 
 export const AI_DEID_DISCLAIMER =
   "Automated regex de-identification is best-effort ONLY and not HIPAA Safe Harbor / DPDP anonymization certified. Do not submit real patient identifiers.";
