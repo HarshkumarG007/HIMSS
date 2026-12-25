@@ -6,6 +6,7 @@ import { requireTenantContext } from "@/lib/tenant";
 import { PrintAccessDenied } from "@/components/PrintAccessDenied";
 import { PrintToolbar } from "@/components/PrintToolbar";
 import { PrintSpecimenStamp } from "@/components/reality/PrintSpecimenStamp";
+import { LabAccessionBarcode } from "@/components/LabAccessionBarcode";
 import { formatDateTime } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -63,10 +64,13 @@ export default async function PrintLabReportPage({
       />
       <article className="print-sheet mx-auto max-w-3xl rounded-xl border border-slate-300 bg-white p-8 text-slate-900 shadow-sm">
         <PrintSpecimenStamp docType="LAB_REPORT" generatedAt={printedAt} position="top" />
-        <header className="border-b-2 border-teal-700 pb-4">
-        <p className="text-xs font-semibold uppercase tracking-wide text-teal-700">{order.facility.name} ({order.facility.code})</p>
-        <h1 className="text-2xl font-bold">Diagnostic Laboratory Report</h1>
-        <p className="text-xs text-slate-600">Accession: {order.accessionNumber} · Status: {order.status} · Priority: {order.priority}</p>
+        <header className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-teal-700 pb-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-teal-700">{order.facility.name} ({order.facility.code})</p>
+          <h1 className="text-2xl font-bold">Diagnostic Laboratory Report</h1>
+          <p className="text-xs text-slate-600">Accession: {order.accessionNumber} · Status: {order.status} · Priority: {order.priority}</p>
+        </div>
+        <LabAccessionBarcode accessionNumber={order.accessionNumber} />
       </header>
       <section className="mt-4 grid grid-cols-2 gap-4 rounded-lg border border-slate-200 p-4 text-sm">
         <div>
