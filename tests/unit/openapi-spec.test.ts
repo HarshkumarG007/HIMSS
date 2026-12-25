@@ -80,4 +80,18 @@ describe("OpenAPI 3.1 complete route parity", () => {
       }
     }
   });
+
+  it("keeps static docs/openapi.yaml synced with buildOpenApiSpec() (182 paths, zero stale title)", () => {
+    const yamlPath = path.join(process.cwd(), "docs", "openapi.yaml");
+    const yamlText = fs.readFileSync(yamlPath, "utf8");
+    const spec = buildOpenApiSpec();
+
+    expect(yamlText).toContain('openapi: "3.1.0"');
+    expect(yamlText).toContain('title: "HospitalOS — DEMO REST API"');
+    expect(yamlText).not.toContain("title: HIMSS Portal REST API");
+
+    const yamlPaths = [...yamlText.matchAll(/^  "(\/api\/[^"]+)":\s*$/gm)].map((m) => m[1]).sort();
+    const specPaths = Object.keys(spec.paths).sort();
+    expect(yamlPaths).toEqual(specPaths);
+  });
 });

@@ -687,3 +687,14 @@ Closed the sole remaining `PARTIAL` High finding **`E-H09`** (`6 files changed, 
   - Live catalog verification (`br-lucky-queen-avvzdh6e`): `applied_count=51`, `force_rls_tables=96` (`99` total public tables), `hims_app_bypassrls=false`, `prosecdef=true`, `proconfig=["search_path=public, pg_temp"]`, `app_exec=true`, `reader_exec=false`, `public_exec=false`, `invalid_probe_rows=0`, `zero_hash_probe_rows=0`.
   - Neon `production` (`br-snowy-mountain-avv99u0g`) verified untouched at `16` migrations (`20261219030000_prevent_audit_seq_rewind`).
 - **Footprint (`bcbae48`):** `51` SQL migrations · `98` Prisma models · `96` `FORCE RLS` · `33` triggers · `25` append-only · `183` `route.ts` files / `259` HTTP handler entries × `8` roles · `40` domain services · `73/73` Vitest (`325/325` tests) · `34` PG test files · `REALITY FIRST v1.0.10`.
+
+---
+
+## 25. Tier 2 Hardening, PR `#15` Merge (`v0.6.0-tier2-prototype`) & `docs/openapi.yaml` Parity Sync (`2026-12-26 IST`)
+
+- **Stale Release Gate Rejected:** On `main` run [`51852362250`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51852362250) (`bcbae48`), the waiting `production` / `release` review gate was **rejected** (never approved) with hold note.
+- **PR `#15` (`feat/tier2-hardening` @ `cbbc2c4` → `main`):**
+  - Pre-merge CI run [`51854109609`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51854109609): `verify` **success**, `pg-verify` **success**, `browser-verify` **success**, `onprem-docker-verify` **success**, `tauri-rust-verify` **success** (`pg-staging`/`release` skipped).
+  - Merged via **Create a merge commit** → **`675acdce26ef9017c0c9f3fd9edd4dd0144690bb`** (parents `bcbae48` and `cbbc2c4`, empty diff vs `cbbc2c4`), pushed annotated tag **`v0.6.0-tier2-prototype`**, deleted `feat/tier2-hardening` (remote + local). Repository: **`2` branches** (`main` @ `675acdc`, `release/production` @ `06c03ca`) and **`8` tags**.
+- **Scope (`v0.6.0` + `v1.0.11` sync):** SHA-256 export integrity headers (ASCII-safe), complete OpenAPI 3.1 (`182` non-catchall routes / `254` ops) + generated static `docs/openapi.yaml` drift test, persistent AES-256-GCM ciphertext-only IndexedDB field draft vault, 5-language public patient access (`EN`/`HI`/`MR`/`BN`/`TA` draft translations), and `README.md` sync. Zero DB migrations (`himss2-dev` at `51`; Neon `production` untouched at `16`).
+- **Footprint (`675acdc`):** `77/77` Vitest (`335/335` tests) · `34` PG test files · `183` `route.ts` / `259` HTTP handlers × `8` roles · `40` domain services · `0` legacy UI `HIMSS` labels · `REALITY FIRST v1.0.11`.
