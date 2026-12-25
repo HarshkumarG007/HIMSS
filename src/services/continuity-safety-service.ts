@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
   ClinicalAlertSeverity,
   ClinicalAlertStatus,
@@ -5,7 +6,8 @@ import type {
   Prisma,
 } from "@/generated/prisma/client";
 import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
-import { conflict, notFound } from "@/lib/errors";
+import { badRequest, conflict, notFound } from "@/lib/errors";
+import { isDemoExternalDispatchBlocked } from "@/lib/reality/demo-enforcement";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
 import { requireTenantContext } from "@/lib/tenant";
 import {
@@ -15,6 +17,53 @@ import {
   type ProCheckInInput,
 } from "@/lib/continuity-safety";
 import { assertDoctorPatientCareRelationship } from "./clinical-safety-service";
+
+export function computeClinicalAlertRequestHash(input: {
+  patientId: string;
+  sourceKind: string;
+  sourceEntityId?: string | null;
+  severity: string;
+  code: string;
+  message: string;
+}): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        patientId: input.patientId,
+        sourceKind: input.sourceKind,
+        sourceEntityId: input.sourceEntityId ?? null,
+        severity: input.severity,
+        code: input.code.trim(),
+        message: input.message.trim(),
+      })
+    )
+    .digest("hex");
+}
+
+function isUniqueConstraintError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { code?: string; message?: string };
+  return e.code === "P2002" || (typeof e.message === "string" && e.message.includes("23505"));
+}
+
+async function assertValidFacilityOwner(
+  tx: Prisma.TransactionClient,
+  tenant: { organizationId: string; facilityId: string },
+  ownerUserId: string
+): Promise<void> {
+  const member = await tx.facilityMembership.findFirst({
+    where: {
+      userId: ownerUserId,
+      organizationId: tenant.organizationId,
+      facilityId: tenant.facilityId,
+      active: true,
+    },
+    select: { id: true },
+  });
+  if (!member) {
+    throw badRequest("Assigned escalation owner must be an active member of this facility.");
+  }
+}
 
 export async function listClinicalAlerts(actor: AuthenticatedUser) {
   const verified = assertPermission(actor, "clinical:alerts_manage");
@@ -30,13 +79,20 @@ export async function listClinicalAlerts(actor: AuthenticatedUser) {
         createdBy: { select: { name: true, role: true } },
         owner: { select: { id: true, name: true, role: true } },
         acknowledgedBy: { select: { name: true, role: true } },
+        events: {
+          orderBy: { createdAt: "asc" },
+          include: { actor: { select: { name: true, role: true } } },
+        },
       },
     });
     const openCount = alerts.filter((a) => a.status === "OPEN" || a.status === "ESCALATED").length;
     const criticalOpenCount = alerts.filter(
       (a) => (a.status === "OPEN" || a.status === "ESCALATED") && a.severity === "CRITICAL"
     ).length;
-    return { alerts, openCount, criticalOpenCount };
+    const unassignedOpenCount = alerts.filter(
+      (a) => (a.status === "OPEN" || a.status === "ESCALATED") && !a.ownerUserId
+    ).length;
+    return { alerts, openCount, criticalOpenCount, unassignedOpenCount };
   });
 }
 
@@ -50,67 +106,151 @@ export async function createClinicalAlert(
     message: string;
     ownerUserId?: string | null;
     slaMinutes?: number;
+    idempotencyKey?: string;
   },
   actor: AuthenticatedUser
 ) {
   const verified = assertPermission(actor, "clinical:alerts_manage");
   const tenant = requireTenantContext(verified);
+  const idemKey = input.idempotencyKey?.trim() || null;
+  const requestHash = computeClinicalAlertRequestHash(input);
 
-  return withTenantTransaction(tenant, async (tx) => {
-    await assertDoctorPatientCareRelationship(tx, verified, tenant, input.patientId);
-    const patient = await tx.patient.findFirst({
-      where: { id: input.patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
-      select: { id: true },
-    });
-    if (!patient) throw notFound("Patient not found in active facility");
+  const runCreate = () =>
+    withTenantTransaction(tenant, async (tx) => {
+      await assertDoctorPatientCareRelationship(tx, verified, tenant, input.patientId);
+      const patient = await tx.patient.findFirst({
+        where: { id: input.patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
+        select: { id: true },
+      });
+      if (!patient) throw notFound("Patient not found in active facility");
 
-    const slaDueAt =
-      input.slaMinutes && input.slaMinutes > 0
-        ? new Date(Date.now() + input.slaMinutes * 60_000)
-        : input.severity === "CRITICAL"
-          ? new Date(Date.now() + 30 * 60_000)
-          : new Date(Date.now() + 240 * 60_000);
+      if (input.ownerUserId) {
+        await assertValidFacilityOwner(tx, tenant, input.ownerUserId);
+      }
 
-    const alert = await tx.clinicalAlert.create({
-      data: {
-        organizationId: tenant.organizationId,
-        facilityId: tenant.facilityId,
-        patientId: input.patientId,
-        sourceKind: input.sourceKind,
-        sourceEntityId: input.sourceEntityId ?? null,
-        severity: input.severity,
-        code: input.code.trim(),
-        message: input.message.trim(),
-        ownerUserId: input.ownerUserId ?? null,
-        slaDueAt,
-        createdById: verified.id,
-      },
-      include: { patient: { select: { id: true, uhid: true, fullName: true } } },
-    });
+      if (idemKey) {
+        const existing = await tx.clinicalAlert.findFirst({
+          where: {
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            idempotencyKey: idemKey,
+          },
+          include: { patient: { select: { id: true, uhid: true, fullName: true } } },
+        });
+        if (existing) {
+          if (existing.requestHash !== requestHash) {
+            throw conflict(
+              "Idempotency key was already used with a different alert payload.",
+              "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH"
+            );
+          }
+          return { alert: existing, idempotentReplay: true };
+        }
+      }
 
-    await tx.auditLog.create({
-      data: {
-        organizationId: tenant.organizationId,
-        facilityId: tenant.facilityId,
-        actorUserId: verified.id,
-        action: "CLINICAL_ALERT_CREATED",
-        entityType: "ClinicalAlert",
-        entityId: alert.id,
-        details: {
+      const slaDueAt =
+        input.slaMinutes && input.slaMinutes > 0
+          ? new Date(Date.now() + input.slaMinutes * 60_000)
+          : input.severity === "CRITICAL"
+            ? new Date(Date.now() + 30 * 60_000)
+            : new Date(Date.now() + 240 * 60_000);
+
+      const alert = await tx.clinicalAlert.create({
+        data: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
           patientId: input.patientId,
           sourceKind: input.sourceKind,
+          sourceEntityId: input.sourceEntityId ?? null,
           severity: input.severity,
           code: input.code.trim(),
+          message: input.message.trim(),
+          idempotencyKey: idemKey,
+          requestHash,
+          version: 1,
+          ownerUserId: input.ownerUserId ?? null,
+          slaDueAt,
+          createdById: verified.id,
         },
-      },
+        include: { patient: { select: { id: true, uhid: true, fullName: true } } },
+      });
+
+      await tx.clinicalAlertEvent.create({
+        data: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+          alertId: alert.id,
+          eventType: "CREATED",
+          fromStatus: null,
+          toStatus: "OPEN",
+          note: input.message.trim(),
+          metadataJson: {
+            sourceKind: input.sourceKind,
+            severity: input.severity,
+            code: input.code.trim(),
+            ownerQueue: input.ownerUserId ? "ASSIGNED" : "UNASSIGNED_CLINICAL_MONITOR",
+          } as Prisma.InputJsonValue,
+          actorUserId: verified.id,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+          actorUserId: verified.id,
+          action: "CLINICAL_ALERT_CREATED",
+          entityType: "ClinicalAlert",
+          entityId: alert.id,
+          details: {
+            patientId: input.patientId,
+            sourceKind: input.sourceKind,
+            severity: input.severity,
+            code: input.code.trim(),
+            hasIdempotencyKey: Boolean(idemKey),
+          },
+        },
+      });
+
+      return { alert, idempotentReplay: false };
     });
-    return alert;
-  });
+
+  try {
+    return await runCreate();
+  } catch (err) {
+    // Handle concurrent duplicate-key race cleanly after transaction rollback
+    if (idemKey && isUniqueConstraintError(err)) {
+      const winner = await withTenantRead(tenant, (tx) =>
+        tx.clinicalAlert.findFirst({
+          where: {
+            organizationId: tenant.organizationId,
+            facilityId: tenant.facilityId,
+            idempotencyKey: idemKey,
+          },
+          include: { patient: { select: { id: true, uhid: true, fullName: true } } },
+        })
+      );
+      if (winner) {
+        if (winner.requestHash !== requestHash) {
+          throw conflict(
+            "Idempotency key was already used with a different alert payload.",
+            "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH"
+          );
+        }
+        return { alert: winner, idempotentReplay: true };
+      }
+    }
+    throw err;
+  }
 }
 
 export async function acknowledgeClinicalAlert(
   id: string,
-  input: { action: "ACKNOWLEDGED" | "DISMISSED"; acknowledgementNote: string },
+  input: {
+    action: "ACKNOWLEDGED" | "DISMISSED";
+    expectedVersion: number;
+    acknowledgementNote: string;
+  },
   actor: AuthenticatedUser
 ) {
   const verified = assertPermission(actor, "clinical:alerts_manage");
@@ -119,27 +259,55 @@ export async function acknowledgeClinicalAlert(
   return withTenantTransaction(tenant, async (tx) => {
     const existing = await tx.clinicalAlert.findFirst({
       where: { id, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
-      select: { id: true, patientId: true, status: true, severity: true },
+      select: { id: true, patientId: true, status: true, severity: true, version: true },
     });
     if (!existing) throw notFound("Clinical alert not found");
     await assertDoctorPatientCareRelationship(tx, verified, tenant, existing.patientId);
     if (existing.status === "ACKNOWLEDGED" || existing.status === "DISMISSED") {
       throw conflict("Clinical alert is already closed.", "ALERT_ALREADY_CLOSED");
     }
+    if (existing.version !== input.expectedVersion) {
+      throw conflict(
+        `Stale alert version (expected ${input.expectedVersion}, current ${existing.version}). Reload before acting.`,
+        "STALE_ALERT_VERSION"
+      );
+    }
 
     const now = new Date();
     const cas = await tx.clinicalAlert.updateMany({
-      where: { id, status: { in: ["OPEN", "ESCALATED"] } },
+      where: {
+        id,
+        version: input.expectedVersion,
+        status: { in: ["OPEN", "ESCALATED"] },
+      },
       data: {
         status: input.action as ClinicalAlertStatus,
+        version: { increment: 1 },
         acknowledgedById: verified.id,
         acknowledgedAt: now,
         acknowledgementNote: input.acknowledgementNote.trim(),
       },
     });
     if (cas.count !== 1) {
-      throw conflict("Clinical alert was updated concurrently; please refresh.", "CONCURRENT_MODIFICATION");
+      throw conflict(
+        "Clinical alert was modified concurrently by another clinician; please refresh.",
+        "CONCURRENT_MODIFICATION"
+      );
     }
+
+    await tx.clinicalAlertEvent.create({
+      data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        alertId: id,
+        eventType: input.action,
+        fromStatus: existing.status,
+        toStatus: input.action,
+        note: input.acknowledgementNote.trim(),
+        metadataJson: { expectedVersion: input.expectedVersion } as Prisma.InputJsonValue,
+        actorUserId: verified.id,
+      },
+    });
 
     await tx.auditLog.create({
       data: {
@@ -153,20 +321,25 @@ export async function acknowledgeClinicalAlert(
           patientId: existing.patientId,
           severity: existing.severity,
           action: input.action,
+          newVersion: input.expectedVersion + 1,
         },
       },
     });
 
     return tx.clinicalAlert.findFirstOrThrow({
       where: { id },
-      select: { id: true, status: true, acknowledgedAt: true, acknowledgementNote: true },
+      select: { id: true, status: true, version: true, acknowledgedAt: true, acknowledgementNote: true },
     });
   });
 }
 
 export async function escalateClinicalAlert(
   id: string,
-  input: { ownerUserId?: string | null; escalationNote: string },
+  input: {
+    expectedVersion: number;
+    ownerUserId?: string | null;
+    escalationNote: string;
+  },
   actor: AuthenticatedUser
 ) {
   const verified = assertPermission(actor, "clinical:alerts_manage");
@@ -175,22 +348,58 @@ export async function escalateClinicalAlert(
   return withTenantTransaction(tenant, async (tx) => {
     const existing = await tx.clinicalAlert.findFirst({
       where: { id, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
-      select: { id: true, patientId: true, status: true },
+      select: { id: true, patientId: true, status: true, version: true },
     });
     if (!existing) throw notFound("Clinical alert not found");
     await assertDoctorPatientCareRelationship(tx, verified, tenant, existing.patientId);
     if (existing.status === "ACKNOWLEDGED" || existing.status === "DISMISSED") {
       throw conflict("Cannot escalate an already closed alert.", "ALERT_ALREADY_CLOSED");
     }
+    if (existing.version !== input.expectedVersion) {
+      throw conflict(
+        `Stale alert version (expected ${input.expectedVersion}, current ${existing.version}). Reload before escalating.`,
+        "STALE_ALERT_VERSION"
+      );
+    }
+    if (input.ownerUserId) {
+      await assertValidFacilityOwner(tx, tenant, input.ownerUserId);
+    }
 
-    const updated = await tx.clinicalAlert.update({
-      where: { id },
+    const cas = await tx.clinicalAlert.updateMany({
+      where: {
+        id,
+        version: input.expectedVersion,
+        status: { in: ["OPEN", "ESCALATED"] },
+      },
       data: {
         status: "ESCALATED",
+        version: { increment: 1 },
         ...(input.ownerUserId !== undefined ? { ownerUserId: input.ownerUserId } : {}),
         escalationNote: input.escalationNote.trim(),
       },
-      select: { id: true, status: true, ownerUserId: true, escalationNote: true },
+    });
+    if (cas.count !== 1) {
+      throw conflict(
+        "Clinical alert was modified concurrently by another clinician; please refresh.",
+        "CONCURRENT_MODIFICATION"
+      );
+    }
+
+    await tx.clinicalAlertEvent.create({
+      data: {
+        organizationId: tenant.organizationId,
+        facilityId: tenant.facilityId,
+        alertId: id,
+        eventType: "ESCALATED",
+        fromStatus: existing.status,
+        toStatus: "ESCALATED",
+        note: input.escalationNote.trim(),
+        metadataJson: {
+          expectedVersion: input.expectedVersion,
+          ...(input.ownerUserId ? { assignedOwnerUserId: input.ownerUserId } : {}),
+        } as Prisma.InputJsonValue,
+        actorUserId: verified.id,
+      },
     });
 
     await tx.auditLog.create({
@@ -201,10 +410,14 @@ export async function escalateClinicalAlert(
         action: "CLINICAL_ALERT_ESCALATED",
         entityType: "ClinicalAlert",
         entityId: id,
-        details: { patientId: existing.patientId },
+        details: { patientId: existing.patientId, newVersion: input.expectedVersion + 1 },
       },
     });
-    return updated;
+
+    return tx.clinicalAlert.findFirstOrThrow({
+      where: { id },
+      select: { id: true, status: true, version: true, ownerUserId: true, escalationNote: true },
+    });
   });
 }
 
@@ -219,7 +432,7 @@ export async function listPatientMedReconciliations(
     await assertDoctorPatientCareRelationship(tx, verified, tenant, patientId);
     const items = await tx.medicationReconciliation.findMany({
       where: { patientId, organizationId: tenant.organizationId, facilityId: tenant.facilityId },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ version: "desc" }, { createdAt: "desc" }],
       take: 30,
       include: {
         authoredBy: { select: { name: true, role: true } },
@@ -234,6 +447,7 @@ export async function createPatientMedReconciliation(
   patientId: string,
   input: {
     stage: MedRecStage;
+    supersedesMedRecId?: string | null;
     homeMeds: Array<{ name: string; dose: string; status: string }>;
     discrepancyNotes?: string | null;
     signNow?: boolean;
@@ -258,6 +472,23 @@ export async function createPatientMedReconciliation(
     ]);
     if (!patient) throw notFound("Patient not found in active facility");
 
+    let nextVersion = 1;
+    let supersedesId: string | null = null;
+    if (input.supersedesMedRecId) {
+      const prior = await tx.medicationReconciliation.findFirst({
+        where: {
+          id: input.supersedesMedRecId,
+          patientId,
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+        },
+        select: { id: true, version: true, status: true },
+      });
+      if (!prior) throw notFound("Prior medication reconciliation record not found");
+      nextVersion = prior.version + 1;
+      supersedesId = prior.id;
+    }
+
     const signedNow = Boolean(input.signNow && verified.role === "DOCTOR");
     const rec = await tx.medicationReconciliation.create({
       data: {
@@ -265,6 +496,8 @@ export async function createPatientMedReconciliation(
         facilityId: tenant.facilityId,
         patientId,
         stage: input.stage,
+        version: nextVersion,
+        supersedesMedRecId: supersedesId,
         status: signedNow ? "SIGNED" : "DRAFT",
         homeMedsJson: input.homeMeds as Prisma.InputJsonValue,
         activeMedsSnapshotJson: activeMeds as unknown as Prisma.InputJsonValue,
@@ -279,10 +512,18 @@ export async function createPatientMedReconciliation(
         organizationId: tenant.organizationId,
         facilityId: tenant.facilityId,
         actorUserId: verified.id,
-        action: "MEDICATION_RECONCILIATION_RECORDED",
+        action: supersedesId
+          ? "MEDICATION_RECONCILIATION_AMENDED"
+          : "MEDICATION_RECONCILIATION_RECORDED",
         entityType: "MedicationReconciliation",
         entityId: rec.id,
-        details: { patientId, stage: input.stage, status: rec.status },
+        details: {
+          patientId,
+          stage: input.stage,
+          version: nextVersion,
+          supersedesMedRecId: supersedesId,
+          status: rec.status,
+        },
       },
     });
     return rec;
@@ -308,12 +549,17 @@ export async function listPatientReportedOutcomes(actor: AuthenticatedUser) {
 }
 
 export async function recordPatientReportedOutcome(
-  input: ProCheckInInput & { patientId: string; freeTextNote?: string | null },
+  input: ProCheckInInput & {
+    patientId: string;
+    ownerUserId?: string | null;
+    freeTextNote?: string | null;
+  },
   actor: AuthenticatedUser
 ) {
   const verified = assertPermission(actor, "continuity:manage");
   const tenant = requireTenantContext(verified);
   const redFlag = evaluateProRedFlags(input);
+  const demoBlocked = isDemoExternalDispatchBlocked();
 
   return withTenantTransaction(tenant, async (tx) => {
     await assertDoctorPatientCareRelationship(tx, verified, tenant, input.patientId);
@@ -323,29 +569,11 @@ export async function recordPatientReportedOutcome(
     });
     if (!patient) throw notFound("Patient not found in active facility");
 
-    let linkedAlertId: string | null = null;
-    if (redFlag.escalationTriggered && redFlag.severity && redFlag.code) {
-      const alert = await tx.clinicalAlert.create({
-        data: {
-          organizationId: tenant.organizationId,
-          facilityId: tenant.facilityId,
-          patientId: input.patientId,
-          sourceKind: "PRO_RED_FLAG",
-          severity: redFlag.severity,
-          code: redFlag.code,
-          message: redFlag.reasons.join(" "),
-          slaDueAt:
-            redFlag.severity === "CRITICAL"
-              ? new Date(Date.now() + 30 * 60_000)
-              : new Date(Date.now() + 240 * 60_000),
-          createdById: verified.id,
-        },
-        select: { id: true },
-      });
-      linkedAlertId = alert.id;
+    if (input.ownerUserId) {
+      await assertValidFacilityOwner(tx, tenant, input.ownerUserId);
     }
 
-    const outcome = await tx.patientReportedOutcome.create({
+    const createdOutcome = await tx.patientReportedOutcome.create({
       data: {
         organizationId: tenant.organizationId,
         facilityId: tenant.facilityId,
@@ -357,11 +585,98 @@ export async function recordPatientReportedOutcome(
         medAdherence: input.medAdherence,
         freeTextNote: input.freeTextNote?.trim() || null,
         escalationTriggered: redFlag.escalationTriggered,
-        linkedAlertId,
         recordedById: verified.id,
       },
       include: { patient: { select: { id: true, uhid: true, fullName: true } } },
     });
+
+    let linkedAlertId: string | null = null;
+    let notificationOutboxStatus: string | null = null;
+    let ownerQueue: "ASSIGNED" | "UNASSIGNED_CLINICAL_MONITOR" | null = null;
+
+    if (redFlag.escalationTriggered && redFlag.severity && redFlag.code) {
+      const msg = redFlag.reasons.join(" ");
+      const alertIdemKey = `pro-alert-${createdOutcome.id}`;
+      const requestHash = computeClinicalAlertRequestHash({
+        patientId: input.patientId,
+        sourceKind: "PRO_RED_FLAG",
+        sourceEntityId: createdOutcome.id,
+        severity: redFlag.severity,
+        code: redFlag.code,
+        message: msg,
+      });
+
+      const alert = await tx.clinicalAlert.create({
+        data: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+          patientId: input.patientId,
+          sourceKind: "PRO_RED_FLAG",
+          sourceEntityId: createdOutcome.id,
+          severity: redFlag.severity,
+          code: redFlag.code,
+          message: msg,
+          idempotencyKey: alertIdemKey,
+          requestHash,
+          version: 1,
+          ownerUserId: input.ownerUserId ?? null,
+          slaDueAt:
+            redFlag.severity === "CRITICAL"
+              ? new Date(Date.now() + 30 * 60_000)
+              : new Date(Date.now() + 240 * 60_000),
+          createdById: verified.id,
+        },
+        select: { id: true },
+      });
+      linkedAlertId = alert.id;
+      ownerQueue = input.ownerUserId ? "ASSIGNED" : "UNASSIGNED_CLINICAL_MONITOR";
+
+      await tx.clinicalAlertEvent.create({
+        data: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+          alertId: alert.id,
+          eventType: "CREATED",
+          fromStatus: null,
+          toStatus: "OPEN",
+          note: msg,
+          metadataJson: {
+            sourceOutcomeId: createdOutcome.id,
+            ownerQueue,
+            severity: redFlag.severity,
+          } as Prisma.InputJsonValue,
+          actorUserId: verified.id,
+        },
+      });
+
+      const outboxStatus = demoBlocked ? "DEMO_NOOP" : "PENDING";
+      await tx.integrationOutboxEvent.create({
+        data: {
+          organizationId: tenant.organizationId,
+          facilityId: tenant.facilityId,
+          adapter: "CLINICAL_ALERT_NOTIFY",
+          eventType: "PRO_RED_FLAG_ESCALATION",
+          entityType: "ClinicalAlert",
+          entityId: alert.id,
+          idempotencyKey: `pro-notify-${createdOutcome.id}`,
+          payloadJson: {
+            alertId: alert.id,
+            outcomeId: createdOutcome.id,
+            severity: redFlag.severity,
+            ownerQueue,
+            externalSmsOrWhatsAppSent: false,
+          } as Prisma.InputJsonValue,
+          status: outboxStatus,
+          lastError: demoBlocked ? "Blocked by demo/preview external dispatch guard (DEMO_NOOP)." : null,
+        },
+      });
+      notificationOutboxStatus = outboxStatus;
+
+      await tx.patientReportedOutcome.update({
+        where: { id: createdOutcome.id },
+        data: { linkedAlertId: alert.id },
+      });
+    }
 
     await tx.auditLog.create({
       data: {
@@ -372,16 +687,24 @@ export async function recordPatientReportedOutcome(
           ? "PRO_CHECKIN_ESCALATED"
           : "PRO_CHECKIN_RECORDED",
         entityType: "PatientReportedOutcome",
-        entityId: outcome.id,
+        entityId: createdOutcome.id,
         details: {
           patientId: input.patientId,
           escalationTriggered: redFlag.escalationTriggered,
           linkedAlertId,
+          ownerQueue,
+          notificationOutboxStatus,
         },
       },
     });
 
-    return { outcome, redFlag, linkedAlertId };
+    return {
+      outcome: { ...createdOutcome, linkedAlertId },
+      redFlag,
+      linkedAlertId,
+      ownerQueue,
+      notificationOutboxStatus,
+    };
   });
 }
 

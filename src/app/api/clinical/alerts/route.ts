@@ -19,7 +19,8 @@ export async function POST(request: NextRequest) {
   try {
     const actor = await requirePermission("clinical:alerts_manage");
     const parsed = createClinicalAlertSchema.parse(await readJsonBody(request));
-    return created(await createClinicalAlert(parsed, actor));
+    const res = await createClinicalAlert(parsed, actor);
+    return res.idempotentReplay ? ok(res) : created(res);
   } catch (error) {
     return handleApiError(error);
   }

@@ -147,7 +147,8 @@ BEGIN
     "PharmacyDispense",
     "LabResult",
     "IcuFlowsheetEntry",
-    "ImmunizationRecord"
+    "ImmunizationRecord",
+    "ClinicalAlertEvent"
   TO "hims_app"';
 
   IF to_regprocedure('public.canonicalize_jsonb(jsonb)') IS NOT NULL THEN
@@ -158,6 +159,12 @@ BEGIN
   END IF;
   IF to_regprocedure('public.audit_log_purge_sync()') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.audit_log_purge_sync() FROM PUBLIC, "hims_app", "hims_audit_reader"';
+  END IF;
+  IF to_regprocedure('public.prevent_signed_medrec_mutation()') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.prevent_signed_medrec_mutation() FROM PUBLIC, "hims_app", "hims_audit_reader"';
+  END IF;
+  IF to_regprocedure('public.enforce_clinical_alert_lifecycle()') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.enforce_clinical_alert_lifecycle() FROM PUBLIC, "hims_app", "hims_audit_reader"';
   END IF;
 
   -- _prisma_migrations & AuditChainState remain completely inaccessible (0 grants) to both runtime & audit_reader

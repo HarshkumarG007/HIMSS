@@ -31,6 +31,7 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   CareService: ["INSERT", "SELECT", "UPDATE"],
   CashDrawerShift: ["INSERT", "SELECT", "UPDATE"],
   ClinicalAlert: ["INSERT", "SELECT", "UPDATE"],
+  ClinicalAlertEvent: ["INSERT", "SELECT"],
   Consultation: ["INSERT", "SELECT"],
   ConsultationAmendment: ["INSERT", "SELECT"],
   DataPrincipalRequest: ["INSERT", "SELECT", "UPDATE"],

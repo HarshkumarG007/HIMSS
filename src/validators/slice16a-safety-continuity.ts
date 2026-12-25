@@ -10,18 +10,21 @@ export const createClinicalAlertSchema = z
     message: z.string().trim().min(5).max(1000),
     ownerUserId: z.string().min(4).max(64).optional().nullable(),
     slaMinutes: z.number().int().min(5).max(1440).optional(),
+    idempotencyKey: z.string().trim().min(8).max(120).optional(),
   })
   .strict();
 
 export const acknowledgeClinicalAlertSchema = z
   .object({
     action: z.enum(["ACKNOWLEDGED", "DISMISSED"]),
+    expectedVersion: z.number().int().min(1),
     acknowledgementNote: z.string().trim().min(5).max(1000),
   })
   .strict();
 
 export const escalateClinicalAlertSchema = z
   .object({
+    expectedVersion: z.number().int().min(1),
     ownerUserId: z.string().min(4).max(64).optional().nullable(),
     escalationNote: z.string().trim().min(5).max(500),
   })
@@ -30,6 +33,7 @@ export const escalateClinicalAlertSchema = z
 export const createMedRecSchema = z
   .object({
     stage: z.enum(["OPD_REVIEW", "ADMISSION", "TRANSFER", "DISCHARGE"]),
+    supersedesMedRecId: z.string().min(4).max(64).optional().nullable(),
     homeMeds: z
       .array(
         z.object({
@@ -52,6 +56,7 @@ export const createProOutcomeSchema = z
     breathingDifficulty: z.boolean().default(false),
     woundConcern: z.boolean().default(false),
     medAdherence: z.enum(["AS_PRESCRIBED", "MISSED_DOSES", "STOPPED"]).default("AS_PRESCRIBED"),
+    ownerUserId: z.string().min(4).max(64).optional().nullable(),
     freeTextNote: z.string().trim().max(1000).optional().nullable(),
   })
   .strict();

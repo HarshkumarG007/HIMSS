@@ -785,6 +785,13 @@ export const RELEASE_BLOCKERS: readonly ReleaseBlockerRecord[] = [
 
 export const DISCLOSURE_CHANGELOG: readonly DisclosureChangelogEntry[] = [
   {
+    version: "1.0.5",
+    date: REALITY_LAST_REVIEWED,
+    summary:
+      "Hardened Slice 16A via additive Migration #47 (90 models, 88 FORCE RLS, 29 triggers, 24 append-only): ClinicalAlert idempotencyKey + requestHash unique index, version-based optimistic concurrency CAS on acknowledge & escalate, PostgreSQL lifecycle trigger blocking closed/escalated regressions, MedicationReconciliation SIGNED immutability trigger + versioned amendment chain, append-only ClinicalAlertEvent trail created transactionally, explicit PRO owner validation & monitored UNASSIGNED_CLINICAL_MONITOR queue, and linked IntegrationOutboxEvent (DEMO_NOOP). Added real PG 18 suite tests/pg/slice16a-hardening.pg.test.ts.",
+    ref: "feat/reality-first-transparency",
+  },
+  {
     version: "1.0.4",
     date: REALITY_LAST_REVIEWED,
     summary:

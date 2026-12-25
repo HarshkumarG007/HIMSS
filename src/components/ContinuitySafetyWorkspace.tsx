@@ -13,6 +13,16 @@ import { useDashboardUser } from "./DashboardAuthProvider";
 import { formatDateTime } from "@/lib/format";
 import { StatusBadge } from "./StatusBadge";
 
+interface AlertEventRow {
+  id: string;
+  eventType: string;
+  fromStatus: string | null;
+  toStatus: string;
+  note: string | null;
+  createdAt: string;
+  actor: { name: string; role: string };
+}
+
 interface AlertRow {
   id: string;
   sourceKind: string;
@@ -20,11 +30,14 @@ interface AlertRow {
   code: string;
   message: string;
   status: string;
+  version: number;
+  owner: { id: string; name: string; role: string } | null;
   escalationNote: string | null;
   acknowledgementNote: string | null;
   slaDueAt: string | null;
   createdAt: string;
   patient: { id: string; uhid: string; fullName: string };
+  events: AlertEventRow[];
 }
 
 interface ContinuityRow {
@@ -103,17 +116,21 @@ export function ContinuitySafetyWorkspace() {
     loadAll();
   }, [loadAll]);
 
-  async function handleAck(id: string, action: "ACKNOWLEDGED" | "DISMISSED") {
-    const note = (ackNotes[id] ?? "").trim();
+  async function handleAck(alert: AlertRow, action: "ACKNOWLEDGED" | "DISMISSED") {
+    const note = (ackNotes[alert.id] ?? "").trim();
     if (note.length < 5) {
       setError("Enter an acknowledgement note (>= 5 characters) before closing this alert.");
       return;
     }
     setError(null);
     try {
-      await apiFetch(`/api/clinical/alerts/${id}/acknowledge`, {
+      await apiFetch(`/api/clinical/alerts/${alert.id}/acknowledge`, {
         method: "POST",
-        body: JSON.stringify({ action, acknowledgementNote: note }),
+        body: JSON.stringify({
+          action,
+          expectedVersion: alert.version,
+          acknowledgementNote: note,
+        }),
       });
       setNotice(`Alert marked ${action}.`);
       loadAll();
@@ -122,13 +139,16 @@ export function ContinuitySafetyWorkspace() {
     }
   }
 
-  async function handleEscalate(id: string) {
-    const note = (ackNotes[id] ?? "Escalated for urgent senior clinician review").trim();
+  async function handleEscalate(alert: AlertRow) {
+    const note = (ackNotes[alert.id] ?? "Escalated for urgent senior clinician review").trim();
     setError(null);
     try {
-      await apiFetch(`/api/clinical/alerts/${id}/escalate`, {
+      await apiFetch(`/api/clinical/alerts/${alert.id}/escalate`, {
         method: "POST",
-        body: JSON.stringify({ escalationNote: note.length >= 5 ? note : "Escalated for senior review" }),
+        body: JSON.stringify({
+          expectedVersion: alert.version,
+          escalationNote: note.length >= 5 ? note : "Escalated for senior review",
+        }),
       });
       setNotice("Alert escalated.");
       loadAll();
@@ -250,7 +270,18 @@ export function ContinuitySafetyWorkspace() {
                   <StatusBadge status={a.status} />
                 </div>
                 <p className="mt-1.5 text-sm text-slate-800">{a.message}</p>
-                <p className="mt-1 text-slate-500">Created {formatDateTime(a.createdAt)}</p>
+                <p className="mt-1 text-slate-500">
+                  v{a.version} · Owner: {a.owner ? `${a.owner.name} (${a.owner.role})` : "Unassigned monitor queue"} · Created {formatDateTime(a.createdAt)}
+                </p>
+                {a.events && a.events.length > 0 && (
+                  <ul className="mt-2 space-y-1 rounded bg-slate-50 p-2 text-[11px] text-slate-700">
+                    {a.events.map((ev) => (
+                      <li key={ev.id}>
+                        <span className="font-semibold">{ev.eventType}</span> ({ev.toStatus}) by {ev.actor.name} — {ev.note ?? "—"}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {(a.status === "OPEN" || a.status === "ESCALATED") ? (
                   <div className="mt-2.5 flex flex-wrap gap-2">
                     <input
@@ -259,13 +290,13 @@ export function ContinuitySafetyWorkspace() {
                       placeholder="Clinician note (>= 5 chars required to close)"
                       className="flex-1 rounded border border-slate-300 px-2.5 py-1.5 text-xs"
                     />
-                    <button type="button" onClick={() => handleEscalate(a.id)} className="rounded border border-amber-400 bg-amber-50 px-3 py-1.5 font-medium text-amber-900">
+                    <button type="button" onClick={() => handleEscalate(a)} className="rounded border border-amber-400 bg-amber-50 px-3 py-1.5 font-medium text-amber-900">
                       Escalate
                     </button>
-                    <button type="button" onClick={() => handleAck(a.id, "ACKNOWLEDGED")} className="rounded bg-teal-700 px-3 py-1.5 font-medium text-white">
+                    <button type="button" onClick={() => handleAck(a, "ACKNOWLEDGED")} className="rounded bg-teal-700 px-3 py-1.5 font-medium text-white">
                       Acknowledge
                     </button>
-                    <button type="button" onClick={() => handleAck(a.id, "DISMISSED")} className="rounded bg-slate-700 px-3 py-1.5 font-medium text-white">
+                    <button type="button" onClick={() => handleAck(a, "DISMISSED")} className="rounded bg-slate-700 px-3 py-1.5 font-medium text-white">
                       Dismiss
                     </button>
                   </div>

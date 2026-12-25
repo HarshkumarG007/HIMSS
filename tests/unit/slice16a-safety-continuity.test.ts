@@ -67,8 +67,8 @@ describe("Slice 16A — Persistent ClinicalAlert, PRO Red-Flags & Continuity Sco
   });
 
   it("validates acknowledgement notes >=5 chars, pain bounds 0..10, 31-item nav parity, and strict RBAC", () => {
-    expect(acknowledgeClinicalAlertSchema.safeParse({ action: "ACKNOWLEDGED", acknowledgementNote: "ok" }).success).toBe(false);
-    expect(acknowledgeClinicalAlertSchema.safeParse({ action: "ACKNOWLEDGED", acknowledgementNote: "Reviewed with senior doctor" }).success).toBe(true);
+    expect(acknowledgeClinicalAlertSchema.safeParse({ action: "ACKNOWLEDGED", expectedVersion: 1, acknowledgementNote: "ok" }).success).toBe(false);
+    expect(acknowledgeClinicalAlertSchema.safeParse({ action: "ACKNOWLEDGED", expectedVersion: 1, acknowledgementNote: "Reviewed with senior doctor" }).success).toBe(true);
     expect(createProOutcomeSchema.safeParse({ patientId: "pat_1", painScore: 11 }).success).toBe(false);
 
     const enKeys = Object.keys(STAFF_NAV_LABELS.EN).sort();

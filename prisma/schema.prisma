@@ -384,6 +384,7 @@ model Organization {
   clinicalAlerts       ClinicalAlert[]
   medReconciliations   MedicationReconciliation[]
   patientOutcomes      PatientReportedOutcome[]
+  clinicalAlertEvents  ClinicalAlertEvent[]
 }
 
 model Facility {
@@ -478,6 +479,7 @@ model Facility {
   clinicalAlerts       ClinicalAlert[]
   medReconciliations   MedicationReconciliation[]
   patientOutcomes      PatientReportedOutcome[]
+  clinicalAlertEvents  ClinicalAlertEvent[]
 
   @@unique([organizationId, code])
   @@index([organizationId, active])
@@ -618,6 +620,7 @@ model User {
   authoredMedRecs            MedicationReconciliation[] @relation("MedRecAuthor")
   signedMedRecs              MedicationReconciliation[] @relation("MedRecSigner")
   recordedOutcomes           PatientReportedOutcome[]  @relation("OutcomeRecorder")
+  alertEventsAuthored        ClinicalAlertEvent[]      @relation("ClinicalAlertEventActor")
   enteredLabResults          LabResult[]               @relation("LabResultAuthor")
   createdTariffs             TariffItem[]              @relation("TariffCreator")
   createdClaims              InsuranceClaim[]          @relation("ClaimCreator")
@@ -3136,6 +3139,9 @@ model ClinicalAlert {
   severity            ClinicalAlertSeverity
   code                String
   message             String
+  idempotencyKey      String?
+  requestHash         String?               @db.VarChar(64)
+  version             Int                   @default(1)
   status              ClinicalAlertStatus   @default(OPEN)
   slaDueAt            DateTime?
   escalationNote      String?
@@ -3147,38 +3153,74 @@ model ClinicalAlert {
   createdAt           DateTime              @default(now())
   updatedAt           DateTime              @updatedAt
 
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  facility       Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
-  patient        Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  createdBy      User         @relation("ClinicalAlertCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  owner          User?        @relation("ClinicalAlertOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
-  acknowledgedBy User?        @relation("ClinicalAlertAcker", fields: [acknowledgedById], references: [id], onDelete: SetNull)
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility       Facility             @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient        Patient              @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  createdBy      User                 @relation("ClinicalAlertCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  owner          User?                @relation("ClinicalAlertOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
+  acknowledgedBy User?                @relation("ClinicalAlertAcker", fields: [acknowledgedById], references: [id], onDelete: SetNull)
+  events         ClinicalAlertEvent[]
 
+  @@unique([organizationId, facilityId, idempotencyKey], map: "ClinAlert_org_fac_idem_key")
   @@index([organizationId, facilityId, status, severity, createdAt], map: "ClinAlert_org_fac_stat_sev_idx")
   @@index([organizationId, facilityId, patientId, status], map: "ClinAlert_org_fac_pat_stat_idx")
 }
 
+// ===== Slice 16A Hardening (#47): Append-only ClinicalAlertEvent & Signed MedRec Amendment Chain =====
+
+enum ClinicalAlertEventType {
+  CREATED
+  ESCALATED
+  ACKNOWLEDGED
+  DISMISSED
+}
+
+model ClinicalAlertEvent {
+  id             String                 @id @default(cuid())
+  organizationId String
+  facilityId     String
+  alertId        String
+  eventType      ClinicalAlertEventType
+  fromStatus     ClinicalAlertStatus?
+  toStatus       ClinicalAlertStatus
+  note           String?
+  metadataJson   Json?
+  actorUserId    String
+  createdAt      DateTime               @default(now())
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility      @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  alert        ClinicalAlert @relation(fields: [alertId], references: [id], onDelete: Restrict)
+  actor        User          @relation("ClinicalAlertEventActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, alertId, createdAt], map: "ClinAlertEvt_org_fac_alert_idx")
+}
+
 model MedicationReconciliation {
-  id                     String       @id @default(cuid())
+  id                     String                     @id @default(cuid())
   organizationId         String
   facilityId             String
   patientId              String
   stage                  MedRecStage
-  status                 MedRecStatus @default(DRAFT)
+  version                Int                        @default(1)
+  supersedesMedRecId     String?
+  status                 MedRecStatus               @default(DRAFT)
   homeMedsJson           Json
   activeMedsSnapshotJson Json
   discrepancyNotes       String?
   authoredById           String
   signedById             String?
   signedAt               DateTime?
-  createdAt              DateTime     @default(now())
-  updatedAt              DateTime     @updatedAt
+  createdAt              DateTime                   @default(now())
+  updatedAt              DateTime                   @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
-  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  authoredBy   User         @relation("MedRecAuthor", fields: [authoredById], references: [id], onDelete: Restrict)
-  signedBy     User?        @relation("MedRecSigner", fields: [signedById], references: [id], onDelete: SetNull)
+  organization Organization               @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility                   @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient                    @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  authoredBy   User                       @relation("MedRecAuthor", fields: [authoredById], references: [id], onDelete: Restrict)
+  signedBy     User?                      @relation("MedRecSigner", fields: [signedById], references: [id], onDelete: SetNull)
+  supersedes   MedicationReconciliation?  @relation("MedRecVersionChain", fields: [supersedesMedRecId], references: [id], onDelete: Restrict)
+  amendments   MedicationReconciliation[] @relation("MedRecVersionChain")
 
   @@index([organizationId, facilityId, patientId, createdAt], map: "MedRec_org_fac_pat_dt_idx")
 }
