@@ -1,6 +1,6 @@
 # RELEASE READINESS & BLOCKERS (UNREVIEWED DRAFT)
 
-> **Status:** **`FAIL / HARD RELEASE HOLD`** · Last reviewed: `2026-12-24` · Canonical UI: `/transparency`
+> **Status:** **`FAIL / HARD RELEASE HOLD`** · Last reviewed: `2026-12-26` · Canonical UI: `/transparency` · Registry: `REALITY FIRST v1.0.8`
 
 Passing automated CI establishes **engineering verification only**—never clinical safety, legal compliance, or production approval.
 
@@ -15,4 +15,4 @@ Passing automated CI establishes **engineering verification only**—never clini
 | `RB-07` | Integrations | TRAI-DLT SMS, Meta WhatsApp, email, payments, GSTIN/HSN, video, ABDM cert | `PENDING_EXTERNAL` |
 | `RB-08` | Branding | Final product name trademark clearance (remove legacy `HIMSS` refs) | `PENDING_COUNSEL` |
 | `RB-09` | Distribution | Windows Authenticode & Apple notarization signing | `PENDING_EXTERNAL` |
-| `RB-10` | Database & Ops | Production migration transition (`#17`–`#43` after gates), operator SOP training & IR playbook (`himss2-dev` verified at 43) | `PENDING_ENGINEERING` |
+| `RB-10` | Database & Ops | Production migration transition (`#17`–`#50` after gates), operator SOP training & IR playbook (`himss2-dev` verified at `50`; `production` untouched at `16`) | `PENDING_ENGINEERING` |

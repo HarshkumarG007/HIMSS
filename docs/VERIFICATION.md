@@ -1,6 +1,6 @@
 # HIMSS Portal — Verification Evidence Log (`VERIFICATION.md`)
 
-**Repository:** `HarshkumarG007/HIMSS` · **Live App:** `https://himss-portal.vercel.app` · **Last Updated:** `2026-12-24 IST`
+**Repository:** `HarshkumarG007/HIMSS` · **Live App:** `https://himss-portal.vercel.app` · **Last Updated:** `2026-12-26 IST`
 
 This document records **exact executed commands, CI runs, database migration states, restore-drill metrics, and live smoke-test evidence**. Every number reflects observed tool output rather than target goals.
 
@@ -632,3 +632,43 @@ Closed the sole remaining `PARTIAL` High finding **`E-H09`** (`6 files changed, 
 ### 22.4 Isolated Neon `himss2-dev` (`36 → 38`) & `production` Untouched Check
 - **`himss2-dev` (`br-lucky-queen-avvzdh6e`):** Applied `#37` (`20270109000000_slice3_granular_user_roles`, LF SHA-256 `ebf2e854...`) and `#38` (`20270110000000_slice4_ehr_documents_lifecycle`, LF SHA-256 `9f471e94...`) atomically via `Neon/run_sql_transaction` (`23/23` statements). Verified `migrations_applied=38`, `forced_rls_tables=58`, `immutability_triggers=21`, `user_roles={ADMIN,RECEPTION,DOCTOR,NURSE,PHARMACIST,LAB_TECH,BILLING_CLERK,PRIVACY_OFFICER}`, `bad_patdoc_grants=0`, `audit_reader_slice4_grants=0`, `AuditLog` (`229` rows, `last_seq=hwm_seq=1881`), and `hims_app` (`rolbypassrls=false`, `rolsuper=false`, `0` rows unset across `PatientCondition`, `ActiveMedication`, `PatientDocument`, and `MentalHealthNote`).
 - **`production` (`br-snowy-mountain-avv99u0g`):** Verified untouched — `prod_migrations=16` (`20261219030000_prevent_audit_seq_rewind`), `prod_patients=4`, `prod_no_mh_note=true`, `prod_no_pat_doc=true`.
+
+---
+
+## 23. `REALITY FIRST v1.0.8`, Slices 6–17 (`#39`–`#50`) & `himss2-dev` `43 → 50` (`2026-12-26 IST`)
+
+> **Release Boundary (Three Separate Statuses):**
+> - **Engineering:** **`CI-VERIFIED`** on Draft PR [`#14`](https://github.com/HarshkumarG007/HIMSS/pull/14) (`feat/reality-first-transparency` @ `5fb14d5`).
+> - **Clinical Validation:** **`UNVALIDATED`** (`CH-01`–`CH-17` pending practicing-clinician sign-off).
+> - **Production Readiness:** **`FAIL` / `HARD RELEASE HOLD`** (`RB-01`–`RB-10` open, placeholder contact `configure-before-public-launch@example.invalid`, `main` @ `d659aed` & `release/production` @ `06c03ca` untouched, Neon `production` untouched at `16` migrations).
+
+### 23.1 GitHub Actions CI Runs (`feat/reality-first-transparency`, Real PostgreSQL 18)
+
+| Run ID | Commit | Scope | `verify` | `pg-verify` | `browser-verify` | `onprem-docker-verify` | `release` |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| [`51605182978`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51605182978) | `4736023` | `REALITY FIRST` + `#39`–`#43` | success | success | success | success | skipped |
+| [`51826011065`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51826011065) | `0298106` | Slice 16A Hardening (`#44`–`#47`) | success | failure (test pwd typo) | success | success | skipped |
+| [`51826997878`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51826997878) | `5fe841b` | Fixed `hims_audit_reader` env/pwd (`#44`–`#47`) | success | success (`20/20`) | success | success | skipped |
+| [`51828936829`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51828936829) | `e94e2da` | Slice 16B-1..4 (`#48`–`#49`) | success | success (`20/20`) | success | success | skipped |
+| [`51830238260`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51830238260) | `5fb14d5` | Slice 17 Ecosystem (`#50`) — **All Slices 1–17** | **success** | **success (`20/20`)** | **success** | **success** | skipped |
+
+`5fb14d5` run `51830238260` executed clean deployment of `#1`–`#50`, drift/parity check, custom indexes/`CHECK`/triggers, privilege separation + append-only export checks, Pass 1 + Pass 2 unmocked PG 18 concurrency/security suites (`33` PG test files), `AuditExport` reconciliation, offline Ed25519 hash-chain audit verification, credential hygiene, and disposable rollback integrity drills.
+
+### 23.2 Verified Repository Footprint (`5fb14d5`)
+- `50` SQL migrations · `98` Prisma models · `96` `ENABLE+FORCE ROW LEVEL SECURITY` tables · `33` custom triggers · `25` append-only ledgers.
+- `182` API `route.ts` files · `258` HTTP handler entries × `8` roles (`tests/integration/authz-matrix.test.ts`) · `39` domain services (`src/services/`).
+- `33/33` × `5`-language staff navigation (`EN`/`HI`/`MR`/`BN`/`TA`) · `REALITY FIRST v1.0.8` · `71/71` Vitest files (`318/318` tests).
+
+### 23.3 Isolated Neon `himss2-dev` (`43 → 50`) & `production` Untouched Check
+- **Pre-migration zero-compute backup branch:** `himss2-dev-pre-s11to17-20261226` (`br-empty-wind-av1ut3iw`, `parent_lsn: "0/4B67368"`, `current_state: "ready"`, `compute_time_seconds: 0`, ₹0).
+- **Applied atomically via `Neon/run_sql_transaction` with verified SHA-256 `_prisma_migrations` checksums on `br-lucky-queen-avvzdh6e` (`himss2-dev`):**
+  - `#44` `20270116000000_slice11_14_complete_prototype` (`6ed813b3...dad2d`)
+  - `#45` `20270117000000_slice15_ai_assist_and_progression` (`119e36d5...e02ea`)
+  - `#46` `20270118000000_slice16a_safety_continuity` (`724eff6d...35391`)
+  - `#47` `20270119000000_slice16a_hardening` (`a1f46d2f...0fc53`)
+  - `#48` `20270120000000_slice16b_affordability` (`d198cbdf...3897`)
+  - `#49` `20270121000000_slice16b_emergency_ops` (`32f90f15...7d9c2`)
+  - `#50` `20270122000000_slice17_rural_incidents_sharing_thota` (`c293e3ea...2015`)
+- **Trigger-function `REVOKE ALL` applied** from `PUBLIC`, `hims_app`, and `hims_audit_reader` for `prevent_signed_medrec_mutation`, `enforce_clinical_alert_lifecycle`, `enforce_emergency_transfer_lifecycle`, `enforce_share_grant_lifecycle`, and `enforce_organ_referral_lifecycle`.
+- **Live catalog verification (`himss2-dev`):** `applied_count=50`, `latest_migration=20270122000000_slice17_rural_incidents_sharing_thota`, `force_rls_tables=96` (`total_public_tables=99`), `custom_trigger_count=33`, `hims_app` (`rolsuper=false`, `rolbypassrls=false`, `rolcanlogin=true`, `0` `UPDATE`/`DELETE`/`TRUNCATE` grants on all `25` append-only tables, `INSERT,SELECT` on `IcuFlowsheetEntry`, `ImmunizationRecord`, `ClinicalAlertEvent`, `ClinicalIncident`, `INSERT,SELECT,UPDATE` on the other `18` `#44`–`#50` tables), `hims_audit_reader` (`SELECT` strictly on `AuditExport` and `AuditLog`), and `app_exec=false` / `reader_exec=false` on all `5` new trigger functions.
+- **Neon `production` (`br-snowy-mountain-avv99u0g`):** Verified untouched — `applied_count=16`, `latest_migration=20261219030000_prevent_audit_seq_rewind`.
