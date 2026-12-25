@@ -106,6 +106,7 @@ def check_dashboard_route(page: Page, route: str) -> None:
     for width, height in VIEWPORTS:
         page.set_viewport_size({"width": width, "height": height})
         if width == 1280:
+            log(f"  checking {route}")
             resp = page.goto(f"{BASE_URL}{route}", wait_until="domcontentloaded")
             assert_true(resp is not None and resp.status == 200, f"[{route}] expected 200, got {resp.status if resp else None}")
             assert_true(
@@ -141,6 +142,7 @@ def check_print_route(page: Page, route: str, expected_stamp: str) -> None:
     for width, height in ((1280, 800), (375, 812)):
         page.set_viewport_size({"width": width, "height": height})
         if width == 1280:
+            log(f"  checking {route}")
             resp = page.goto(f"{BASE_URL}{route}", wait_until="domcontentloaded")
             assert_true(resp is not None and resp.status == 200, f"[{route}] expected 200")
             wait_settled(page)
@@ -203,7 +205,12 @@ def run() -> None:
         page.on(
             "console",
             lambda msg: console_errors.append(msg.text)
-            if msg.type == "error" and "403" not in msg.text and "401" not in msg.text and "status of 403" not in msg.text
+            if msg.type == "error"
+            and "403" not in msg.text
+            and "401" not in msg.text
+            and "404" not in msg.text
+            and "status of 403" not in msg.text
+            and "status of 404" not in msg.text
             else None,
         )
         page.on("pageerror", lambda err: page_errors.append(str(err)))
@@ -221,6 +228,32 @@ def run() -> None:
                     "/login" in page.url,
                     f"Unauthenticated access to {route} did not redirect to /login (url={page.url})",
                 )
+
+            # 1b. Public /shared-record viewer smoke & fail-closed no-store redemption check
+            log("1b. Checking public /shared-record viewer & fail-closed POST /api/public/shared-records/redeem...")
+            for width, height in VIEWPORTS:
+                page.set_viewport_size({"width": width, "height": height})
+                if width == 1280:
+                    sresp = page.goto(f"{BASE_URL}/shared-record", wait_until="domcontentloaded")
+                    assert_true(sresp is not None and sresp.status == 200, "Expected 200 for /shared-record")
+                    wait_settled(page)
+                    assert_true(page.locator("h1").count() == 1, "Expected 1 <h1> on /shared-record")
+                ov = page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
+                assert_true(ov <= 1, f"[/shared-record @ {width}px] horizontal overflow +{ov}px")
+            bad_redeem = context.request.post(
+                f"{BASE_URL}/api/public/shared-records/redeem",
+                headers=api_headers(),
+                data={"token": "shg_invalid_nonexistent_token_value"},
+            )
+            assert_true(bad_redeem.status == 404, f"Expected 404 for bogus share token, got {bad_redeem.status}")
+            assert_true(
+                "no-store" in (bad_redeem.headers.get("cache-control") or ""),
+                "Missing Cache-Control: no-store on shared-record redeem response",
+            )
+            assert_true(
+                (bad_redeem.headers.get("referrer-policy") or "") == "no-referrer",
+                "Missing Referrer-Policy: no-referrer on shared-record redeem response",
+            )
 
             # 2. ADMIN sweep across 13 routes + seed synthetic LabTest & CareConsent fixtures
             log("2. Signing in as ADMIN and sweeping 13 routes across 375/768/1280px...")

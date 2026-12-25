@@ -81,10 +81,12 @@ export function ObservabilityWorkspace({
       {canOutbox && (
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-base font-semibold">Interoperability Gateway Outbox</h2>
-          <table className="mt-2 w-full text-left text-xs">
+          <div className="mt-2 overflow-x-auto">
+          <table className="min-w-full text-left text-xs">
             <thead className="border-b border-slate-200 uppercase text-slate-600"><tr><th className="py-2">Adapter</th><th>Event</th><th>Status</th><th>Retries</th><th>Last Error</th></tr></thead>
             <tbody className="divide-y divide-slate-100">{outbox.map((o) => <tr key={o.id}><td className="py-2 font-mono">{o.adapter}</td><td>{o.eventType}</td><td className="font-bold">{o.status}</td><td>{o.retryCount}</td><td>{o.lastError ?? "—"}</td></tr>)}</tbody>
           </table>
+          </div>
         </section>
       )}
 

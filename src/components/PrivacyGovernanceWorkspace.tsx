@@ -81,10 +81,12 @@ export function PrivacyGovernanceWorkspace({
             <input required value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Request summary" className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
             <button type="submit" className="rounded bg-teal-700 px-3 py-1.5 text-sm font-medium text-white">Log Request</button>
           </form>
-          <table className="mt-3 w-full text-left text-xs">
+          <div className="mt-3 overflow-x-auto">
+          <table className="min-w-full text-left text-xs">
             <thead className="border-b border-slate-200 uppercase text-slate-600"><tr><th className="py-2">Ref #</th><th>UHID</th><th>Type</th><th>Status</th><th>Due</th></tr></thead>
             <tbody className="divide-y divide-slate-100">{dpdp.map((r) => <tr key={r.id}><td className="py-2 font-mono">{r.requestNumber}</td><td className="font-mono">{r.patient.uhid}</td><td>{r.requestType}</td><td className="font-bold">{r.status}</td><td>{r.dueAt.slice(0, 10)}</td></tr>)}</tbody>
           </table>
+          </div>
         </section>
       )}
 
@@ -96,7 +98,8 @@ export function PrivacyGovernanceWorkspace({
             <input required minLength={10} value={bgJust} onChange={(e) => setBgJust(e.target.value)} placeholder="Emergency clinical justification (>=10 chars)" className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
             <button type="submit" className="rounded bg-red-800 px-3 py-1.5 text-sm font-medium text-white">Request Break-Glass</button>
           </form>
-          <table className="mt-3 w-full text-left text-xs">
+          <div className="mt-3 overflow-x-auto">
+          <table className="min-w-full text-left text-xs">
             <thead className="border-b border-slate-200 uppercase text-slate-600"><tr><th className="py-2">UHID</th><th>Scope</th><th>Status</th><th>Action</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
               {bg.map((r) => (
@@ -118,6 +121,7 @@ export function PrivacyGovernanceWorkspace({
               ))}
             </tbody>
           </table>
+          </div>
         </section>
       )}
 

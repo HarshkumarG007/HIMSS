@@ -109,10 +109,12 @@ export function BillingMastersWorkspace({ canWrite, canCash }: { canWrite: boole
             <button type="submit" className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm font-medium text-white">Add Tariff</button>
           </form>
         )}
-        <table className="mt-3 w-full text-left text-xs">
+        <div className="mt-3 overflow-x-auto">
+        <table className="min-w-full text-left text-xs">
           <thead className="border-b border-slate-200 uppercase text-slate-600"><tr><th className="py-2">Code</th><th>Category</th><th>Description</th><th>Rate</th><th>GST</th></tr></thead>
           <tbody className="divide-y divide-slate-100">{tariffs.map((t) => <tr key={t.id}><td className="py-2 font-mono">{t.code}</td><td>{t.category}</td><td>{t.description}</td><td>{formatInr(t.unitPricePaise)}</td><td>{(t.gstRateBps / 100).toFixed(2)}%</td></tr>)}</tbody>
         </table>
+        </div>
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -127,7 +129,8 @@ export function BillingMastersWorkspace({ canWrite, canCash }: { canWrite: boole
             <button type="submit" className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm font-medium text-white">Create Pre-Auth</button>
           </form>
         )}
-        <table className="mt-3 w-full text-left text-xs">
+        <div className="mt-3 overflow-x-auto">
+        <table className="min-w-full text-left text-xs">
           <thead className="border-b border-slate-200 uppercase text-slate-600"><tr><th className="py-2">Claim #</th><th>Bill</th><th>TPA / Scheme</th><th>Status</th><th>Requested</th><th>Action</th></tr></thead>
           <tbody className="divide-y divide-slate-100">
             {claims.map((c) => (
@@ -146,6 +149,7 @@ export function BillingMastersWorkspace({ canWrite, canCash }: { canWrite: boole
             ))}
           </tbody>
         </table>
+        </div>
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -155,10 +159,11 @@ export function BillingMastersWorkspace({ canWrite, canCash }: { canWrite: boole
             <label className="text-xs font-medium text-slate-700">Opening Float ₹<input type="number" min="0" value={floatRupees} onChange={(e) => setFloatRupees(e.target.value)} className="mt-1 block w-32 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm" /></label>
             <button onClick={() => void postJson("/api/billing/cash-shifts", { openingFloatPaise: Math.round(Number(floatRupees) * 100) }, "Cash shift opened.")} className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm font-medium text-white">Open Shift</button>
             <label className="ml-4 text-xs font-medium text-slate-700">Counted Close Cash ₹<input type="number" min="0" value={closeCash} onChange={(e) => setCloseCash(e.target.value)} className="mt-1 block w-36 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm" /></label>
-            <label className="text-xs font-medium text-slate-700">Variance Note (min 10 chars if diff ≠ 0)<input value={closeNote} onChange={(e) => setCloseNote(e.target.value)} className="mt-1 block w-64 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm" /></label>
+            <label className="text-xs font-medium text-slate-700">Variance Note (min 10 chars if diff ≠ 0)<input value={closeNote} onChange={(e) => setCloseNote(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm sm:w-64" /></label>
           </div>
         )}
-        <table className="mt-3 w-full text-left text-xs">
+        <div className="mt-3 overflow-x-auto">
+        <table className="min-w-full text-left text-xs">
           <thead className="border-b border-slate-200 uppercase text-slate-600"><tr><th className="py-2">Shift #</th><th>Operator</th><th>Status</th><th>Float</th><th>Expected</th><th>Counted / Variance</th><th>Action</th></tr></thead>
           <tbody className="divide-y divide-slate-100">
             {shifts.map((s) => (
@@ -174,6 +179,7 @@ export function BillingMastersWorkspace({ canWrite, canCash }: { canWrite: boole
             ))}
           </tbody>
         </table>
+        </div>
       </section>
     </div>
   );

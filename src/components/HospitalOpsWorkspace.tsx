@@ -139,7 +139,8 @@ export function HospitalOpsWorkspace({ canManage }: { canManage: boolean }) {
             <select value={issueBg} onChange={(e) => setIssueBg(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm">{BLOOD_GROUPS.map((g) => <option key={g} value={g}>Recipient: {g}</option>)}</select>
           </div>
         )}
-        <table className="mt-3 w-full text-left text-xs">
+        <div className="mt-3 overflow-x-auto">
+        <table className="min-w-full text-left text-xs">
           <thead className="border-b border-slate-200 uppercase text-slate-600"><tr><th className="py-2">Bag #</th><th>Group</th><th>Component</th><th>Expiry</th><th>Status</th><th>Action</th></tr></thead>
           <tbody className="divide-y divide-slate-100">
             {bloodRows.map((u) => (
@@ -154,6 +155,7 @@ export function HospitalOpsWorkspace({ canManage }: { canManage: boolean }) {
             ))}
           </tbody>
         </table>
+        </div>
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">

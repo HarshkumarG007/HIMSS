@@ -501,6 +501,7 @@ async function main() {
           'create_user_with_membership',
           'resolve_kiosk_device',
           'resolve_queue_token_by_code',
+          'resolve_shared_record_grant_by_hash',
           'resolve_active_facility_by_code',
           'list_active_facility_contexts',
           'user_has_other_org_membership',

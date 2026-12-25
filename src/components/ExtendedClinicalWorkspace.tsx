@@ -110,10 +110,12 @@ export function ExtendedClinicalWorkspace({
             <button type="submit" className="rounded bg-teal-700 px-3 py-1.5 text-sm font-medium text-white">Append</button>
           </form>
         )}
-        <table className="mt-3 w-full text-left text-xs">
+        <div className="mt-3 overflow-x-auto">
+        <table className="min-w-full text-left text-xs">
           <thead className="border-b border-slate-200 uppercase text-slate-600"><tr><th className="py-2">Patient</th><th>SpO2</th><th>HR</th><th>GCS</th><th>Alert</th><th>Recorded</th></tr></thead>
           <tbody className="divide-y divide-slate-100">{icu.map((r) => <tr key={r.id}><td className="py-2">{r.patient.fullName} ({r.patient.uhid})</td><td>{r.spo2Pct ?? "—"}%</td><td>{r.heartRateBpm ?? "—"}</td><td>{r.gcsScore ?? "—"}</td><td className="font-bold">{r.alertLevel}</td><td>{formatDateTime(r.recordedAt)}</td></tr>)}</tbody>
         </table>
+        </div>
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -126,10 +128,12 @@ export function ExtendedClinicalWorkspace({
             <button type="submit" className="rounded bg-teal-700 px-3 py-1.5 text-sm font-medium text-white">Record Dose</button>
           </form>
         )}
-        <table className="mt-3 w-full text-left text-xs">
+        <div className="mt-3 overflow-x-auto">
+        <table className="min-w-full text-left text-xs">
           <thead className="border-b border-slate-200 uppercase text-slate-600"><tr><th className="py-2">Patient</th><th>Vaccine</th><th>Dose</th><th>Lot</th><th>Date</th></tr></thead>
           <tbody className="divide-y divide-slate-100">{immuns.map((r) => <tr key={r.id}><td className="py-2">{r.patient.fullName} ({r.patient.uhid})</td><td>{r.vaccineName}</td><td>#{r.doseNumber}</td><td className="font-mono">{r.lotNumber}</td><td>{formatDateTime(r.administeredAt)}</td></tr>)}</tbody>
         </table>
+        </div>
       </section>
 
       {canSurveillance && (
@@ -141,10 +145,12 @@ export function ExtendedClinicalWorkspace({
             <input required value={disLabel} onChange={(e) => setDisLabel(e.target.value)} placeholder="Disease label" className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
             <button type="submit" className="rounded bg-slate-800 px-3 py-1.5 text-sm font-medium text-white">Save Draft</button>
           </form>
-          <table className="mt-3 w-full text-left text-xs">
+          <div className="mt-3 overflow-x-auto">
+          <table className="min-w-full text-left text-xs">
             <thead className="border-b border-slate-200 uppercase text-slate-600"><tr><th className="py-2">Patient</th><th>Code</th><th>Label</th><th>Status</th><th>Onset</th></tr></thead>
             <tbody className="divide-y divide-slate-100">{cases.map((r) => <tr key={r.id}><td className="py-2">{r.patient.fullName} ({r.patient.uhid})</td><td className="font-mono">{r.syndromeCode}</td><td>{r.diseaseLabel}</td><td>{r.status}</td><td>{r.onsetDate.slice(0, 10)}</td></tr>)}</tbody>
           </table>
+          </div>
         </section>
       )}
     </div>
