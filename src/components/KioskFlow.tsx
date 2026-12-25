@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
-  Languages,
   Printer,
   QrCode,
   RotateCcw,
@@ -12,6 +11,7 @@ import {
   Ticket,
 } from "lucide-react";
 import { getPatientStrings, type PatientLocale } from "@/lib/i18n/patient-access";
+import { PatientLocaleSwitcher } from "./PatientLocaleSwitcher";
 import { QrCodeSvg } from "./QrCodeSvg";
 import { DemoAcknowledgement } from "@/components/reality/DemoAcknowledgement";
 
@@ -345,27 +345,7 @@ export function KioskFlow({ initialLocale = "en" }: { initialLocale?: PatientLoc
               {t.kioskSubtitle}
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <Languages className="h-5 w-5 text-slate-600" aria-hidden="true" />
-            <button
-              type="button"
-              onClick={() => setLocale("en")}
-              className={`rounded-lg px-3.5 py-2 text-sm font-bold ${
-                locale === "en" ? "bg-teal-800 text-white" : "bg-slate-200 text-slate-800"
-              }`}
-            >
-              English
-            </button>
-            <button
-              type="button"
-              onClick={() => setLocale("hi")}
-              className={`rounded-lg px-3.5 py-2 text-sm font-bold ${
-                locale === "hi" ? "bg-teal-800 text-white" : "bg-slate-200 text-slate-800"
-              }`}
-            >
-              हिन्दी
-            </button>
-          </div>
+          <PatientLocaleSwitcher locale={locale} onChange={setLocale} />
         </div>
       </header>
 

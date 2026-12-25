@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Languages, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { getPatientStrings, type PatientLocale } from "@/lib/i18n/patient-access";
+import { PatientLocaleSwitcher } from "./PatientLocaleSwitcher";
 
 interface BoardRow {
   departmentCode: string;
@@ -91,27 +92,7 @@ export function WaitingRoomDisplay({
               <p className="text-sm text-slate-400">{board.serviceDateLocal}</p>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            <Languages className="h-5 w-5 text-slate-400" aria-hidden="true" />
-            <button
-              type="button"
-              onClick={() => setLocale("en")}
-              className={`rounded-md px-3 py-1.5 text-xs font-bold ${
-                locale === "en" ? "bg-teal-500 text-slate-950" : "bg-slate-800 text-slate-200"
-              }`}
-            >
-              English
-            </button>
-            <button
-              type="button"
-              onClick={() => setLocale("hi")}
-              className={`rounded-md px-3 py-1.5 text-xs font-bold ${
-                locale === "hi" ? "bg-teal-500 text-slate-950" : "bg-slate-800 text-slate-200"
-              }`}
-            >
-              हिन्दी
-            </button>
-          </div>
+          <PatientLocaleSwitcher locale={locale} onChange={setLocale} variant="dark" />
         </div>
       </header>
 

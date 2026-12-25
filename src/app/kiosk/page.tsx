@@ -1,4 +1,5 @@
 import { KioskFlow } from "@/components/KioskFlow";
+import { parsePatientLocale } from "@/lib/i18n/patient-access";
 import { PathContextualWarning } from "@/components/reality/ContextualWarning";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +15,7 @@ export default async function KioskPage({
       <div className="mx-auto max-w-4xl px-4 pt-3">
         <PathContextualWarning pathname="/kiosk" />
       </div>
-      <KioskFlow initialLocale={sp.lang === "hi" ? "hi" : "en"} />
+      <KioskFlow initialLocale={parsePatientLocale(sp.lang)} />
     </div>
   );
 }
