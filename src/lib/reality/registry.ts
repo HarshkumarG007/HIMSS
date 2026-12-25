@@ -873,7 +873,7 @@ export const RELEASE_BLOCKERS: readonly ReleaseBlockerRecord[] = [
   { id: "RB-07", category: "Integrations", requirement: "Live TRAI-DLT SMS, Meta WhatsApp, email, payment gateway, GSTIN/HSN, encrypted video & NHA ABDM certification", status: "PENDING_EXTERNAL", owner: "Buyer / Vendors" },
   { id: "RB-08", category: "Branding", requirement: "Final product name trademark clearance (remove legacy HIMSS references)", status: "PENDING_COUNSEL", owner: "Creator / IP Counsel" },
   { id: "RB-09", category: "Distribution", requirement: "Windows Authenticode & Apple notarization signing for Tauri installers", status: "PENDING_EXTERNAL", owner: "Release Engineering" },
-  { id: "RB-10", category: "Database & Ops", requirement: "Production migration transition (#17-#43 after gates), operator SOP training & incident-response playbook (himss2-dev verified at 43)", status: "PENDING_ENGINEERING", owner: "Engineering / Ops" },
+  { id: "RB-10", category: "Database & Ops", requirement: "Production migration transition (#17-#50 after gates), operator SOP training & incident-response playbook (himss2-dev verified at 50; production untouched at 16)", status: "PENDING_ENGINEERING", owner: "Engineering / Ops" },
 ];
 
 export const DISCLOSURE_CHANGELOG: readonly DisclosureChangelogEntry[] = [

@@ -1,8 +1,8 @@
 [package]
 name = "himss-desktop"
 version = "0.1.0"
-description = "HIMSS Portal — Hardened Zero-PHI Thin Desktop Client (ADR-033)"
-authors = ["HIMSS Engineering"]
+description = "HospitalOS — DEMO Hardened Zero-PHI Thin Desktop Client (unsigned; unvalidated; ADR-033)"
+authors = ["HospitalOS Contributors"]
 edition = "2021"
 
 [build-dependencies]

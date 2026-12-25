@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! HIMSS Portal — Hardened Tauri 2 Thin Client (ADR-033).
+//! HospitalOS — DEMO Hardened Tauri 2 Thin Client (unsigned; unvalidated; ADR-033).
 //!
 //! Security boundaries:
 //!  - Zero local database or PHI storage on the endpoint.
@@ -12,6 +12,7 @@ use tauri::{webview::NewWindowResponse, WebviewUrl, WebviewWindowBuilder};
 use url::Url;
 
 const DEFAULT_ALLOWED_HOST: &str = "himss.lan";
+const WINDOW_TITLE: &str = "HospitalOS — DEMO (Unvalidated Thin Client)";
 
 fn is_valid_hostname(host: &str) -> bool {
     if host.is_empty() || host.len() > 253 || host.starts_with('.') || host.ends_with('.') {
@@ -57,7 +58,7 @@ fn main() {
     tauri::Builder::default()
         .setup(move |app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(start_url.clone()))
-                .title("HIMSS Portal — Clinical Operations")
+                .title(WINDOW_TITLE)
                 .inner_size(1280.0, 840.0)
                 .min_inner_size(900.0, 640.0)
                 .on_navigation(move |nav_url| is_allowed_navigation(nav_url, &nav_host))
@@ -66,7 +67,7 @@ fn main() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while running HIMSS thin-client application");
+        .expect("error while running HospitalOS DEMO thin-client application");
 }
 
 #[cfg(test)]
@@ -75,6 +76,7 @@ mod tests {
 
     #[test]
     fn validates_bare_rfc1123_hostnames() {
+        assert!(is_valid_hostname(DEFAULT_ALLOWED_HOST));
         assert!(is_valid_hostname("himss.lan"));
         assert!(is_valid_hostname("opd-1.hospital.internal"));
         assert!(!is_valid_hostname(""));
@@ -109,5 +111,15 @@ mod tests {
             let parsed = Url::parse(blocked).unwrap();
             assert!(!is_allowed_navigation(&parsed, "himss.lan"), "expected blocked: {blocked}");
         }
+    }
+
+    #[test]
+    fn enforces_neutral_demo_window_title_and_clean_utf8() {
+        assert!(WINDOW_TITLE.contains("HospitalOS"));
+        assert!(WINDOW_TITLE.contains("DEMO"));
+        assert!(WINDOW_TITLE.contains("Unvalidated"));
+        assert!(!WINDOW_TITLE.to_ascii_lowercase().contains("himss"));
+        assert!(!WINDOW_TITLE.contains('\u{00e2}'));
+        assert!(WINDOW_TITLE.contains('\u{2014}'));
     }
 }
