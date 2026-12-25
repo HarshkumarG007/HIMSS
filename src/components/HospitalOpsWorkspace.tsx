@@ -114,12 +114,12 @@ export function HospitalOpsWorkspace({ canManage }: { canManage: boolean }) {
         <h2 className="flex items-center gap-2 text-base font-semibold"><Scissors className="h-4 w-4 text-teal-700" aria-hidden="true" />Operating Theatre Bookings</h2>
         {canManage && (
           <form className="mt-3 grid gap-2 sm:grid-cols-6" onSubmit={(e) => { e.preventDefault(); void postJson("/api/ops/ot", { otRoom, patientId: otPat, surgeonId: otDoc, procedureName: otProc, scheduledStart: new Date(otStart).toISOString(), scheduledEnd: new Date(otEnd).toISOString(), whoChecklistPassed: true }, "OT slot booked."); }}>
-            <input required value={otRoom} onChange={(e) => setOtRoom(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
+            <input required value={otRoom} onChange={(e) => setOtRoom(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-sm" />
             <select required value={otPat} onChange={(e) => setOtPat(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-sm"><option value="">Patient…</option>{patients.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
             <select required value={otDoc} onChange={(e) => setOtDoc(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-sm"><option value="">Surgeon…</option>{doctors.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select>
-            <input required placeholder="Procedure" value={otProc} onChange={(e) => setOtProc(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
-            <input required type="datetime-local" value={otStart} onChange={(e) => setOtStart(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-xs" />
-            <input required type="datetime-local" value={otEnd} onChange={(e) => setOtEnd(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-xs" />
+            <input required placeholder="Procedure" value={otProc} onChange={(e) => setOtProc(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-sm" />
+            <input required type="datetime-local" value={otStart} onChange={(e) => setOtStart(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-xs" />
+            <input required type="datetime-local" value={otEnd} onChange={(e) => setOtEnd(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-xs" />
             <button type="submit" className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm text-white sm:col-span-6">Book OT Room</button>
           </form>
         )}

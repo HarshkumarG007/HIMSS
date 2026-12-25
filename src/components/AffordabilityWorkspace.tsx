@@ -304,7 +304,7 @@ export function AffordabilityWorkspace() {
             Hospital Generic-Ingredient Stock &amp; MRP Finder
           </h2>
           <div className="mt-3 flex gap-2">
-            <input value={genQuery} onChange={(e) => setGenQuery(e.target.value)} placeholder="Search generic name, brand, or code" className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            <input value={genQuery} onChange={(e) => setGenQuery(e.target.value)} placeholder="Search generic name, brand, or code" className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
             <button type="button" onClick={loadData} className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white">
               <Search className="h-4 w-4" aria-hidden="true" />
               Search

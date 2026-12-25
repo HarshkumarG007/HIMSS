@@ -102,7 +102,7 @@ def sign_out(page: Page) -> None:
     wait_settled(page)
 
 
-def check_dashboard_route(page: Page, route: str) -> None:
+def check_dashboard_route(page: Page, route: str, overflow_failures: list[str] | None = None) -> None:
     for width, height in VIEWPORTS:
         page.set_viewport_size({"width": width, "height": height})
         if width == 1280:
@@ -135,7 +135,12 @@ def check_dashboard_route(page: Page, route: str) -> None:
         overflow = page.evaluate(
             "() => document.documentElement.scrollWidth - window.innerWidth"
         )
-        assert_true(overflow <= 1, f"[{route} @ {width}px] horizontal overflow +{overflow}px")
+        if overflow > 1:
+            msg = f"[{route} @ {width}px] horizontal overflow +{overflow}px"
+            if overflow_failures is not None:
+                overflow_failures.append(msg)
+            else:
+                raise AssertionError(msg)
 
 
 def check_print_route(page: Page, route: str, expected_stamp: str) -> None:
@@ -258,8 +263,9 @@ def run() -> None:
             # 2. ADMIN sweep across 13 routes + seed synthetic LabTest & CareConsent fixtures
             log("2. Signing in as ADMIN and sweeping 13 routes across 375/768/1280px...")
             sign_in(page, "admin@hims.demo", DEMO_ADMIN_PASSWORD)
+            overflow_failures: list[str] = []
             for route in ADMIN_ROUTES:
-                check_dashboard_route(page, route)
+                check_dashboard_route(page, route, overflow_failures)
 
             # Resolve existing IDs from prior verify_browser_e2e.py run
             patients_res = context.request.get(f"{BASE_URL}/api/patients?limit=5", headers=api_headers())
@@ -330,7 +336,7 @@ def run() -> None:
             sign_out(page)
             sign_in(page, "dr.sharma@hims.demo", DEMO_DOCTOR_PASSWORD)
             for route in DOCTOR_ROUTES:
-                check_dashboard_route(page, route)
+                check_dashboard_route(page, route, overflow_failures)
 
             doc_patients_res = context.request.get(f"{BASE_URL}/api/patients?limit=5", headers=api_headers())
             doc_patient_id = extract_first_id(doc_patients_res.json(), "patients") or patient_id
@@ -396,6 +402,7 @@ def run() -> None:
                 )
 
             csp_violations = page.evaluate("() => window.__cspViolations || []")
+            assert_true(len(overflow_failures) == 0, f"Horizontal overflow detected: {overflow_failures}")
             assert_true(len(csp_violations) == 0, f"CSP violations detected: {csp_violations}")
             assert_true(len(server_5xx) == 0, f"Unexpected 5xx responses: {server_5xx}")
             assert_true(len(page_errors) == 0, f"Uncaught page errors: {page_errors}")

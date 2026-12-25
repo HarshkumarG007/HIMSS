@@ -125,17 +125,17 @@ export function EmergencyTransferPanel({ patients }: { patients: Array<{ id: str
         </div>
       )}
       <form onSubmit={handleCreate} className="mt-3 grid gap-2 text-xs sm:grid-cols-4">
-        <select required value={patId} onChange={(e) => setPatId(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm">
+        <select required value={patId} onChange={(e) => setPatId(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-sm">
           <option value="">Patient…</option>
           {patients.map((p) => (
             <option key={p.id} value={p.id}>{p.label}</option>
           ))}
         </select>
-        <input required placeholder="Receiving hospital / ED" value={dest} onChange={(e) => setDest(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
-        <input placeholder="108/112 ref (optional)" value={emsRef} onChange={(e) => setEmsRef(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
-        <input type="number" min={0} max={1440} placeholder="ETA min" value={eta} onChange={(e) => setEta(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
-        <input required minLength={5} placeholder="Stabilization & handoff summary (no MH notes)" value={summary} onChange={(e) => setSummary(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm sm:col-span-2" />
-        <div className="flex items-center gap-3">
+        <input required placeholder="Receiving hospital / ED" value={dest} onChange={(e) => setDest(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-sm" />
+        <input placeholder="108/112 ref (optional)" value={emsRef} onChange={(e) => setEmsRef(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-sm" />
+        <input type="number" min={0} max={1440} placeholder="ETA min" value={eta} onChange={(e) => setEta(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-sm" />
+        <input required minLength={5} placeholder="Stabilization & handoff summary (no MH notes)" value={summary} onChange={(e) => setSummary(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-sm sm:col-span-2" />
+        <div className="flex flex-wrap items-center gap-3">
           <label className="inline-flex items-center gap-1"><input type="checkbox" checked={bedReady} onChange={(e) => setBedReady(e.target.checked)} />Bed ready</label>
           <label className="inline-flex items-center gap-1"><input type="checkbox" checked={specReady} onChange={(e) => setSpecReady(e.target.checked)} />Specialist</label>
         </div>
@@ -160,7 +160,7 @@ export function EmergencyTransferPanel({ patients }: { patients: Array<{ id: str
                   value={ackNotes[r.id] ?? ""}
                   onChange={(e) => setAckNotes((prev) => ({ ...prev, [r.id]: e.target.value }))}
                   placeholder="Receiving ack note (>= 5 chars)"
-                  className="flex-1 rounded border border-slate-300 px-2 py-1 text-xs"
+                  className="min-w-0 flex-1 rounded border border-slate-300 px-2 py-1 text-xs"
                 />
                 {r.status !== "RECEIVED_ACKNOWLEDGED" && (
                   <button type="button" onClick={() => void handleStatus(r, "RECEIVED_ACKNOWLEDGED")} className="rounded bg-amber-700 px-2.5 py-1 font-medium text-white">
