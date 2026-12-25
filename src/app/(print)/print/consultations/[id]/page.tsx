@@ -160,7 +160,8 @@ export default async function PrintConsultationPage({
           {consultation.prescriptions.length === 0 ? (
             <p className="text-xs text-slate-600">No medications prescribed.</p>
           ) : (
-            <table className="w-full border-collapse border border-slate-300 text-left text-xs">
+            <div className="overflow-x-auto">
+            <table className="min-w-full border-collapse border border-slate-300 text-left text-xs">
               <thead className="bg-slate-100 uppercase text-slate-700">
                 <tr>
                   <th scope="col" className="border border-slate-300 px-2.5 py-2">#</th>
@@ -188,6 +189,7 @@ export default async function PrintConsultationPage({
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </section>
 

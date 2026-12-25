@@ -411,5 +411,7 @@ if __name__ == "__main__":
     try:
         run()
     except Exception as exc:
+        msg = str(exc).replace("\n", " | ")
+        print(f"::error title=slices6-17-e2e::{msg}", flush=True)
         print(f"[slices6-17-e2e] FAILED: {exc}", file=sys.stderr, flush=True)
         sys.exit(1)

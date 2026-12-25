@@ -72,7 +72,7 @@ export default async function PrintLabReportPage({
         </div>
         <LabAccessionBarcode accessionNumber={order.accessionNumber} />
       </header>
-      <section className="mt-4 grid grid-cols-2 gap-4 rounded-lg border border-slate-200 p-4 text-sm">
+      <section className="mt-4 grid gap-4 rounded-lg border border-slate-200 p-4 text-sm sm:grid-cols-2">
         <div>
           <p className="text-xs text-slate-500">Patient</p>
           <p className="font-semibold">{order.patient.fullName} ({order.patient.uhid})</p>
@@ -84,7 +84,8 @@ export default async function PrintLabReportPage({
           <p className="text-xs text-slate-600">{order.test.code}{order.test.loincCode ? ` · LOINC ${order.test.loincCode}` : ""} · {order.test.sampleType}</p>
         </div>
       </section>
-      <table className="mt-6 w-full border-collapse text-left text-sm">
+      <div className="mt-6 overflow-x-auto">
+      <table className="min-w-full border-collapse text-left text-sm">
         <thead>
           <tr className="border-b border-slate-300 text-xs uppercase text-slate-600">
             <th className="py-2">Version</th>
@@ -106,6 +107,7 @@ export default async function PrintLabReportPage({
           ))}
         </tbody>
       </table>
+      </div>
       {order.hasCriticalResult && (
         <p className="mt-4 rounded border border-red-300 bg-red-50 p-3 text-xs font-semibold text-red-900">
           Critical Value Alert — {order.criticalAckedAt ? `Acknowledged ${formatDateTime(order.criticalAckedAt)}: ${order.criticalAckNote}` : "Pending clinician acknowledgement"}

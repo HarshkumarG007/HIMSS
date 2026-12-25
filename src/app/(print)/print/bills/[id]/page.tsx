@@ -96,7 +96,8 @@ export default async function PrintBillPage({
           <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
             Line Items (Integer-Paise Ledger)
           </h2>
-          <table className="w-full border-collapse border border-slate-300 text-left text-xs">
+          <div className="overflow-x-auto">
+          <table className="min-w-full border-collapse border border-slate-300 text-left text-xs">
             <thead className="bg-slate-100 uppercase text-slate-700">
               <tr>
                 <th scope="col" className="border border-slate-300 px-2.5 py-2">Category</th>
@@ -124,6 +125,7 @@ export default async function PrintBillPage({
               ))}
             </tbody>
           </table>
+          </div>
         </section>
 
         <section className="mt-4 flex justify-end">
@@ -166,7 +168,8 @@ export default async function PrintBillPage({
           {bill.payments.length === 0 ? (
             <p className="text-xs text-slate-600">No payments or refunds recorded.</p>
           ) : (
-            <table className="w-full border-collapse border border-slate-300 text-left text-xs">
+            <div className="overflow-x-auto">
+            <table className="min-w-full border-collapse border border-slate-300 text-left text-xs">
               <thead className="bg-slate-100 uppercase text-slate-700">
                 <tr>
                   <th scope="col" className="border border-slate-300 px-2.5 py-2">Type</th>
@@ -201,6 +204,7 @@ export default async function PrintBillPage({
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </section>
 
