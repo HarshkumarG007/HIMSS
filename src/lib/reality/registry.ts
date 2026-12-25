@@ -27,7 +27,7 @@ export const CAPABILITY_DISCLOSURES: readonly CapabilityDisclosure[] = [
     limitations: [
       "Zero live 108/112, NOTTO/ROTTO/SOTTO, or external PHC network connectivity.",
       "Does not store or verify real donor serology or statutory THOTA consent documents.",
-      "Caregiver sharing tokens are metadata demonstration records (no public download endpoint).",
+      "Caregiver sharing redemption endpoint (POST /api/public/shared-records/redeem + /shared-record) serves allow-listed metadata/records strictly by SHA-256 token hash with MHCA exclusion, rate limiting, and immediate revocation; no unauthenticated file/PDF download endpoint exists.",
     ],
     potentialConsequences: [
       "Treating this registry as a live organ allocation engine or emergency dispatch channel could violate THOTA 1994 or delay urgent care.",
@@ -243,20 +243,20 @@ export const CAPABILITY_DISCLOSURES: readonly CapabilityDisclosure[] = [
     status: "implemented",
     secondaryStatuses: ["not_verified"],
     actualBehavior:
-      "Organization and facility scoping enforced via ENABLE + FORCE ROW LEVEL SECURITY across 74 tables, restricted hims_app NOBYPASSRLS role, and pre-mount X-Expected-Facility-Id mutation checks.",
+      "Organization and facility scoping enforced via ENABLE + FORCE ROW LEVEL SECURITY across 96 tables, restricted hims_app NOBYPASSRLS role, and pre-mount X-Expected-Facility-Id mutation checks.",
     limitations: [
       "Free-tier Neon demo database is not hosted in India (ap-south-1) and lacks paid multi-snapshot DR SLAs.",
-      "Neon himss2-dev sits at 43 migrations (verified 2026-12-25 with zero-compute backup branch); Neon production remains untouched at 16 migrations.",
+      "Neon himss2-dev sits at 51 migrations (verified 2026-12-26 with zero-compute backup branch himss2-dev-pre-s11to17-20261226); Neon production remains untouched at 16 migrations.",
     ],
     potentialConsequences: [
       "Cross-facility misconfiguration or unvalidated backup restoration could expose or lose data.",
     ],
     safeguards: [
       "Cross-tenant and cross-facility tests against real PostgreSQL 18 in CI.",
-      "Guarded rollback SQL scripts for Slices 6-10, Slice 4, HIC, and Track 3.",
+      "Guarded rollback SQL scripts for Slices 6-17, Slice 4, HIC, and Track 3.",
     ],
     evidence: [
-      "CI job pg-verify (43 migrations, 74 FORCE RLS tables, 2x concurrency suite, rollback drills)",
+      "CI job pg-verify (51 migrations, 96 FORCE RLS tables, 2x concurrency suite, rollback drills)",
       "scripts/verify-privileges.ts & scripts/check-invariants.ts",
     ],
     explicitlyNotClaimed: [
@@ -343,7 +343,7 @@ export const CAPABILITY_DISCLOSURES: readonly CapabilityDisclosure[] = [
     limitations: [
       "Inventory rows are simulated prototype stock.",
       "Schedule H/H1/X regulatory registers and narcotic double-sign controls are not verified.",
-      "Applied to isolated Neon himss2-dev (43 migrations verified); not clinically or operationally approved.",
+      "Applied to isolated Neon himss2-dev (51 migrations verified); not clinically or operationally approved.",
     ],
     potentialConsequences: [
       "Medication errors, expired/recalled stock release, or regulatory non-compliance if relied upon in a real pharmacy.",
@@ -609,7 +609,7 @@ export const CAPABILITY_DISCLOSURES: readonly CapabilityDisclosure[] = [
     limitations: [
       "Zero live IDSP/NCDC, ABDM, S3/MinIO, or 180-day CERT-In SIEM connections in demo mode.",
       "Starter ICD/LOINC/INN lookup is a small non-copyrighted subset — NOT full licensed terminologies.",
-      "Migration #44 is not yet applied to Neon himss2-dev (currently 43) or production (16).",
+      "Applied to isolated Neon himss2-dev (51 migrations verified); Neon production remains untouched at 16 migrations.",
       "Consent canvas signature pad captures a SHA-256 hash only — NOT legally binding IT Act eSign.",
     ],
     potentialConsequences: [
@@ -727,10 +727,10 @@ export const KNOWN_LIMITATIONS: readonly KnownLimitationRecord[] = [
   },
   {
     id: "LIM-09",
-    title: "Neon Production Remains Frozen at 16 Migrations; himss2-dev Upgraded to 43",
-    modules: ["Pharmacy", "Lab", "Billing Masters", "Telemedicine", "Operations"],
+    title: "Neon Production Remains Frozen at 16 Migrations; himss2-dev Upgraded to 51",
+    modules: ["Pharmacy", "Lab", "Billing Masters", "Telemedicine", "Operations", "Slices 11-17"],
     severity: "MEDIUM",
-    description: "Migrations #39-#43 are verified in CI PostgreSQL 18 and applied to isolated Neon himss2-dev (43 migrations, 74 FORCE RLS, 0 audit_reader grants, zero-compute backup branch preserved). Neon production remains intentionally untouched at 16 migrations.",
+    description: "Migrations #17-#51 are verified in CI PostgreSQL 18 and applied to isolated Neon himss2-dev (51 migrations, 96 FORCE RLS, narrow SECURITY DEFINER redeem RPC with 0 audit_reader/PUBLIC execute grants, zero-compute backup branch preserved). Neon production remains intentionally untouched at 16 migrations.",
     consequence: "Production cannot run Slices 6-10 code until all release gates, DR drills, and approvals complete.",
     mitigation: "release/production branch stays frozen at 06c03ca; Neon production stays untouched at 16 migrations.",
     status: "MITIGATED_DEMO_ONLY",
@@ -873,10 +873,17 @@ export const RELEASE_BLOCKERS: readonly ReleaseBlockerRecord[] = [
   { id: "RB-07", category: "Integrations", requirement: "Live TRAI-DLT SMS, Meta WhatsApp, email, payment gateway, GSTIN/HSN, encrypted video & NHA ABDM certification", status: "PENDING_EXTERNAL", owner: "Buyer / Vendors" },
   { id: "RB-08", category: "Branding", requirement: "Final product name trademark clearance (remove legacy HIMSS references)", status: "PENDING_COUNSEL", owner: "Creator / IP Counsel" },
   { id: "RB-09", category: "Distribution", requirement: "Windows Authenticode & Apple notarization signing for Tauri installers", status: "PENDING_EXTERNAL", owner: "Release Engineering" },
-  { id: "RB-10", category: "Database & Ops", requirement: "Production migration transition (#17-#50 after gates), operator SOP training & incident-response playbook (himss2-dev verified at 50; production untouched at 16)", status: "PENDING_ENGINEERING", owner: "Engineering / Ops" },
+  { id: "RB-10", category: "Database & Ops", requirement: "Production migration transition (#17-#51 after gates), operator SOP training & incident-response playbook (himss2-dev verified at 51; production untouched at 16)", status: "PENDING_ENGINEERING", owner: "Engineering / Ops" },
 ];
 
 export const DISCLOSURE_CHANGELOG: readonly DisclosureChangelogEntry[] = [
+  {
+    version: "1.0.10",
+    date: REALITY_LAST_REVIEWED,
+    summary:
+      "Consolidated GitHub repository (18 -> 2 branches: main @ bcbae48 / v0.5.0-tier1-prototype and frozen release/production @ 06c03ca; 7 tags; PR #14 merged via merge commit; main CI run 51852362250 5/5 verification jobs green with release waiting on required reviewer and MIGRATION_DATABASE_URL absent). Applied Migration #51 (resolve_shared_record_grant_by_hash) atomically to isolated Neon himss2-dev (50 -> 51, 96 FORCE RLS, app_exec=true, reader_exec=false, public_exec=false, hims_app NOBYPASSRLS; Neon production untouched at 16). Synced stale 43/74/50 counts in cap-rls-tenant, cap-pharmacy, cap-slices-11-14, LIM-09, and RB-10 to verified 51/96.",
+    ref: "v0.5.0-tier1-prototype",
+  },
   {
     version: "1.0.9",
     date: REALITY_LAST_REVIEWED,

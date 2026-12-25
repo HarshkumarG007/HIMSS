@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { AlertTriangle, CalendarClock, Languages, ShieldAlert } from "lucide-react";
+import { AlertTriangle, CalendarClock, ShieldAlert } from "lucide-react";
 import { getPatientStrings, type PatientLocale } from "@/lib/i18n/patient-access";
+import { PatientLocaleSwitcher } from "./PatientLocaleSwitcher";
 import { QrCodeSvg } from "./QrCodeSvg";
 import { DemoAcknowledgement } from "@/components/reality/DemoAcknowledgement";
 
@@ -244,27 +245,7 @@ export function RemoteBookingFlow({
             </h1>
             <p className="mt-0.5 text-xs text-slate-600 sm:text-sm">{t.bookSubtitle}</p>
           </div>
-          <div className="flex items-center gap-1.5">
-            <Languages className="h-4 w-4 text-slate-500" aria-hidden="true" />
-            <button
-              type="button"
-              onClick={() => setLocale("en")}
-              className={`rounded-md px-3 py-1.5 text-xs font-bold ${
-                locale === "en" ? "bg-teal-800 text-white" : "bg-slate-200 text-slate-800"
-              }`}
-            >
-              English
-            </button>
-            <button
-              type="button"
-              onClick={() => setLocale("hi")}
-              className={`rounded-md px-3 py-1.5 text-xs font-bold ${
-                locale === "hi" ? "bg-teal-800 text-white" : "bg-slate-200 text-slate-800"
-              }`}
-            >
-              हिन्दी
-            </button>
-          </div>
+          <PatientLocaleSwitcher locale={locale} onChange={setLocale} />
         </div>
       </header>
 

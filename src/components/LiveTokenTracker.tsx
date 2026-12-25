@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Clock, Languages, ShieldCheck } from "lucide-react";
+import { Clock, ShieldCheck } from "lucide-react";
 import { getPatientStrings, type PatientLocale } from "@/lib/i18n/patient-access";
+import { PatientLocaleSwitcher } from "./PatientLocaleSwitcher";
 import { StatusBadge } from "./StatusBadge";
 
 interface TrackerData {
@@ -119,29 +120,9 @@ export function LiveTokenTracker({
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <header className="border-b border-slate-200 bg-white px-4 py-4">
-        <div className="mx-auto flex max-w-lg items-center justify-between gap-2">
+        <div className="mx-auto flex max-w-lg flex-wrap items-center justify-between gap-2">
           <h1 className="text-lg font-extrabold text-teal-900">{t.trackerTitle}</h1>
-          <div className="flex items-center gap-1">
-            <Languages className="h-4 w-4 text-slate-500" aria-hidden="true" />
-            <button
-              type="button"
-              onClick={() => setLocale("en")}
-              className={`rounded px-2.5 py-1 text-xs font-bold ${
-                locale === "en" ? "bg-teal-800 text-white" : "bg-slate-200 text-slate-800"
-              }`}
-            >
-              EN
-            </button>
-            <button
-              type="button"
-              onClick={() => setLocale("hi")}
-              className={`rounded px-2.5 py-1 text-xs font-bold ${
-                locale === "hi" ? "bg-teal-800 text-white" : "bg-slate-200 text-slate-800"
-              }`}
-            >
-              हिन्दी
-            </button>
-          </div>
+          <PatientLocaleSwitcher locale={locale} onChange={setLocale} compact />
         </div>
       </header>
 

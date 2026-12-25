@@ -1,4 +1,5 @@
 import { LiveTokenTracker } from "@/components/LiveTokenTracker";
+import { parsePatientLocale } from "@/lib/i18n/patient-access";
 import { PathContextualWarning } from "@/components/reality/ContextualWarning";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +20,7 @@ export default async function PublicQueueTrackerPage({
       </div>
       <LiveTokenTracker
         code={code}
-        initialLocale={sp.lang === "hi" ? "hi" : "en"}
+        initialLocale={parsePatientLocale(sp.lang)}
       />
     </div>
   );

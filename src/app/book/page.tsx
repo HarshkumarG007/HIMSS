@@ -1,5 +1,6 @@
 import { RemoteBookingFlow } from "@/components/RemoteBookingFlow";
 import { PathContextualWarning } from "@/components/reality/ContextualWarning";
+import { parsePatientLocale } from "@/lib/i18n/patient-access";
 import { getVerificationProvider } from "@/lib/verification-provider";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +23,7 @@ export default async function BookPage({
         <PathContextualWarning pathname="/book" />
       </div>
       <RemoteBookingFlow
-        initialLocale={sp.lang === "hi" ? "hi" : "en"}
+        initialLocale={parsePatientLocale(sp.lang)}
         isDemoOtpMode={isDemoOtpMode}
       />
     </div>
