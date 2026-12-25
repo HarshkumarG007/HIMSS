@@ -239,6 +239,10 @@ export function KioskFlow({ initialLocale = "en" }: { initialLocale?: PatientLoc
 
   async function handleIssueWalkIn(e: React.FormEvent) {
     e.preventDefault();
+    if (!demoAck) {
+      setError("Please tick the demonstration acknowledgement box before submitting.");
+      return;
+    }
     if (!selectedSlotId) return;
     setBusy(true);
     setError(null);

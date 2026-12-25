@@ -13,8 +13,8 @@ export const REALITY_FRAMEWORK_NAME = "REALITY FIRST";
 export const APP_BRAND_NAME = "HospitalOS — DEMO";
 export const APP_SHORT_BRAND = "HospitalOS";
 export const APP_VERSION = "0.1.0-demo";
-export const REALITY_REGISTRY_VERSION = "1.0.0";
-export const REALITY_LAST_REVIEWED = "2026-12-24";
+export const REALITY_REGISTRY_VERSION = "1.0.1";
+export const REALITY_LAST_REVIEWED = "2026-12-25";
 
 export const WATERMARK_TEXT = "DEMO · SYNTHETIC DATA ONLY · NOT FOR CLINICAL USE";
 export const RIBBON_TEXT =
@@ -42,18 +42,12 @@ export function isDemoRuntimeEnforced(): true {
 }
 
 /**
- * Returns true when outbound external integrations (real SMS, WhatsApp, email)
+ * Returns true when outbound external integrations (real SMS, WhatsApp, email, OTP)
  * must be blocked at the server boundary on demo or Preview hosts.
- * Blocks automatically when:
- *  - `DEMO_BLOCK_EXTERNAL_INTEGRATIONS === "true"`,
- *  - `DEMO_MODE === "true"`, or
- *  - `VERCEL_ENV === "preview"` (unless explicitly overridden by
- *    `ALLOW_LIVE_EXTERNAL_IN_PREVIEW === "true"`).
+ * No env-var override can disable this guard while `DEMO_BLOCK_EXTERNAL_INTEGRATIONS`,
+ * `DEMO_MODE`, or `VERCEL_ENV=preview` is active.
  */
 export function isDemoExternalDispatchBlocked(): boolean {
-  if (process.env.ALLOW_LIVE_EXTERNAL_IN_PREVIEW === "true") {
-    return false;
-  }
   return (
     process.env.DEMO_BLOCK_EXTERNAL_INTEGRATIONS === "true" ||
     process.env.DEMO_MODE === "true" ||

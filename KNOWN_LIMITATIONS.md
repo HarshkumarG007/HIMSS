@@ -12,7 +12,7 @@
 | `LIM-06` | MEDIUM | SMS, WhatsApp, email, payments, PM-JAY, ABDM stubbed/inactive | `MITIGATED_DEMO_ONLY` |
 | `LIM-07` | MEDIUM | Telemedicine external HTTPS link launcher only (no hosted TURN/video/RMP verify) | `OPEN` |
 | `LIM-08` | LOW | Legacy internal repo/package identifiers still contain `himss` | `OPEN` |
-| `LIM-09` | MEDIUM | Neon `himss2-dev` at 38 migrations (`#39`–`#43` pending approval) | `OPEN` |
+| `LIM-09` | MEDIUM | Neon `production` frozen at 16 migrations (`himss2-dev` verified at 43 with backup branch) | `MITIGATED_DEMO_ONLY` |
 | `LIM-10` | MEDIUM | Unsigned desktop/mobile installers; shell-only offline PWA (zero offline PHI sync) | `OPEN` |
 
 See `src/lib/reality/registry.ts` and `/known-limitations` for full consequences and mitigations.

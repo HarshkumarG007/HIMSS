@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Activity, AlertCircle, CheckCircle2, Mail } from "lucide-react";
+import { PathContextualWarning } from "@/components/reality/ContextualWarning";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
@@ -40,8 +41,11 @@ export default function ForgotPasswordPage() {
   return (
     <main
       id="main-content"
-      className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-8"
+      className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-50 px-4 py-8"
     >
+      <div className="w-full max-w-md">
+        <PathContextualWarning pathname="/forgot-password" />
+      </div>
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
         <div className="mb-6 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-700 text-white">

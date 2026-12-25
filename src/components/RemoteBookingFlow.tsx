@@ -171,6 +171,10 @@ export function RemoteBookingFlow({
 
   async function handleConfirmBooking(e: React.FormEvent) {
     e.preventDefault();
+    if (!demoAck) {
+      setError("Please tick the demonstration acknowledgement box before submitting.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {

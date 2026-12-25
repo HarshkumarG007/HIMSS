@@ -25,6 +25,7 @@ import {
 import { buildFhirR4PatientBundle } from "@/lib/fhir-mapper";
 import { getNotificationProvider } from "@/lib/notification-provider";
 import { getPasswordResetDeliveryProvider } from "@/lib/password-reset-delivery";
+import { getVerificationProvider } from "@/lib/verification-provider";
 import { proxy } from "@/proxy";
 import robots from "@/app/robots";
 
@@ -84,23 +85,28 @@ describe("REALITY FIRST — Transparency, Enforcement & Legal Hygiene Suite", ()
     expect(PRINT_SPECIMEN_STAMPS.LAB_REPORT.stamp).toContain("NOT A DIAGNOSTIC REPORT");
   });
 
-  it("blocks real outbound SMS/WhatsApp/email dispatch when DEMO_BLOCK_EXTERNAL_INTEGRATIONS=true or VERCEL_ENV=preview even with env creds set", () => {
+  it("blocks real outbound SMS/WhatsApp/email/OTP dispatch when DEMO_BLOCK_EXTERNAL_INTEGRATIONS=true or VERCEL_ENV=preview with zero override bypass", () => {
     vi.stubEnv("DEMO_BLOCK_EXTERNAL_INTEGRATIONS", "true");
     vi.stubEnv("SMS_DLT_API_URL", "https://sms.example.invalid/send");
     vi.stubEnv("WHATSAPP_API_URL", "https://wa.example.invalid/send");
     vi.stubEnv("RESEND_API_KEY", "re_fake_key_123456");
     vi.stubEnv("PASSWORD_RESET_FROM_EMAIL", "noreply@example.invalid");
+    vi.stubEnv("OTP_PROVIDER", "TRAI_DLT");
+    vi.stubEnv("ALLOW_LIVE_EXTERNAL_IN_PREVIEW", "true");
 
     expect(isDemoExternalDispatchBlocked()).toBe(true);
     expect(getNotificationProvider().name).toBe("DEMO_NOOP_NOTIFIER");
     expect(getPasswordResetDeliveryProvider().name).toBe("DEMO_NOOP");
+    expect(getVerificationProvider().isDemoStub).toBe(true);
 
-    // Also blocks automatically on Vercel Preview even without DEMO_BLOCK_EXTERNAL_INTEGRATIONS
+    // Also blocks automatically on Vercel Preview (and fails closed 503 on OTP in NODE_ENV=production)
     vi.stubEnv("DEMO_BLOCK_EXTERNAL_INTEGRATIONS", "");
     vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("NODE_ENV", "production");
     expect(isDemoExternalDispatchBlocked()).toBe(true);
     expect(getNotificationProvider().name).toBe("DEMO_NOOP_NOTIFIER");
     expect(getPasswordResetDeliveryProvider().name).toBe("DEMO_NOOP");
+    expect(() => getVerificationProvider()).toThrow(/blocked in demonstration\/preview mode/i);
   });
 
   it("protects all Slice 6-10 routes in proxy.ts and attaches X-Prototype-Mode headers without blocking public transparency pages", async () => {
@@ -176,6 +182,21 @@ describe("REALITY FIRST — Transparency, Enforcement & Legal Hygiene Suite", ()
 
     const telemed = fs.readFileSync(path.join(root, "src/components/TelemedicineWorkspace.tsx"), "utf8");
     expect(telemed).not.toContain("meet.jit.si");
+
+    const hicPage = fs.readFileSync(path.join(root, "src/app/(dashboard)/hic/page.tsx"), "utf8");
+    expect(hicPage).not.toContain("HIMSS Holistic");
+
+    for (const authPage of [
+      "src/app/(auth)/login/page.tsx",
+      "src/app/(auth)/forgot-password/page.tsx",
+      "src/app/(auth)/reset-password/page.tsx",
+    ]) {
+      const src = fs.readFileSync(path.join(root, authPage), "utf8");
+      expect(src, authPage).toContain("PathContextualWarning");
+    }
+
+    const demoGuardSrc = fs.readFileSync(path.join(root, "src/lib/reality/demo-enforcement.ts"), "utf8");
+    expect(demoGuardSrc).not.toContain("ALLOW_LIVE_EXTERNAL_IN_PREVIEW");
 
     for (const printFile of [
       "src/app/(print)/print/bills/[id]/page.tsx",

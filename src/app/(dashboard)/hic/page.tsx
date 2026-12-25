@@ -333,7 +333,7 @@ export default function HicFoundationPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">
-          HIMSS Holistic &amp; Integrative Care
+          HospitalOS — DEMO · Holistic &amp; Integrative Care
         </h1>
         <p className="mt-1 text-sm text-slate-600">
           One patient, one health record, multiple credentialed professionals. Separate

@@ -35,7 +35,7 @@ export const CAPABILITY_DISCLOSURES: readonly CapabilityDisclosure[] = [
     safeguards: [
       "Mandatory MFA grace period for ADMIN and PRIVACY_OFFICER.",
       "Demo login blocked in production unless explicitly opted in via NEXT_PUBLIC_ENABLE_DEMO_LOGIN=true.",
-      "Hardcoded weak passwords removed from seed-data.ts and login page.",
+      "Hardcoded weak passwords removed from seed-data.ts and login page (legacy test fixtures remain solely in unit-test files).",
     ],
     evidence: [
       "tests/integration/authz-matrix.test.ts (190 HTTP handlers x 8 roles)",
@@ -62,7 +62,7 @@ export const CAPABILITY_DISCLOSURES: readonly CapabilityDisclosure[] = [
       "Organization and facility scoping enforced via ENABLE + FORCE ROW LEVEL SECURITY across 74 tables, restricted hims_app NOBYPASSRLS role, and pre-mount X-Expected-Facility-Id mutation checks.",
     limitations: [
       "Free-tier Neon demo database is not hosted in India (ap-south-1) and lacks paid multi-snapshot DR SLAs.",
-      "himss2-dev sits at 38 migrations until Slices 6-10 (#39-#43) are explicitly applied.",
+      "Neon himss2-dev sits at 43 migrations (verified 2026-12-25 with zero-compute backup branch); Neon production remains untouched at 16 migrations.",
     ],
     potentialConsequences: [
       "Cross-facility misconfiguration or unvalidated backup restoration could expose or lose data.",
@@ -159,7 +159,7 @@ export const CAPABILITY_DISCLOSURES: readonly CapabilityDisclosure[] = [
     limitations: [
       "Inventory rows are simulated prototype stock.",
       "Schedule H/H1/X regulatory registers and narcotic double-sign controls are not verified.",
-      "Not yet applied to Neon himss2-dev (remains on 38 migrations until approved).",
+      "Applied to isolated Neon himss2-dev (43 migrations verified); not clinically or operationally approved.",
     ],
     potentialConsequences: [
       "Medication errors, expired/recalled stock release, or regulatory non-compliance if relied upon in a real pharmacy.",
@@ -379,7 +379,7 @@ export const CAPABILITY_DISCLOSURES: readonly CapabilityDisclosure[] = [
       "Fail-closed adapter contracts (SMS, Meta WhatsApp, Resend email) route to DEMO_NOOP in evaluation mode.",
     limitations: ["Zero real messages delivered on the ₹0 free-tier prototype."],
     potentialConsequences: ["Missed appointment alerts or password-reset emails if operators expect live delivery."],
-    safeguards: ["DEMO_BLOCK_EXTERNAL_INTEGRATIONS guard + fail-closed production errors without credentials."],
+    safeguards: ["DEMO_BLOCK_EXTERNAL_INTEGRATIONS / DEMO_MODE / VERCEL_ENV=preview guard (no override bypass) across SMS, WhatsApp, email, and OTP providers + fail-closed production errors without credentials."],
     evidence: ["tests/unit/batch-e2-regressions.test.ts", "tests/unit/track3-password-reset.test.ts"],
     explicitlyNotClaimed: ["Live SMS/WhatsApp/email delivery", "TRAI-DLT registration"],
     externalDependencies: ["TRAI-DLT entity/templates", "Meta WhatsApp Business", "Resend/SMTP"],
@@ -507,13 +507,13 @@ export const KNOWN_LIMITATIONS: readonly KnownLimitationRecord[] = [
   },
   {
     id: "LIM-09",
-    title: "Isolated Neon himss2-dev Pending Migrations #39-#43",
+    title: "Neon Production Remains Frozen at 16 Migrations; himss2-dev Upgraded to 43",
     modules: ["Pharmacy", "Lab", "Billing Masters", "Telemedicine", "Operations"],
     severity: "MEDIUM",
-    description: "Migrations #39-#43 are verified in CI PostgreSQL 18 but not yet applied to Neon himss2-dev (currently 38 migrations).",
-    consequence: "Preview deployments backed by himss2-dev return errors on Slices 6-10 routes until migrated.",
-    mitigation: "Awaiting explicit approval before applying #39-#43 to himss2-dev.",
-    status: "OPEN",
+    description: "Migrations #39-#43 are verified in CI PostgreSQL 18 and applied to isolated Neon himss2-dev (43 migrations, 74 FORCE RLS, 0 audit_reader grants, zero-compute backup branch preserved). Neon production remains intentionally untouched at 16 migrations.",
+    consequence: "Production cannot run Slices 6-10 code until all release gates, DR drills, and approvals complete.",
+    mitigation: "release/production branch stays frozen at 06c03ca; Neon production stays untouched at 16 migrations.",
+    status: "MITIGATED_DEMO_ONLY",
     lastReviewed: REALITY_LAST_REVIEWED,
   },
   {
@@ -653,13 +653,20 @@ export const RELEASE_BLOCKERS: readonly ReleaseBlockerRecord[] = [
   { id: "RB-07", category: "Integrations", requirement: "Live TRAI-DLT SMS, Meta WhatsApp, email, payment gateway, GSTIN/HSN, encrypted video & NHA ABDM certification", status: "PENDING_EXTERNAL", owner: "Buyer / Vendors" },
   { id: "RB-08", category: "Branding", requirement: "Final product name trademark clearance (remove legacy HIMSS references)", status: "PENDING_COUNSEL", owner: "Creator / IP Counsel" },
   { id: "RB-09", category: "Distribution", requirement: "Windows Authenticode & Apple notarization signing for Tauri installers", status: "PENDING_EXTERNAL", owner: "Release Engineering" },
-  { id: "RB-10", category: "Database & Ops", requirement: "Apply migrations #39-#43 to staging, operator SOP training & incident-response playbook", status: "PENDING_ENGINEERING", owner: "Engineering / Ops" },
+  { id: "RB-10", category: "Database & Ops", requirement: "Production migration transition (#17-#43 after gates), operator SOP training & incident-response playbook (himss2-dev verified at 43)", status: "PENDING_ENGINEERING", owner: "Engineering / Ops" },
 ];
 
 export const DISCLOSURE_CHANGELOG: readonly DisclosureChangelogEntry[] = [
   {
-    version: "1.0.0",
+    version: "1.0.1",
     date: REALITY_LAST_REVIEWED,
+    summary:
+      "Transparency Accuracy Review fixes: closed OTP provider bypass in verification-provider.ts, removed ALLOW_LIVE_EXTERNAL_IN_PREVIEW override bypass, added PathContextualWarning on /forgot-password and /reset-password, replaced legacy HIMSS heading in /hic, added explicit demoAck handler guards in RemoteBookingFlow and KioskFlow, clarified synthetic unit-test fixture strings, and updated himss2-dev migration status from 38 to 43 (production untouched at 16).",
+    ref: "feat/reality-first-transparency",
+  },
+  {
+    version: "1.0.0",
+    date: "2026-12-24",
     summary:
       "Initial REALITY FIRST framework launched on feat/reality-first-transparency: neutral HospitalOS — DEMO brand, permanent CSP-safe screen/print watermarks, contextual L1-L4 warnings, unchecked clickwrap on /login, /book, /kiosk, live /transparency, /known-limitations, /security, /legal pages, FHIR DEMO/HTEST tags, proxy prefix parity, removal of weak hardcoded seed passwords, and 10 draft governance docs.",
     ref: "feat/reality-first-transparency",
