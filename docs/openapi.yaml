@@ -42,7 +42,7 @@ paths:
               required: [email, password]
               properties:
                 email: { type: string, format: email, example: reception@hims.demo }
-                password: { type: string, example: Reception@1234 }
+                password: { type: string, example: "<DEMO_RECEPTION_PASSWORD>" }
       responses:
         "200": { description: Authenticated user profile }
         "401": { description: Invalid credentials or deactivated account }
