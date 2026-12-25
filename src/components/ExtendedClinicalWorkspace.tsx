@@ -102,7 +102,7 @@ export function ExtendedClinicalWorkspace({
         <h2 className="text-base font-semibold">ICU Flowsheets (Append-Only)</h2>
         {canIcuWrite && (
           <form className="mt-3 grid gap-2 sm:grid-cols-6" onSubmit={(e) => { e.preventDefault(); void postJson("/api/clinical/icu-flowsheets", { admissionId: admId, spo2Pct: Number(spo2), heartRateBpm: Number(hr), gcsScore: Number(gcs), ...(vent ? { ventilatorMode: vent } : {}) }, "ICU entry recorded."); }}>
-            <select required value={admId} onChange={(e) => setAdmId(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm"><option value="">Active Admission…</option>{admissions.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select>
+            <select required value={admId} onChange={(e) => setAdmId(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-sm"><option value="">Active Admission…</option>{admissions.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select>
             <input required type="number" min="0" max="100" value={spo2} onChange={(e) => setSpo2(e.target.value)} placeholder="SpO2 %" className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
             <input required type="number" min="20" max="260" value={hr} onChange={(e) => setHr(e.target.value)} placeholder="HR bpm" className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
             <input required type="number" min="3" max="15" value={gcs} onChange={(e) => setGcs(e.target.value)} placeholder="GCS 3-15" className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
@@ -122,7 +122,7 @@ export function ExtendedClinicalWorkspace({
         <h2 className="text-base font-semibold">Immunization Records (Append-Only)</h2>
         {canIcuWrite && (
           <form className="mt-3 grid gap-2 sm:grid-cols-4" onSubmit={(e) => { e.preventDefault(); void postJson("/api/clinical/immunizations", { patientId: immPatId, vaccineName: vaccine, lotNumber: lot }, "Immunization recorded."); }}>
-            <select required value={immPatId} onChange={(e) => setImmPatId(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm"><option value="">Patient…</option>{patients.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
+            <select required value={immPatId} onChange={(e) => setImmPatId(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-sm"><option value="">Patient…</option>{patients.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
             <input required value={vaccine} onChange={(e) => setVaccine(e.target.value)} placeholder="Vaccine name" className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
             <input required value={lot} onChange={(e) => setLot(e.target.value)} placeholder="Lot / batch #" className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
             <button type="submit" className="rounded bg-teal-700 px-3 py-1.5 text-sm font-medium text-white">Record Dose</button>
@@ -140,7 +140,7 @@ export function ExtendedClinicalWorkspace({
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-base font-semibold">Notifiable Disease Surveillance Drafts (IDSP/NCDC — Local Only)</h2>
           <form className="mt-3 grid gap-2 sm:grid-cols-4" onSubmit={(e) => { e.preventDefault(); void postJson("/api/clinical/surveillance", { patientId: survPatId, syndromeCode: synCode, diseaseLabel: disLabel, onsetDate: new Date().toISOString() }, "Surveillance draft saved (no external govt API call made)."); }}>
-            <select required value={survPatId} onChange={(e) => setSurvPatId(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm"><option value="">Patient…</option>{patients.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
+            <select required value={survPatId} onChange={(e) => setSurvPatId(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-sm"><option value="">Patient…</option>{patients.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
             <input required value={synCode} onChange={(e) => setSynCode(e.target.value)} placeholder="Code (e.g. A90)" className="rounded border border-slate-300 px-2 py-1.5 text-sm font-mono" />
             <input required value={disLabel} onChange={(e) => setDisLabel(e.target.value)} placeholder="Disease label" className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
             <button type="submit" className="rounded bg-slate-800 px-3 py-1.5 text-sm font-medium text-white">Save Draft</button>

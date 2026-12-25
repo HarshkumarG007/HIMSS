@@ -112,7 +112,7 @@ export function FieldDraftQueueWorkspace() {
       {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
 
       <form onSubmit={(e) => void queueEncrypted(e)} className="grid gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-2">
-        <select required value={patientId} onChange={(e) => setPatientId(e.target.value)} className="rounded border border-slate-300 px-3 py-2 text-sm"><option value="">Patient…</option>{patients.map((p) => <option key={p.id} value={p.id}>{p.fullName} ({p.uhid})</option>)}</select>
+        <select required value={patientId} onChange={(e) => setPatientId(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-3 py-2 text-sm"><option value="">Patient…</option>{patients.map((p) => <option key={p.id} value={p.id}>{p.fullName} ({p.uhid})</option>)}</select>
         <select value={kind} onChange={(e) => setKind(e.target.value as "INTAKE_NOTE" | "VITALS_DRAFT")} className="rounded border border-slate-300 px-3 py-2 text-sm"><option value="INTAKE_NOTE">INTAKE_NOTE</option><option value="VITALS_DRAFT">VITALS_DRAFT</option></select>
         <input required type="password" minLength={8} value={passphrase} onChange={(e) => setPassphrase(e.target.value)} placeholder="In-memory vault passphrase (min 8 chars)" className="rounded border border-slate-300 px-3 py-2 text-sm" />
         <input required type="number" min={1} value={baseVersion} onChange={(e) => setBaseVersion(e.target.value)} placeholder="Base version" className="rounded border border-slate-300 px-3 py-2 text-sm" />
