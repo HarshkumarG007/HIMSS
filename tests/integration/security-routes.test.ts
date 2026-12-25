@@ -249,6 +249,7 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
       "public/slots/route.ts",
       "public/guest/otp/route.ts",
       "public/guest/book/route.ts",
+      "public/shared-records/redeem/route.ts",
     ]);
 
     for (const file of routeFiles) {

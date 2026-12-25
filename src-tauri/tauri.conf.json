@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "HIMSS Portal",
+  "productName": "HospitalOS DEMO",
   "version": "0.1.0",
   "identifier": "in.himss.portal.thinclient",
   "build": {
@@ -22,6 +22,6 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ],
-    "shortDescription": "HIMSS Hospital LAN Thin Client (zero local PHI database)"
+    "shortDescription": "HospitalOS — DEMO Unsigned Thin Client (zero local PHI database; unvalidated)"
   }
 }

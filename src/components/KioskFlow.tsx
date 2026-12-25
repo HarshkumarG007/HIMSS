@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { getPatientStrings, type PatientLocale } from "@/lib/i18n/patient-access";
 import { QrCodeSvg } from "./QrCodeSvg";
+import { DemoAcknowledgement } from "@/components/reality/DemoAcknowledgement";
 
 interface SlotItem {
   id: string;
@@ -103,6 +104,7 @@ export function KioskFlow({ initialLocale = "en" }: { initialLocale?: PatientLoc
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [demoAck, setDemoAck] = useState(false);
 
   const clearPatientSession = useCallback(() => {
     setForm({
@@ -237,6 +239,10 @@ export function KioskFlow({ initialLocale = "en" }: { initialLocale?: PatientLoc
 
   async function handleIssueWalkIn(e: React.FormEvent) {
     e.preventDefault();
+    if (!demoAck) {
+      setError("Please tick the demonstration acknowledgement box before submitting.");
+      return;
+    }
     if (!selectedSlotId) return;
     setBusy(true);
     setError(null);
@@ -672,9 +678,16 @@ export function KioskFlow({ initialLocale = "en" }: { initialLocale?: PatientLoc
                   </div>
                 </div>
 
+                <DemoAcknowledgement
+                  id="kiosk-demo-ack"
+                  checked={demoAck}
+                  onChange={setDemoAck}
+                  compact
+                />
+
                 <button
                   type="submit"
-                  disabled={busy || !selectedSlotId}
+                  disabled={busy || !demoAck || !selectedSlotId}
                   className="w-full rounded-xl bg-teal-800 px-5 py-4 text-lg font-bold text-white shadow-sm hover:bg-teal-900 disabled:opacity-50"
                 >
                   {t.submit}

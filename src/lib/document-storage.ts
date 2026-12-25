@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { DocumentStorageDriver } from "@/generated/prisma/client";
 import { AppError, badRequest } from "./errors";
+import { getS3PrivateObject, putS3PrivateObject } from "./s3-sigv4";
 
 /**
  * Pluggable Private Document Storage Adapter (Slice 4).
@@ -114,11 +115,8 @@ export async function writePrivateDocumentBytes(
     return;
   }
   if (driver === "S3_PRIVATE") {
-    throw new AppError(
-      503,
-      "S3_ADAPTER_NOT_ENABLED",
-      "S3_PRIVATE storage adapter requires India-region bucket provisioning at hospital deployment"
-    );
+    await putS3PrivateObject(storageKey, bytes);
+    return;
   }
   const target = resolveSafeLocalPath(storageKey);
   await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
@@ -138,11 +136,15 @@ export async function readPrivateDocumentBytes(
     );
   }
   if (driver === "S3_PRIVATE") {
-    throw new AppError(
-      503,
-      "S3_ADAPTER_NOT_ENABLED",
-      "S3_PRIVATE storage adapter is not enabled in this environment"
-    );
+    const bytes = await getS3PrivateObject(storageKey);
+    if (computeBufferSha256(bytes) !== expectedSha256Hex) {
+      throw new AppError(
+        500,
+        "DOCUMENT_CHECKSUM_MISMATCH",
+        "Stored S3 document failed SHA-256 integrity verification"
+      );
+    }
+    return bytes;
   }
   const target = resolveSafeLocalPath(storageKey);
   const bytes = await fs.readFile(target);

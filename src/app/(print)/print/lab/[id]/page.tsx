@@ -5,6 +5,8 @@ import { withTenantTransaction } from "@/lib/prisma";
 import { requireTenantContext } from "@/lib/tenant";
 import { PrintAccessDenied } from "@/components/PrintAccessDenied";
 import { PrintToolbar } from "@/components/PrintToolbar";
+import { PrintSpecimenStamp } from "@/components/reality/PrintSpecimenStamp";
+import { LabAccessionBarcode } from "@/components/LabAccessionBarcode";
 import { formatDateTime } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -52,19 +54,25 @@ export default async function PrintLabReportPage({
     return <PrintAccessDenied message="Laboratory report not found in this facility." />;
   }
 
+  const printedAt = new Date();
   return (
-    <div className="mx-auto max-w-3xl bg-white p-8 text-slate-900">
+    <>
       <PrintToolbar
         title={`Lab Report ${order.accessionNumber}`}
         backHref="/lab"
         backLabel="Back to Lab / LIS"
       />
-      <header className="border-b-2 border-teal-700 pb-4">
-        <p className="text-xs font-semibold uppercase tracking-wide text-teal-700">{order.facility.name} ({order.facility.code})</p>
-        <h1 className="text-2xl font-bold">Diagnostic Laboratory Report</h1>
-        <p className="text-xs text-slate-600">Accession: {order.accessionNumber} · Status: {order.status} · Priority: {order.priority}</p>
+      <article className="print-sheet mx-auto max-w-3xl rounded-xl border border-slate-300 bg-white p-8 text-slate-900 shadow-sm">
+        <PrintSpecimenStamp docType="LAB_REPORT" generatedAt={printedAt} position="top" />
+        <header className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-teal-700 pb-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-teal-700">{order.facility.name} ({order.facility.code})</p>
+          <h1 className="text-2xl font-bold">Diagnostic Laboratory Report</h1>
+          <p className="text-xs text-slate-600">Accession: {order.accessionNumber} · Status: {order.status} · Priority: {order.priority}</p>
+        </div>
+        <LabAccessionBarcode accessionNumber={order.accessionNumber} />
       </header>
-      <section className="mt-4 grid grid-cols-2 gap-4 rounded-lg border border-slate-200 p-4 text-sm">
+      <section className="mt-4 grid gap-4 rounded-lg border border-slate-200 p-4 text-sm sm:grid-cols-2">
         <div>
           <p className="text-xs text-slate-500">Patient</p>
           <p className="font-semibold">{order.patient.fullName} ({order.patient.uhid})</p>
@@ -76,7 +84,8 @@ export default async function PrintLabReportPage({
           <p className="text-xs text-slate-600">{order.test.code}{order.test.loincCode ? ` · LOINC ${order.test.loincCode}` : ""} · {order.test.sampleType}</p>
         </div>
       </section>
-      <table className="mt-6 w-full border-collapse text-left text-sm">
+      <div className="mt-6 overflow-x-auto">
+      <table className="min-w-full border-collapse text-left text-sm">
         <thead>
           <tr className="border-b border-slate-300 text-xs uppercase text-slate-600">
             <th className="py-2">Version</th>
@@ -98,12 +107,15 @@ export default async function PrintLabReportPage({
           ))}
         </tbody>
       </table>
+      </div>
       {order.hasCriticalResult && (
         <p className="mt-4 rounded border border-red-300 bg-red-50 p-3 text-xs font-semibold text-red-900">
           Critical Value Alert — {order.criticalAckedAt ? `Acknowledged ${formatDateTime(order.criticalAckedAt)}: ${order.criticalAckNote}` : "Pending clinician acknowledgement"}
         </p>
       )}
-      <p className="mt-8 text-xs text-slate-500">Generated from authoritative immutable lab ledger. Synthetic prototype only — validate clinically before patient care.</p>
-    </div>
+        <p className="mt-8 text-xs text-slate-500">Generated from demonstration immutable lab ledger. Synthetic prototype only — validate clinically before patient care.</p>
+        <PrintSpecimenStamp docType="LAB_REPORT" generatedAt={printedAt} position="bottom" />
+      </article>
+    </>
   );
 }

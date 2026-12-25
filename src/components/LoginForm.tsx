@@ -5,6 +5,8 @@ import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Activity, AlertCircle, CheckCircle2, KeyRound, Lock, Mail, ShieldCheck } from "lucide-react";
 import { getSafePostLoginPath } from "@/lib/redirect";
+import { DemoAcknowledgement } from "@/components/reality/DemoAcknowledgement";
+import { APP_BRAND_NAME, NON_AFFILIATION_NOTICE } from "@/lib/reality/demo-enforcement";
 
 export interface DemoAccountOption {
   readonly label: string;
@@ -41,9 +43,14 @@ export function LoginForm({
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [demoAck, setDemoAck] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!demoAck) {
+      setError("Please tick the demonstration acknowledgement box before signing in.");
+      return;
+    }
     setError(null);
     setLoading(true);
 
@@ -164,9 +171,9 @@ export function LoginForm({
             <Activity className="h-6 w-6" aria-hidden="true" />
           </div>
           <div>
-            <h1 className="text-xl font-semibold text-slate-900">HIMSS Portal</h1>
+            <h1 className="text-xl font-semibold text-slate-900">{APP_BRAND_NAME}</h1>
             <p className="text-xs text-slate-600">
-              Hospital Information &amp; Management System
+              Unvalidated Hospital Software Prototype (REALITY FIRST)
             </p>
           </div>
         </div>
@@ -227,9 +234,15 @@ export function LoginForm({
               </div>
             </div>
 
+            <DemoAcknowledgement
+              id="login-demo-ack"
+              checked={demoAck}
+              onChange={setDemoAck}
+            />
+
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || !demoAck}
               className="w-full rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading ? "Signing in..." : "Sign In"}
@@ -428,8 +441,8 @@ export function LoginForm({
       </div>
 
       <p className="text-center text-xs text-slate-600">
-        Synthetic demo environment — do not enter real patient information or use for clinical
-        decisions.
+        {NON_AFFILIATION_NOTICE} Synthetic demo environment — do not enter real patient
+        information, real passwords, or use for clinical decisions.
       </p>
     </div>
   );

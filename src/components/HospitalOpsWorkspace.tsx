@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Ambulance, Droplets, Scissors } from "lucide-react";
+import { EmergencyTransferPanel } from "./EmergencyTransferPanel";
 
 interface OtRow { id: string; otRoom: string; procedureName: string; scheduledStart: string; scheduledEnd: string; status: string; whoChecklistPassed: boolean; patient: { uhid: string; fullName: string }; surgeon: { name: string }; }
 interface BloodRow { id: string; bagNumber: string; bloodGroup: string; component: string; expiryDate: string; status: string; }
@@ -113,12 +114,12 @@ export function HospitalOpsWorkspace({ canManage }: { canManage: boolean }) {
         <h2 className="flex items-center gap-2 text-base font-semibold"><Scissors className="h-4 w-4 text-teal-700" aria-hidden="true" />Operating Theatre Bookings</h2>
         {canManage && (
           <form className="mt-3 grid gap-2 sm:grid-cols-6" onSubmit={(e) => { e.preventDefault(); void postJson("/api/ops/ot", { otRoom, patientId: otPat, surgeonId: otDoc, procedureName: otProc, scheduledStart: new Date(otStart).toISOString(), scheduledEnd: new Date(otEnd).toISOString(), whoChecklistPassed: true }, "OT slot booked."); }}>
-            <input required value={otRoom} onChange={(e) => setOtRoom(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
-            <select required value={otPat} onChange={(e) => setOtPat(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm"><option value="">Patient…</option>{patients.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
-            <select required value={otDoc} onChange={(e) => setOtDoc(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm"><option value="">Surgeon…</option>{doctors.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select>
-            <input required placeholder="Procedure" value={otProc} onChange={(e) => setOtProc(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
-            <input required type="datetime-local" value={otStart} onChange={(e) => setOtStart(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-xs" />
-            <input required type="datetime-local" value={otEnd} onChange={(e) => setOtEnd(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-xs" />
+            <input required value={otRoom} onChange={(e) => setOtRoom(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-sm" />
+            <select required value={otPat} onChange={(e) => setOtPat(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-sm"><option value="">Patient…</option>{patients.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
+            <select required value={otDoc} onChange={(e) => setOtDoc(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-sm"><option value="">Surgeon…</option>{doctors.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select>
+            <input required placeholder="Procedure" value={otProc} onChange={(e) => setOtProc(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-sm" />
+            <input required type="datetime-local" value={otStart} onChange={(e) => setOtStart(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-xs" />
+            <input required type="datetime-local" value={otEnd} onChange={(e) => setOtEnd(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-xs" />
             <button type="submit" className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm text-white sm:col-span-6">Book OT Room</button>
           </form>
         )}
@@ -134,11 +135,12 @@ export function HospitalOpsWorkspace({ canManage }: { canManage: boolean }) {
             <select value={comp} onChange={(e) => setComp(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm">{["WHOLE", "PRBC", "FFP", "PLATELETS"].map((c) => <option key={c} value={c}>{c}</option>)}</select>
             <input type="date" value={exp} onChange={(e) => setExp(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
             <button onClick={() => void postJson("/api/ops/blood-bank", { bagNumber: bagNo, bloodGroup: bg, component: comp, expiryDate: new Date(`${exp}T23:59:59Z`).toISOString() }, "Blood unit added.")} className="rounded-lg bg-red-700 px-3 py-1.5 text-sm text-white">Add Unit</button>
-            <select value={issuePat} onChange={(e) => setIssuePat(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm sm:col-span-2"><option value="">Recipient patient (to issue)…</option>{patients.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
+            <select value={issuePat} onChange={(e) => setIssuePat(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-sm sm:col-span-2"><option value="">Recipient patient (to issue)…</option>{patients.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
             <select value={issueBg} onChange={(e) => setIssueBg(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm">{BLOOD_GROUPS.map((g) => <option key={g} value={g}>Recipient: {g}</option>)}</select>
           </div>
         )}
-        <table className="mt-3 w-full text-left text-xs">
+        <div className="mt-3 overflow-x-auto">
+        <table className="min-w-full text-left text-xs">
           <thead className="border-b border-slate-200 uppercase text-slate-600"><tr><th className="py-2">Bag #</th><th>Group</th><th>Component</th><th>Expiry</th><th>Status</th><th>Action</th></tr></thead>
           <tbody className="divide-y divide-slate-100">
             {bloodRows.map((u) => (
@@ -153,6 +155,7 @@ export function HospitalOpsWorkspace({ canManage }: { canManage: boolean }) {
             ))}
           </tbody>
         </table>
+        </div>
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -163,7 +166,7 @@ export function HospitalOpsWorkspace({ canManage }: { canManage: boolean }) {
             <input placeholder="Driver Name" value={driver} onChange={(e) => setDriver(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
             <input placeholder="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
             <button onClick={() => void postJson("/api/ops/ambulances", { vehicleNumber: vehNo, driverName: driver, contactPhone: phone }, "Ambulance registered.")} className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm text-white">Add Ambulance</button>
-            <select value={dispAmbId} onChange={(e) => setDispAmbId(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm"><option value="">Available vehicle…</option>{ambUnits.filter((a) => a.status === "AVAILABLE").map((a) => <option key={a.id} value={a.id}>{a.vehicleNumber} ({a.driverName})</option>)}</select>
+            <select value={dispAmbId} onChange={(e) => setDispAmbId(e.target.value)} className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5 text-sm"><option value="">Available vehicle…</option>{ambUnits.filter((a) => a.status === "AVAILABLE").map((a) => <option key={a.id} value={a.id}>{a.vehicleNumber} ({a.driverName})</option>)}</select>
             <input placeholder="Destination" value={dispDest} onChange={(e) => setDispDest(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
             <input placeholder="Emergency / transfer reason" value={dispReason} onChange={(e) => setDispReason(e.target.value)} className="rounded border border-slate-300 px-2 py-1.5 text-sm" />
             <button onClick={() => void postJson("/api/ops/ambulances/dispatch", { ambulanceId: dispAmbId, destination: dispDest, reason: dispReason }, "Ambulance dispatched.")} className="rounded-lg bg-amber-700 px-3 py-1.5 text-sm text-white">Dispatch</button>
@@ -171,6 +174,8 @@ export function HospitalOpsWorkspace({ canManage }: { canManage: boolean }) {
         )}
         <ul className="mt-3 space-y-1 text-xs">{ambDispatches.map((d) => <li key={d.id}><strong>{d.dispatchNumber}</strong> · {d.ambulance.vehicleNumber} → {d.destination} ({d.reason}) [{d.status}]</li>)}</ul>
       </section>
+
+      <EmergencyTransferPanel patients={patients} />
     </div>
   );
 }

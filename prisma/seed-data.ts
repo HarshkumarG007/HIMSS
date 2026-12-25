@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import type { Prisma, PrismaClient } from "../src/generated/prisma/client";
 import bcrypt from "bcryptjs";
 import { getIstDateKey, getIstYear, istDateTimeToIso } from "../src/lib/ist";
@@ -53,11 +54,22 @@ export async function seedDemoDatabase(
     },
   });
 
+function resolveSeedPassword(envKey: string): string {
+  const configured = process.env[envKey]?.trim();
+  if (configured && configured.length >= 10) return configured;
+  if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_SEED_PASSWORDS !== "true") {
+    throw new Error(
+      `Refusing to seed demo accounts in production without explicit ${envKey} (>=10 chars) and ALLOW_DEMO_SEED_PASSWORDS=true.`
+    );
+  }
+  return crypto.randomBytes(24).toString("base64url");
+}
+
   const [adminPasswordHash, receptionPasswordHash, doctorPasswordHash] =
     await Promise.all([
-      bcrypt.hash("Admin@1234", 10),
-      bcrypt.hash("Reception@1234", 10),
-      bcrypt.hash("Doctor@1234", 10),
+      bcrypt.hash(resolveSeedPassword("DEMO_ADMIN_PASSWORD"), 10),
+      bcrypt.hash(resolveSeedPassword("DEMO_RECEPTION_PASSWORD"), 10),
+      bcrypt.hash(resolveSeedPassword("DEMO_DOCTOR_PASSWORD"), 10),
     ]);
 
   const adminUser = await prisma.user.upsert({

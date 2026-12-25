@@ -6,6 +6,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Activity,
   BedDouble,
+  BellRing,
+  Bot,
   Building2,
   CalendarClock,
   CalendarRange,
@@ -16,6 +18,9 @@ import {
   FileText,
   FlaskConical,
   Globe,
+  Globe2,
+  HandCoins,
+  HeartHandshake,
   HeartPulse,
   Hospital,
   KeyRound,
@@ -41,9 +46,16 @@ import {
   registerFacilityFetchMount,
   subscribeFacilityContextChanged,
 } from "@/lib/facility-fetch";
-import { staffNavLabel, type StaffLang } from "@/lib/i18n/staff";
+import {
+  STAFF_LANG_BADGE,
+  STAFF_LANG_ORDER,
+  staffNavLabel,
+  type StaffLang,
+} from "@/lib/i18n/staff";
 import { LogoutButton } from "./LogoutButton";
 import { StatusBadge } from "./StatusBadge";
+import { PathContextualWarning } from "@/components/reality/ContextualWarning";
+import { APP_BRAND_NAME, NON_AFFILIATION_NOTICE } from "@/lib/reality/demo-enforcement";
 
 import type { UserRole } from "@/generated/prisma/client";
 import { ALL_USER_ROLES } from "@/lib/rbac";
@@ -65,18 +77,27 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/consultations", label: "Consultations", roles: ["ADMIN", "DOCTOR", "NURSE", "PHARMACIST"], icon: Stethoscope },
   { href: "/pharmacy", label: "Pharmacy", roles: ["ADMIN", "DOCTOR", "NURSE", "PHARMACIST"], icon: Pill },
   { href: "/lab", label: "Laboratory (LIS)", roles: ["ADMIN", "DOCTOR", "NURSE", "LAB_TECH"], icon: FlaskConical },
+  { href: "/clinical/extended", label: "ICU, Vaccines & IDSP", roles: ["ADMIN", "DOCTOR", "NURSE", "LAB_TECH", "PHARMACIST"], icon: Activity },
+  { href: "/field-drafts", label: "Field Draft Sync", roles: ["DOCTOR", "NURSE"], icon: ClipboardCheck },
+  { href: "/ai-studio", label: "Local AI Studio", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE", "PHARMACIST", "LAB_TECH", "BILLING_CLERK"], icon: Bot },
+  { href: "/follow-ups", label: "Follow-Ups & Consent", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE", "PRIVACY_OFFICER"], icon: BellRing },
+  { href: "/continuity", label: "Safety & Continuity", roles: ["DOCTOR", "NURSE", "PHARMACIST", "LAB_TECH"], icon: HeartHandshake },
+  { href: "/ecosystem", label: "Ecosystem & Incidents", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE", "PHARMACIST", "LAB_TECH"], icon: Globe2 },
   { href: "/hic", label: "Holistic Care", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: HeartPulse },
   { href: "/telemedicine", label: "Telemedicine", roles: ["ADMIN", "DOCTOR", "NURSE"], icon: Video },
   { href: "/portal", label: "Patient Portal", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE", "PHARMACIST", "LAB_TECH", "BILLING_CLERK"], icon: UserCheck },
   { href: "/admissions", label: "IPD Admissions", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE", "LAB_TECH", "BILLING_CLERK"], icon: Hospital },
   { href: "/wards", label: "Wards & Beds", roles: ["ADMIN", "RECEPTION", "NURSE"], icon: BedDouble },
   { href: "/operations", label: "OT, Blood & Ambulance", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE"], icon: Siren },
+  { href: "/operations/observability", label: "Telemetry & Codes", roles: ALL_USER_ROLES, icon: FileCode2 },
   { href: "/billing", label: "Billing & Payments", roles: ["ADMIN", "RECEPTION", "BILLING_CLERK"], icon: ReceiptIndianRupee },
   { href: "/billing/masters", label: "Tariffs & TPA", roles: ["ADMIN", "RECEPTION", "BILLING_CLERK"], icon: Coins },
+  { href: "/affordability", label: "Affordability & Generics", roles: ["ADMIN", "RECEPTION", "BILLING_CLERK", "DOCTOR", "NURSE", "PHARMACIST"], icon: HandCoins },
   { href: "/discharges", label: "Discharges", roles: ["ADMIN", "RECEPTION"], icon: ClipboardCheck },
   { href: "/reports", label: "Reports", roles: ["ADMIN", "RECEPTION", "BILLING_CLERK"], icon: FileBarChart2 },
   { href: "/doctors", label: "Doctors", roles: ["ADMIN"], icon: FileText },
   { href: "/users", label: "Users", roles: ["ADMIN"], icon: UserCog },
+  { href: "/privacy-requests", label: "DPDP & Break-Glass", roles: ["ADMIN", "PRIVACY_OFFICER", "DOCTOR"], icon: ShieldAlert },
   { href: "/audit-logs", label: "Audit Logs", roles: ["ADMIN", "PRIVACY_OFFICER"], icon: ShieldAlert },
   { href: "/settings/abdm", label: "ABDM / FHIR Sandbox", roles: ["ADMIN", "DOCTOR"], icon: FileCode2 },
   { href: "/settings/security", label: "Security (MFA)", roles: ALL_USER_ROLES, icon: KeyRound },
@@ -99,7 +120,8 @@ function subscribeStaffLang(onStoreChange: () => void) {
 
 function getStaffLangSnapshot(): StaffLang {
   try {
-    return window.localStorage.getItem(STAFF_LANG_STORAGE_KEY) === "HI" ? "HI" : "EN";
+    const saved = window.localStorage.getItem(STAFF_LANG_STORAGE_KEY) as StaffLang | null;
+    return saved && STAFF_LANG_ORDER.includes(saved) ? saved : "EN";
   } catch {
     return "EN";
   }
@@ -140,7 +162,8 @@ export function AppShell({
   });
 
   function toggleStaffLang() {
-    const next: StaffLang = staffLang === "EN" ? "HI" : "EN";
+    const idx = STAFF_LANG_ORDER.indexOf(staffLang);
+    const next: StaffLang = STAFF_LANG_ORDER[(idx + 1) % STAFF_LANG_ORDER.length];
     try {
       window.localStorage.setItem(STAFF_LANG_STORAGE_KEY, next);
       window.dispatchEvent(new Event(STAFF_LANG_EVENT));
@@ -290,7 +313,7 @@ export function AppShell({
         <div className="flex h-16 items-center justify-center border-b border-slate-200">
           <div
             className="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-700 text-white"
-            title="HIMSS Portal"
+            title={APP_BRAND_NAME}
           >
             <Activity className="h-5 w-5" aria-hidden="true" />
           </div>
@@ -305,13 +328,21 @@ export function AppShell({
             <Activity className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
-            <p className="text-sm font-bold text-slate-900">HIMSS Portal</p>
-            <p className="text-[11px] text-slate-500">Clinical Operations</p>
+            <p className="text-sm font-bold text-slate-900">{APP_BRAND_NAME}</p>
+            <p className="text-[11px] text-slate-600">REALITY FIRST Prototype</p>
           </div>
         </div>
         {renderLinks(false)}
-        <div className="border-t border-slate-200 p-3 text-[11px] text-slate-500">
-          HIMSS Portal — Synthetic Demo Workspace
+        <div className="space-y-1.5 border-t border-slate-200 p-3 text-[11px] text-slate-600">
+          <p className="leading-snug">{NON_AFFILIATION_NOTICE}</p>
+          <p className="flex flex-wrap gap-x-2">
+            <Link href="/transparency" className="font-semibold text-teal-800 underline">
+              Reality Ledger
+            </Link>
+            <Link href="/known-limitations" className="font-semibold text-teal-800 underline">
+              Limitations
+            </Link>
+          </p>
         </div>
       </aside>
 
@@ -329,7 +360,7 @@ export function AppShell({
                   <Activity className="h-4 w-4" aria-hidden="true" />
                 </div>
                 <span className="text-sm font-bold text-slate-900">
-                  HIMSS Portal
+                  {APP_BRAND_NAME}
                 </span>
               </div>
               <button
@@ -359,7 +390,7 @@ export function AppShell({
               <Menu className="h-5 w-5" />
             </button>
             <span className="hidden shrink-0 rounded bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900 ring-1 ring-amber-200 lg:inline-flex">
-              Clinical Operations Suite • Synthetic Demo Data
+              DEMO Workspace • Unvalidated Synthetic Prototype
             </span>
             {facilities.length > 1 ? (
               <div className="flex min-w-0 items-center gap-1.5">
@@ -413,7 +444,7 @@ export function AppShell({
               className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               <Globe className="h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
-              {staffLang === "EN" ? "हिंदी" : "EN"}
+              {STAFF_LANG_BADGE[staffLang]}
             </button>
             <LogoutButton />
           </div>
@@ -422,8 +453,9 @@ export function AppShell({
         <main
           id="main-content"
           tabIndex={-1}
-          className="mx-auto w-full max-w-7xl flex-1 p-4 focus:outline-none sm:p-6"
+          className="mx-auto w-full max-w-7xl flex-1 space-y-4 p-4 focus:outline-none sm:p-6"
         >
+          <PathContextualWarning pathname={pathname} />
           {staleFacilityBanner && (
             <div
               role="alert"

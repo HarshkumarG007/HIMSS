@@ -120,6 +120,7 @@ import * as queueSessionCallNextRoute from "@/app/api/queue/sessions/[id]/call-n
 import * as publicQueueCodeRoute from "@/app/api/public/queue/[code]/route";
 import * as publicQueueCancelRoute from "@/app/api/public/queue/[code]/cancel/route";
 import * as publicDisplayFacRoute from "@/app/api/public/display/[facilityCode]/route";
+import * as publicSharedRedeemRoute from "@/app/api/public/shared-records/redeem/route";
 import * as publicSlotsRoute from "@/app/api/public/slots/route";
 import * as publicGuestOtpRoute from "@/app/api/public/guest/otp/route";
 import * as publicGuestBookRoute from "@/app/api/public/guest/book/route";
@@ -193,6 +194,41 @@ import * as fhirPatientRoute from "@/app/api/interoperability/fhir/patient/[id]/
 import * as pharmacyCatalogRoute from "@/app/api/pharmacy/catalog/route";
 import * as pharmacyBatchesRoute from "@/app/api/pharmacy/batches/route";
 import * as pharmacyBatchRecallRoute from "@/app/api/pharmacy/batches/[id]/recall/route";
+import * as aiSoapDraftRoute from "@/app/api/ai/soap-draft/route";
+import * as aiCodeAssistRoute from "@/app/api/ai/code-assist/route";
+import * as aiHandoutRoute from "@/app/api/ai/handout/route";
+import * as aiEarlyWarningRoute from "@/app/api/ai/early-warning/route";
+import * as aiSafetyBriefRoute from "@/app/api/ai/safety-brief/route";
+import * as aiOpsForecastRoute from "@/app/api/ai/ops-forecast/route";
+import * as aiOpsQueryRoute from "@/app/api/ai/ops-query/route";
+import * as aiDraftsRoute from "@/app/api/ai/drafts/route";
+import * as aiDraftReviewRoute from "@/app/api/ai/drafts/[id]/review/route";
+import * as patientJourneyRoute from "@/app/api/patients/[id]/journey/route";
+import * as followUpsRoute from "@/app/api/follow-ups/route";
+import * as followUpTransitionRoute from "@/app/api/follow-ups/[id]/transition/route";
+import * as abdmConsentsRoute from "@/app/api/interoperability/abdm-consents/route";
+import * as abdmConsentRevokeRoute from "@/app/api/interoperability/abdm-consents/[id]/revoke/route";
+import * as clinicalAlertsRoute from "@/app/api/clinical/alerts/route";
+import * as clinicalAlertAckRoute from "@/app/api/clinical/alerts/[id]/acknowledge/route";
+import * as clinicalAlertEscalateRoute from "@/app/api/clinical/alerts/[id]/escalate/route";
+import * as patientMedRecRoute from "@/app/api/patients/[id]/med-reconciliation/route";
+import * as continuityOutcomesRoute from "@/app/api/continuity/outcomes/route";
+import * as continuityScorecardRoute from "@/app/api/continuity/scorecard/route";
+import * as billingEstimateRoute from "@/app/api/billing/estimate/route";
+import * as schemeScreenRoute from "@/app/api/affordability/scheme-screen/route";
+import * as billingAssistanceRoute from "@/app/api/billing/assistance/route";
+import * as billingAssistanceTransitionRoute from "@/app/api/billing/assistance/[id]/transition/route";
+import * as pharmacyAffordabilityRoute from "@/app/api/pharmacy/affordability/route";
+import * as opsEmergencyTransfersRoute from "@/app/api/ops/emergency-transfers/route";
+import * as opsEmergencyTransferStatusRoute from "@/app/api/ops/emergency-transfers/[id]/status/route";
+import * as operationsActionBoardRoute from "@/app/api/operations/action-board/route";
+import * as ruralReferralsRoute from "@/app/api/rural/referrals/route";
+import * as ruralReferralStatusRoute from "@/app/api/rural/referrals/[id]/status/route";
+import * as clinicalIncidentsRoute from "@/app/api/clinical-safety/incidents/route";
+import * as recordShareRoute from "@/app/api/health-records/share/route";
+import * as recordShareIdRoute from "@/app/api/health-records/share/[id]/route";
+import * as bloodDonorsRoute from "@/app/api/ops/blood-donors/route";
+import * as organReferralsRoute from "@/app/api/ops/organ-referrals/route";
 import * as pharmacyPoRoute from "@/app/api/pharmacy/purchase-orders/route";
 import * as pharmacyPoReceiveRoute from "@/app/api/pharmacy/purchase-orders/[id]/receive/route";
 import * as pharmacyDispensesRoute from "@/app/api/pharmacy/dispenses/route";
@@ -214,6 +250,19 @@ import * as opsBloodBankRoute from "@/app/api/ops/blood-bank/route";
 import * as opsBloodBankIssueRoute from "@/app/api/ops/blood-bank/[id]/issue/route";
 import * as opsAmbulancesRoute from "@/app/api/ops/ambulances/route";
 import * as opsAmbulanceDispatchRoute from "@/app/api/ops/ambulances/dispatch/route";
+import * as clinicalIcuRoute from "@/app/api/clinical/icu-flowsheets/route";
+import * as clinicalImmunRoute from "@/app/api/clinical/immunizations/route";
+import * as clinicalSurvRoute from "@/app/api/clinical/surveillance/route";
+import * as fieldDraftsRoute from "@/app/api/field-drafts/route";
+import * as fieldDraftResolveRoute from "@/app/api/field-drafts/[id]/resolve/route";
+import * as privacyRequestsRoute from "@/app/api/privacy/requests/route";
+import * as privacyRequestTransitionRoute from "@/app/api/privacy/requests/[id]/transition/route";
+import * as hicBreakGlassRoute from "@/app/api/hic/mental-health/break-glass/route";
+import * as hicBreakGlassDecideRoute from "@/app/api/hic/mental-health/break-glass/[id]/decide/route";
+import * as interopOutboxRoute from "@/app/api/interoperability/outbox/route";
+import * as codesSearchRoute from "@/app/api/codes/search/route";
+import * as metricsRoute from "@/app/api/metrics/route";
+import * as openapiRoute from "@/app/api/openapi/route";
 
 type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type RouteHandler = (...args: never[]) => Promise<Response>;
@@ -301,6 +350,7 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "public/queue/[code]/route.ts", method: "GET", access: "PUBLIC", call: () => publicQueueCodeRoute.GET(makeReq("/api/public/queue/abcdefghijklmnop1234", "GET"), { params: Promise.resolve({ code: "abcdefghijklmnop1234" }) }) },
   { file: "public/queue/[code]/cancel/route.ts", method: "POST", access: "PUBLIC", call: () => publicQueueCancelRoute.POST(makeReq("/api/public/queue/abcdefghijklmnop1234/cancel", "POST"), { params: Promise.resolve({ code: "abcdefghijklmnop1234" }) }) },
   { file: "public/display/[facilityCode]/route.ts", method: "GET", access: "PUBLIC", call: () => publicDisplayFacRoute.GET(makeReq("/api/public/display/MAIN", "GET"), { params: Promise.resolve({ facilityCode: "MAIN" }) }) },
+  { file: "public/shared-records/redeem/route.ts", method: "POST", access: "PUBLIC", call: () => publicSharedRedeemRoute.POST(makeReq("/api/public/shared-records/redeem", "POST", { token: "invalid_short_token_value" })) },
   { file: "public/slots/route.ts", method: "GET", access: "PUBLIC", call: () => publicSlotsRoute.GET(makeReq("/api/public/slots?facilityCode=MAIN", "GET")) },
   { file: "public/guest/otp/route.ts", method: "POST", access: "PUBLIC", call: () => publicGuestOtpRoute.POST(makeReq("/api/public/guest/otp", "POST", {})) },
   { file: "public/guest/book/route.ts", method: "POST", access: "PUBLIC", call: () => publicGuestBookRoute.POST(makeReq("/api/public/guest/book", "POST", {})) },
@@ -434,6 +484,74 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "ops/ambulances/route.ts", method: "GET", access: "wards:read", call: () => opsAmbulancesRoute.GET() },
   { file: "ops/ambulances/route.ts", method: "POST", access: "wards:manage", call: () => opsAmbulancesRoute.POST(makeReq("/api/ops/ambulances", "POST", {})) },
   { file: "ops/ambulances/dispatch/route.ts", method: "POST", access: "wards:manage", call: () => opsAmbulanceDispatchRoute.POST(makeReq("/api/ops/ambulances/dispatch", "POST", {})) },
+  { file: "clinical/icu-flowsheets/route.ts", method: "GET", access: "admissions:read", call: () => clinicalIcuRoute.GET() },
+  { file: "clinical/icu-flowsheets/route.ts", method: "POST", access: "clinical:icu_write", call: () => clinicalIcuRoute.POST(makeReq("/api/clinical/icu-flowsheets", "POST", {})) },
+  { file: "clinical/immunizations/route.ts", method: "GET", access: "patients:read", call: () => clinicalImmunRoute.GET() },
+  { file: "clinical/immunizations/route.ts", method: "POST", access: "clinical:icu_write", call: () => clinicalImmunRoute.POST(makeReq("/api/clinical/immunizations", "POST", {})) },
+  { file: "clinical/surveillance/route.ts", method: "GET", access: "surveillance:manage", call: () => clinicalSurvRoute.GET() },
+  { file: "clinical/surveillance/route.ts", method: "POST", access: "surveillance:manage", call: () => clinicalSurvRoute.POST(makeReq("/api/clinical/surveillance", "POST", {})) },
+  { file: "field-drafts/route.ts", method: "GET", access: "field_drafts:write", call: () => fieldDraftsRoute.GET() },
+  { file: "field-drafts/route.ts", method: "POST", access: "field_drafts:write", call: () => fieldDraftsRoute.POST(makeReq("/api/field-drafts", "POST", {})) },
+  { file: "field-drafts/[id]/resolve/route.ts", method: "POST", access: "field_drafts:write", call: () => fieldDraftResolveRoute.POST(makeReq("/api/field-drafts/test_id/resolve", "POST", {}), idCtx()) },
+  { file: "privacy/requests/route.ts", method: "GET", access: "dpdp:requests_manage", call: () => privacyRequestsRoute.GET() },
+  { file: "privacy/requests/route.ts", method: "POST", access: "dpdp:requests_manage", call: () => privacyRequestsRoute.POST(makeReq("/api/privacy/requests", "POST", {})) },
+  { file: "privacy/requests/[id]/transition/route.ts", method: "POST", access: "dpdp:requests_manage", call: () => privacyRequestTransitionRoute.POST(makeReq("/api/privacy/requests/test_id/transition", "POST", {}), idCtx()) },
+  { file: "hic/mental-health/break-glass/route.ts", method: "GET", access: "hic:mh_grant_manage", call: () => hicBreakGlassRoute.GET() },
+  { file: "hic/mental-health/break-glass/route.ts", method: "POST", access: "hic:mh_grant_manage", call: () => hicBreakGlassRoute.POST(makeReq("/api/hic/mental-health/break-glass", "POST", {})) },
+  { file: "hic/mental-health/break-glass/[id]/decide/route.ts", method: "POST", access: "hic:mh_grant_manage", call: () => hicBreakGlassDecideRoute.POST(makeReq("/api/hic/mental-health/break-glass/test_id/decide", "POST", {}), idCtx()) },
+  { file: "interoperability/outbox/route.ts", method: "GET", access: "outbox:manage", call: () => interopOutboxRoute.GET() },
+  { file: "interoperability/outbox/route.ts", method: "POST", access: "outbox:manage", call: () => interopOutboxRoute.POST(makeReq("/api/interoperability/outbox", "POST", {})) },
+  { file: "codes/search/route.ts", method: "GET", access: "AUTH", call: () => codesSearchRoute.GET(makeReq("/api/codes/search?type=diagnosis&q=fever", "GET")) },
+  { file: "metrics/route.ts", method: "GET", access: "audit:read", call: () => metricsRoute.GET() },
+  { file: "openapi/route.ts", method: "GET", access: "AUTH", call: () => openapiRoute.GET() },
+  { file: "ai/soap-draft/route.ts", method: "POST", access: "ai:clinical_assist", call: () => aiSoapDraftRoute.POST(makeReq("/api/ai/soap-draft", "POST", {})) },
+  { file: "ai/code-assist/route.ts", method: "POST", access: "ai:clinical_assist", call: () => aiCodeAssistRoute.POST(makeReq("/api/ai/code-assist", "POST", {})) },
+  { file: "ai/handout/route.ts", method: "POST", access: "ai:clinical_assist", call: () => aiHandoutRoute.POST(makeReq("/api/ai/handout", "POST", {})) },
+  { file: "ai/early-warning/route.ts", method: "POST", access: "ai:clinical_assist", call: () => aiEarlyWarningRoute.POST(makeReq("/api/ai/early-warning", "POST", {})) },
+  { file: "ai/safety-brief/route.ts", method: "POST", access: "ai:clinical_assist", call: () => aiSafetyBriefRoute.POST(makeReq("/api/ai/safety-brief", "POST", {})) },
+  { file: "ai/ops-forecast/route.ts", method: "GET", access: "ai:ops_assist", call: () => aiOpsForecastRoute.GET(makeReq("/api/ai/ops-forecast?days=30", "GET")) },
+  { file: "ai/ops-query/route.ts", method: "POST", access: "ai:ops_assist", call: () => aiOpsQueryRoute.POST(makeReq("/api/ai/ops-query", "POST", {})) },
+  { file: "ai/drafts/route.ts", method: "GET", access: "AUTH", call: () => aiDraftsRoute.GET() },
+  { file: "ai/drafts/[id]/review/route.ts", method: "POST", access: "ai:clinical_assist", call: () => aiDraftReviewRoute.POST(makeReq("/api/ai/drafts/test_id/review", "POST", {}), idCtx()) },
+  { file: "patients/[id]/journey/route.ts", method: "GET", access: "patients:read", call: () => patientJourneyRoute.GET(makeReq("/api/patients/test_id/journey", "GET"), idCtx()) },
+  { file: "follow-ups/route.ts", method: "GET", access: "followups:manage", call: () => followUpsRoute.GET() },
+  { file: "follow-ups/route.ts", method: "POST", access: "followups:manage", call: () => followUpsRoute.POST(makeReq("/api/follow-ups", "POST", {})) },
+  { file: "follow-ups/[id]/transition/route.ts", method: "POST", access: "followups:manage", call: () => followUpTransitionRoute.POST(makeReq("/api/follow-ups/test_id/transition", "POST", {}), idCtx()) },
+  { file: "interoperability/abdm-consents/route.ts", method: "GET", access: "abdm:consent_manage", call: () => abdmConsentsRoute.GET() },
+  { file: "interoperability/abdm-consents/route.ts", method: "POST", access: "abdm:consent_manage", call: () => abdmConsentsRoute.POST(makeReq("/api/interoperability/abdm-consents", "POST", {})) },
+  { file: "interoperability/abdm-consents/[id]/revoke/route.ts", method: "POST", access: "abdm:consent_manage", call: () => abdmConsentRevokeRoute.POST(makeReq("/api/interoperability/abdm-consents/test_id/revoke", "POST", {}), idCtx()) },
+  { file: "clinical/alerts/route.ts", method: "GET", access: "clinical:alerts_manage", call: () => clinicalAlertsRoute.GET() },
+  { file: "clinical/alerts/route.ts", method: "POST", access: "clinical:alerts_manage", call: () => clinicalAlertsRoute.POST(makeReq("/api/clinical/alerts", "POST", {})) },
+  { file: "clinical/alerts/[id]/acknowledge/route.ts", method: "POST", access: "clinical:alerts_manage", call: () => clinicalAlertAckRoute.POST(makeReq("/api/clinical/alerts/test_id/acknowledge", "POST", {}), idCtx()) },
+  { file: "clinical/alerts/[id]/escalate/route.ts", method: "POST", access: "clinical:alerts_manage", call: () => clinicalAlertEscalateRoute.POST(makeReq("/api/clinical/alerts/test_id/escalate", "POST", {}), idCtx()) },
+  { file: "patients/[id]/med-reconciliation/route.ts", method: "GET", access: "clinical:alerts_manage", call: () => patientMedRecRoute.GET(makeReq("/api/patients/test_id/med-reconciliation", "GET"), idCtx()) },
+  { file: "patients/[id]/med-reconciliation/route.ts", method: "POST", access: "clinical:alerts_manage", call: () => patientMedRecRoute.POST(makeReq("/api/patients/test_id/med-reconciliation", "POST", {}), idCtx()) },
+  { file: "continuity/outcomes/route.ts", method: "GET", access: "continuity:manage", call: () => continuityOutcomesRoute.GET() },
+  { file: "continuity/outcomes/route.ts", method: "POST", access: "continuity:manage", call: () => continuityOutcomesRoute.POST(makeReq("/api/continuity/outcomes", "POST", {})) },
+  { file: "continuity/scorecard/route.ts", method: "GET", access: "continuity:manage", call: () => continuityScorecardRoute.GET() },
+  { file: "billing/estimate/route.ts", method: "GET", access: "affordability:manage", call: () => billingEstimateRoute.GET() },
+  { file: "billing/estimate/route.ts", method: "POST", access: "affordability:manage", call: () => billingEstimateRoute.POST(makeReq("/api/billing/estimate", "POST", {})) },
+  { file: "affordability/scheme-screen/route.ts", method: "POST", access: "affordability:manage", call: () => schemeScreenRoute.POST(makeReq("/api/affordability/scheme-screen", "POST", {})) },
+  { file: "billing/assistance/route.ts", method: "GET", access: "affordability:manage", call: () => billingAssistanceRoute.GET() },
+  { file: "billing/assistance/route.ts", method: "POST", access: "affordability:manage", call: () => billingAssistanceRoute.POST(makeReq("/api/billing/assistance", "POST", {})) },
+  { file: "billing/assistance/[id]/transition/route.ts", method: "POST", access: "affordability:manage", call: () => billingAssistanceTransitionRoute.POST(makeReq("/api/billing/assistance/test_id/transition", "POST", {}), idCtx()) },
+  { file: "pharmacy/affordability/route.ts", method: "GET", access: "pharmacy:read", call: () => pharmacyAffordabilityRoute.GET(makeReq("/api/pharmacy/affordability?q=para", "GET")) },
+  { file: "ops/emergency-transfers/route.ts", method: "GET", access: "emergency:transfer_manage", call: () => opsEmergencyTransfersRoute.GET() },
+  { file: "ops/emergency-transfers/route.ts", method: "POST", access: "emergency:transfer_manage", call: () => opsEmergencyTransfersRoute.POST(makeReq("/api/ops/emergency-transfers", "POST", {})) },
+  { file: "ops/emergency-transfers/[id]/status/route.ts", method: "POST", access: "emergency:transfer_manage", call: () => opsEmergencyTransferStatusRoute.POST(makeReq("/api/ops/emergency-transfers/test_id/status", "POST", {}), idCtx()) },
+  { file: "operations/action-board/route.ts", method: "GET", access: "reports:read", call: () => operationsActionBoardRoute.GET() },
+  { file: "rural/referrals/route.ts", method: "GET", access: "rural:referrals_manage", call: () => ruralReferralsRoute.GET() },
+  { file: "rural/referrals/route.ts", method: "POST", access: "rural:referrals_manage", call: () => ruralReferralsRoute.POST(makeReq("/api/rural/referrals", "POST", {})) },
+  { file: "rural/referrals/[id]/status/route.ts", method: "POST", access: "rural:referrals_manage", call: () => ruralReferralStatusRoute.POST(makeReq("/api/rural/referrals/test_id/status", "POST", {}), idCtx()) },
+  { file: "clinical-safety/incidents/route.ts", method: "GET", access: "incidents:read", call: () => clinicalIncidentsRoute.GET() },
+  { file: "clinical-safety/incidents/route.ts", method: "POST", access: "incidents:report", call: () => clinicalIncidentsRoute.POST(makeReq("/api/clinical-safety/incidents", "POST", {})) },
+  { file: "health-records/share/route.ts", method: "GET", access: "sharing:manage", call: () => recordShareRoute.GET() },
+  { file: "health-records/share/route.ts", method: "POST", access: "sharing:manage", call: () => recordShareRoute.POST(makeReq("/api/health-records/share", "POST", {})) },
+  { file: "health-records/share/[id]/route.ts", method: "DELETE", access: "sharing:manage", call: () => recordShareIdRoute.DELETE(makeReq("/api/health-records/share/test_id", "DELETE", {}), idCtx()) },
+  { file: "ops/blood-donors/route.ts", method: "GET", access: "coordination:registry_manage", call: () => bloodDonorsRoute.GET() },
+  { file: "ops/blood-donors/route.ts", method: "POST", access: "coordination:registry_manage", call: () => bloodDonorsRoute.POST(makeReq("/api/ops/blood-donors", "POST", {})) },
+  { file: "ops/organ-referrals/route.ts", method: "GET", access: "coordination:registry_manage", call: () => organReferralsRoute.GET() },
+  { file: "ops/organ-referrals/route.ts", method: "POST", access: "coordination:registry_manage", call: () => organReferralsRoute.POST(makeReq("/api/ops/organ-referrals", "POST", {})) },
 ];
 
 const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
@@ -482,6 +600,7 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "public/queue/[code]/route.ts": publicQueueCodeRoute,
   "public/queue/[code]/cancel/route.ts": publicQueueCancelRoute,
   "public/display/[facilityCode]/route.ts": publicDisplayFacRoute,
+  "public/shared-records/redeem/route.ts": publicSharedRedeemRoute,
   "public/slots/route.ts": publicSlotsRoute,
   "public/guest/otp/route.ts": publicGuestOtpRoute,
   "public/guest/book/route.ts": publicGuestBookRoute,
@@ -571,6 +690,54 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "ops/blood-bank/[id]/issue/route.ts": opsBloodBankIssueRoute,
   "ops/ambulances/route.ts": opsAmbulancesRoute,
   "ops/ambulances/dispatch/route.ts": opsAmbulanceDispatchRoute,
+  "clinical/icu-flowsheets/route.ts": clinicalIcuRoute,
+  "clinical/immunizations/route.ts": clinicalImmunRoute,
+  "clinical/surveillance/route.ts": clinicalSurvRoute,
+  "field-drafts/route.ts": fieldDraftsRoute,
+  "field-drafts/[id]/resolve/route.ts": fieldDraftResolveRoute,
+  "privacy/requests/route.ts": privacyRequestsRoute,
+  "privacy/requests/[id]/transition/route.ts": privacyRequestTransitionRoute,
+  "hic/mental-health/break-glass/route.ts": hicBreakGlassRoute,
+  "hic/mental-health/break-glass/[id]/decide/route.ts": hicBreakGlassDecideRoute,
+  "interoperability/outbox/route.ts": interopOutboxRoute,
+  "codes/search/route.ts": codesSearchRoute,
+  "metrics/route.ts": metricsRoute,
+  "openapi/route.ts": openapiRoute,
+  "ai/soap-draft/route.ts": aiSoapDraftRoute,
+  "ai/code-assist/route.ts": aiCodeAssistRoute,
+  "ai/handout/route.ts": aiHandoutRoute,
+  "ai/early-warning/route.ts": aiEarlyWarningRoute,
+  "ai/safety-brief/route.ts": aiSafetyBriefRoute,
+  "ai/ops-forecast/route.ts": aiOpsForecastRoute,
+  "ai/ops-query/route.ts": aiOpsQueryRoute,
+  "ai/drafts/route.ts": aiDraftsRoute,
+  "ai/drafts/[id]/review/route.ts": aiDraftReviewRoute,
+  "patients/[id]/journey/route.ts": patientJourneyRoute,
+  "follow-ups/route.ts": followUpsRoute,
+  "follow-ups/[id]/transition/route.ts": followUpTransitionRoute,
+  "interoperability/abdm-consents/route.ts": abdmConsentsRoute,
+  "interoperability/abdm-consents/[id]/revoke/route.ts": abdmConsentRevokeRoute,
+  "clinical/alerts/route.ts": clinicalAlertsRoute,
+  "clinical/alerts/[id]/acknowledge/route.ts": clinicalAlertAckRoute,
+  "clinical/alerts/[id]/escalate/route.ts": clinicalAlertEscalateRoute,
+  "patients/[id]/med-reconciliation/route.ts": patientMedRecRoute,
+  "continuity/outcomes/route.ts": continuityOutcomesRoute,
+  "continuity/scorecard/route.ts": continuityScorecardRoute,
+  "billing/estimate/route.ts": billingEstimateRoute,
+  "affordability/scheme-screen/route.ts": schemeScreenRoute,
+  "billing/assistance/route.ts": billingAssistanceRoute,
+  "billing/assistance/[id]/transition/route.ts": billingAssistanceTransitionRoute,
+  "pharmacy/affordability/route.ts": pharmacyAffordabilityRoute,
+  "ops/emergency-transfers/route.ts": opsEmergencyTransfersRoute,
+  "ops/emergency-transfers/[id]/status/route.ts": opsEmergencyTransferStatusRoute,
+  "operations/action-board/route.ts": operationsActionBoardRoute,
+  "rural/referrals/route.ts": ruralReferralsRoute,
+  "rural/referrals/[id]/status/route.ts": ruralReferralStatusRoute,
+  "clinical-safety/incidents/route.ts": clinicalIncidentsRoute,
+  "health-records/share/route.ts": recordShareRoute,
+  "health-records/share/[id]/route.ts": recordShareIdRoute,
+  "ops/blood-donors/route.ts": bloodDonorsRoute,
+  "ops/organ-referrals/route.ts": organReferralsRoute,
 };
 
 function collectRouteFiles(dir: string): string[] {
@@ -691,7 +858,7 @@ const ROLE_ACTORS: Record<UserRole, AuthenticatedUser> = {
   },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (190 HTTP handlers × Unauth / 8 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (258 HTTP handlers × Unauth / 8 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -718,7 +885,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (190 HTTP handlers ×
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(190);
+    expect(matrixPairs).toHaveLength(259);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",
@@ -731,6 +898,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (190 HTTP handlers ×
       "public/queue/[code]/route.ts",
       "public/queue/[code]/cancel/route.ts",
       "public/display/[facilityCode]/route.ts",
+      "public/shared-records/redeem/route.ts",
       "public/slots/route.ts",
       "public/guest/otp/route.ts",
       "public/guest/book/route.ts",

@@ -3,6 +3,12 @@ import { requirePermission } from "@/lib/auth";
 import { handleApiError, ok } from "@/lib/api-response";
 import { enforceActorRateLimit } from "@/lib/rate-limit";
 import { exportAuditLogsSnapshot } from "@/services/dashboard-service";
+import {
+  AUDIT_LEGAL_NOTICE_HEADER,
+  AUDIT_LEGAL_NOTICE_VALUE,
+  PROTOTYPE_MODE_HEADER,
+  PROTOTYPE_MODE_HEADER_VALUE,
+} from "@/lib/reality/demo-enforcement";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +26,11 @@ export async function GET(request: NextRequest) {
           : undefined,
       cursor: rawCursor,
     });
-    return ok(snapshot);
+    // Preserve signed snapshot JSON payload verbatim so Ed25519 offline verification stays intact.
+    const response = ok(snapshot);
+    response.headers.set(PROTOTYPE_MODE_HEADER, PROTOTYPE_MODE_HEADER_VALUE);
+    response.headers.set(AUDIT_LEGAL_NOTICE_HEADER, AUDIT_LEGAL_NOTICE_VALUE);
+    return response;
   } catch (error) {
     return handleApiError(error);
   }

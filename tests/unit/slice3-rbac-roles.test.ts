@@ -98,6 +98,22 @@ describe("Slice 3 — Granular UserRole & PRIVACY_OFFICER Isolation", () => {
       "lab:order",
       "lab:manage",
       "lab:critical_ack",
+      "clinical:icu_write",
+      "surveillance:manage",
+      "field_drafts:write",
+      "outbox:manage",
+      "ai:clinical_assist",
+      "ai:ops_assist",
+      "followups:manage",
+      "clinical:alerts_manage",
+      "continuity:manage",
+      "affordability:manage",
+      "emergency:transfer_manage",
+      "rural:referrals_manage",
+      "incidents:report",
+      "incidents:read",
+      "sharing:manage",
+      "coordination:registry_manage",
     ] as const;
 
     for (const perm of forbiddenForPrivacyOfficer) {
@@ -110,6 +126,8 @@ describe("Slice 3 — Granular UserRole & PRIVACY_OFFICER Isolation", () => {
     expect(hasPermission("PRIVACY_OFFICER", "dashboard:read")).toBe(true);
     expect(hasPermission("PRIVACY_OFFICER", "audit:read")).toBe(true);
     expect(hasPermission("PRIVACY_OFFICER", "hic:mh_grant_manage")).toBe(true);
+    expect(hasPermission("PRIVACY_OFFICER", "dpdp:requests_manage")).toBe(true);
+    expect(hasPermission("PRIVACY_OFFICER", "abdm:consent_manage")).toBe(true);
   });
 
   it("enforces least-privilege boundaries for NURSE, PHARMACIST, LAB_TECH, and BILLING_CLERK", () => {
@@ -127,6 +145,8 @@ describe("Slice 3 — Granular UserRole & PRIVACY_OFFICER Isolation", () => {
     expect(hasPermission("LAB_TECH", "patients:read")).toBe(true);
     expect(hasPermission("LAB_TECH", "consultations:read")).toBe(false);
     expect(hasPermission("LAB_TECH", "billing:read")).toBe(false);
+    expect(hasPermission("LAB_TECH", "dpdp:requests_manage")).toBe(false);
+    expect(hasPermission("LAB_TECH", "outbox:manage")).toBe(false);
 
     expect(hasPermission("BILLING_CLERK", "billing:write")).toBe(true);
     expect(hasPermission("BILLING_CLERK", "payments:record")).toBe(true);

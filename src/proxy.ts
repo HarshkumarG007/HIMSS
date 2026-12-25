@@ -1,5 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { readSessionCookieToken, verifySessionToken } from "@/lib/session-token";
+import {
+  PROTOTYPE_MODE_HEADER,
+  PROTOTYPE_MODE_HEADER_VALUE,
+} from "@/lib/reality/demo-enforcement";
 
 const PROTECTED_PREFIXES = [
   "/dashboard",
@@ -19,6 +23,19 @@ const PROTECTED_PREFIXES = [
   "/settings",
   "/hic",
   "/print",
+  "/pharmacy",
+  "/lab",
+  "/operations",
+  "/telemedicine",
+  "/portal",
+  "/clinical",
+  "/field-drafts",
+  "/privacy-requests",
+  "/ai-studio",
+  "/follow-ups",
+  "/continuity",
+  "/affordability",
+  "/ecosystem",
 ];
 
 // `/queue` is the protected Staff Queue Command Center, whereas `/queue/[code]` is the public zero-PII tracker.
@@ -220,6 +237,7 @@ export async function proxy(request: NextRequest) {
     }
     const apiRes = NextResponse.next();
     apiRes.headers.set("Content-Security-Policy", API_CONTENT_SECURITY_POLICY);
+    apiRes.headers.set(PROTOTYPE_MODE_HEADER, PROTOTYPE_MODE_HEADER_VALUE);
     return apiRes;
   }
 
@@ -240,6 +258,7 @@ export async function proxy(request: NextRequest) {
     loginUrl.searchParams.set("next", pathname);
     const redirectRes = NextResponse.redirect(loginUrl);
     redirectRes.headers.set("Content-Security-Policy", csp);
+    redirectRes.headers.set(PROTOTYPE_MODE_HEADER, PROTOTYPE_MODE_HEADER_VALUE);
     return redirectRes;
   }
 
@@ -250,6 +269,7 @@ export async function proxy(request: NextRequest) {
     request: { headers: requestHeaders },
   });
   pageRes.headers.set("Content-Security-Policy", csp);
+  pageRes.headers.set(PROTOTYPE_MODE_HEADER, PROTOTYPE_MODE_HEADER_VALUE);
   return pageRes;
 }
 

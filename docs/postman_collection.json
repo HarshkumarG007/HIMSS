@@ -29,7 +29,7 @@
             "url": "{{baseUrl}}/api/auth/login",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"reception@hims.demo\",\n  \"password\": \"Reception@1234\"\n}"
+              "raw": "{\n  \"email\": \"reception@hims.demo\",\n  \"password\": \"<DEMO_RECEPTION_PASSWORD>\"\n}"
             }
           }
         },
@@ -41,7 +41,7 @@
             "url": "{{baseUrl}}/api/auth/login",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"dr.sharma@hims.demo\",\n  \"password\": \"Doctor@1234\"\n}"
+              "raw": "{\n  \"email\": \"dr.sharma@hims.demo\",\n  \"password\": \"<DEMO_DOCTOR_PASSWORD>\"\n}"
             }
           }
         },
@@ -53,7 +53,7 @@
             "url": "{{baseUrl}}/api/auth/login",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"admin@hims.demo\",\n  \"password\": \"Admin@1234\"\n}"
+              "raw": "{\n  \"email\": \"admin@hims.demo\",\n  \"password\": \"<DEMO_ADMIN_PASSWORD>\"\n}"
             }
           }
         },

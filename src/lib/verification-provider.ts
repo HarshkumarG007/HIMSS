@@ -2,6 +2,7 @@ import type { OtpPurpose } from "@/generated/prisma/client";
 import { serviceUnavailable } from "./errors";
 import { assertSafeGatewayUrl, formatProviderRecipientPhone } from "./notification-provider";
 import { maskPhoneNumber } from "./otp-crypto";
+import { isDemoExternalDispatchBlocked } from "./reality/demo-enforcement";
 
 export interface OtpDispatchRequest {
   challengeId: string;
@@ -147,6 +148,15 @@ export class TraiDltOtpVerificationProvider implements VerificationProvider {
 }
 
 export function getVerificationProvider(): VerificationProvider {
+  if (isDemoExternalDispatchBlocked()) {
+    if (process.env.NODE_ENV === "production") {
+      throw serviceUnavailable(
+        "External OTP SMS dispatch is blocked in demonstration/preview mode",
+        "OTP_DEMO_BLOCKED"
+      );
+    }
+    return new DevOnlyStubVerificationProvider();
+  }
   const mode = (process.env.OTP_PROVIDER ?? "").trim().toUpperCase();
   if (
     mode === "TRAI_DLT" ||

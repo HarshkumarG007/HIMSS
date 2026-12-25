@@ -103,7 +103,25 @@ BEGIN
     "OtBooking",
     "BloodUnit",
     "AmbulanceUnit",
-    "AmbulanceDispatch"
+    "AmbulanceDispatch",
+    "NotifiableDiseaseCase",
+    "FieldDraftSubmission",
+    "DataPrincipalRequest",
+    "BreakGlassRequest",
+    "IntegrationOutboxEvent",
+    "AiDraftReview",
+    "FollowUpReminder",
+    "AbdmConsentRecord",
+    "ClinicalAlert",
+    "MedicationReconciliation",
+    "PatientReportedOutcome",
+    "TreatmentCostEstimate",
+    "AssistanceApplication",
+    "EmergencyTransfer",
+    "RuralClinicReferral",
+    "SharedHealthRecordGrant",
+    "VoluntaryBloodDonor",
+    "OrganReferralLog"
   TO "hims_app"';
 
   -- 2) hims_app: Read + Insert + Update + Delete strictly on pre-discharge line items & rate-limit buckets
@@ -134,7 +152,11 @@ BEGIN
     "PatientDocument",
     "GoodsReceipt",
     "PharmacyDispense",
-    "LabResult"
+    "LabResult",
+    "IcuFlowsheetEntry",
+    "ImmunizationRecord",
+    "ClinicalAlertEvent",
+    "ClinicalIncident"
   TO "hims_app"';
 
   IF to_regprocedure('public.canonicalize_jsonb(jsonb)') IS NOT NULL THEN
@@ -145,6 +167,21 @@ BEGIN
   END IF;
   IF to_regprocedure('public.audit_log_purge_sync()') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.audit_log_purge_sync() FROM PUBLIC, "hims_app", "hims_audit_reader"';
+  END IF;
+  IF to_regprocedure('public.prevent_signed_medrec_mutation()') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.prevent_signed_medrec_mutation() FROM PUBLIC, "hims_app", "hims_audit_reader"';
+  END IF;
+  IF to_regprocedure('public.enforce_clinical_alert_lifecycle()') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.enforce_clinical_alert_lifecycle() FROM PUBLIC, "hims_app", "hims_audit_reader"';
+  END IF;
+  IF to_regprocedure('public.enforce_emergency_transfer_lifecycle()') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.enforce_emergency_transfer_lifecycle() FROM PUBLIC, "hims_app", "hims_audit_reader"';
+  END IF;
+  IF to_regprocedure('public.enforce_share_grant_lifecycle()') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.enforce_share_grant_lifecycle() FROM PUBLIC, "hims_app", "hims_audit_reader"';
+  END IF;
+  IF to_regprocedure('public.enforce_organ_referral_lifecycle()') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.enforce_organ_referral_lifecycle() FROM PUBLIC, "hims_app", "hims_audit_reader"';
   END IF;
 
   -- _prisma_migrations & AuditChainState remain completely inaccessible (0 grants) to both runtime & audit_reader
@@ -210,6 +247,10 @@ BEGIN
   IF to_regprocedure('public.resolve_queue_token_by_code(text)') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.resolve_queue_token_by_code(text) FROM PUBLIC, "hims_audit_reader"';
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.resolve_queue_token_by_code(text) TO "hims_app"';
+  END IF;
+  IF to_regprocedure('public.resolve_shared_record_grant_by_hash(text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.resolve_shared_record_grant_by_hash(text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.resolve_shared_record_grant_by_hash(text) TO "hims_app"';
   END IF;
   IF to_regprocedure('public.resolve_active_facility_by_code(text)') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.resolve_active_facility_by_code(text) FROM PUBLIC, "hims_audit_reader"';

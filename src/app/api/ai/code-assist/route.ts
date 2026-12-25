@@ -1,0 +1,17 @@
+import type { NextRequest } from "next/server";
+import { requirePermission } from "@/lib/auth";
+import { handleApiError, ok, readJsonBody } from "@/lib/api-response";
+import { aiCodeAssistSchema } from "@/validators/slice15-ai-progression";
+import { generateCodeAssist } from "@/services/ai-assist-service";
+
+export const dynamic = "force-dynamic";
+
+export async function POST(request: NextRequest) {
+  try {
+    const actor = await requirePermission("ai:clinical_assist");
+    const parsed = aiCodeAssistSchema.parse(await readJsonBody(request));
+    return ok(await generateCodeAssist(parsed, actor));
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

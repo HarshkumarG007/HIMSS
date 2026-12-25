@@ -1,4 +1,5 @@
 import { LiveTokenTracker } from "@/components/LiveTokenTracker";
+import { PathContextualWarning } from "@/components/reality/ContextualWarning";
 
 export const dynamic = "force-dynamic";
 
@@ -12,9 +13,14 @@ export default async function PublicQueueTrackerPage({
   const { code } = await params;
   const sp = await searchParams;
   return (
-    <LiveTokenTracker
-      code={code}
-      initialLocale={sp.lang === "hi" ? "hi" : "en"}
-    />
+    <div className="space-y-3">
+      <div className="mx-auto max-w-3xl px-4 pt-3">
+        <PathContextualWarning pathname="/queue/public" />
+      </div>
+      <LiveTokenTracker
+        code={code}
+        initialLocale={sp.lang === "hi" ? "hi" : "en"}
+      />
+    </div>
   );
 }

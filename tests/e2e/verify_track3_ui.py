@@ -24,6 +24,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import Page, Response, sync_playwright
 
 BASE_URL = os.environ.get("BASE_URL", "http://127.0.0.1:3100").rstrip("/")
+DEMO_ADMIN_PASSWORD = os.environ.get("DEMO_ADMIN_PASSWORD", "")
 TIMEOUT_MS = 20_000
 
 
@@ -133,9 +134,11 @@ def main() -> int:
 
         # 4. Sign in as admin@hims.demo (within grace period) and check /settings/security MFA QR UI
         log("Signing in as admin@hims.demo and checking /settings/security + MFA QR SVG")
+        assert_true(bool(DEMO_ADMIN_PASSWORD), "Missing DEMO_ADMIN_PASSWORD env var")
         page.goto(f"{BASE_URL}/login", wait_until="networkidle")
         page.locator("#email").fill("admin@hims.demo")
-        page.locator("#password").fill("Admin@1234")
+        page.locator("#password").fill(DEMO_ADMIN_PASSWORD)
+        page.locator("#login-demo-ack").check()
         page.get_by_role("button", name="Sign In").click()
         page.wait_for_url("**/dashboard")
 

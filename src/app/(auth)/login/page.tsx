@@ -3,29 +3,36 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { getSafePostLoginPath } from "@/lib/redirect";
 import { LoginForm } from "@/components/LoginForm";
-
-const DEMO_ACCOUNTS = [
-  {
-    label: "Admin",
-    email: "admin@hims.demo",
-    password: "Admin@1234",
-    note: "Full access, users & discharge override",
-  },
-  {
-    label: "Reception",
-    email: "reception@hims.demo",
-    password: "Reception@1234",
-    note: "Patients, OPD, IPD, beds, billing",
-  },
-  {
-    label: "Doctor",
-    email: "dr.sharma@hims.demo",
-    password: "Doctor@1234",
-    note: "Assigned OPD & consultations",
-  },
-] as const;
+import { PathContextualWarning } from "@/components/reality/ContextualWarning";
 
 export const dynamic = "force-dynamic";
+
+function buildDemoAccounts() {
+  const adminPassword = process.env.DEMO_ADMIN_PASSWORD ?? "";
+  const receptionPassword = process.env.DEMO_RECEPTION_PASSWORD ?? "";
+  const doctorPassword = process.env.DEMO_DOCTOR_PASSWORD ?? "";
+  const items = [
+    {
+      label: "Admin",
+      email: "admin@hims.demo",
+      password: adminPassword,
+      note: "Full access, users & discharge override",
+    },
+    {
+      label: "Reception",
+      email: "reception@hims.demo",
+      password: receptionPassword,
+      note: "Patients, OPD, IPD, beds, billing",
+    },
+    {
+      label: "Doctor",
+      email: "dr.sharma@hims.demo",
+      password: doctorPassword,
+      note: "Assigned OPD & consultations",
+    },
+  ];
+  return items.filter((item) => item.password.length > 0);
+}
 
 export default async function LoginPage({
   searchParams,
@@ -47,12 +54,15 @@ export default async function LoginPage({
   return (
     <main
       id="main-content"
-      className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-8"
+      className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-50 px-4 py-8"
     >
+      <div className="w-full max-w-md">
+        <PathContextualWarning pathname="/login" />
+      </div>
       <Suspense fallback={<div className="text-sm text-slate-600">Loading...</div>}>
         <LoginForm
           demoLoginEnabled={demoLoginEnabled}
-          demoAccounts={demoLoginEnabled ? [...DEMO_ACCOUNTS] : []}
+          demoAccounts={demoLoginEnabled ? buildDemoAccounts() : []}
         />
       </Suspense>
     </main>

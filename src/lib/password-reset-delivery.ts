@@ -144,9 +144,14 @@ class ResendPasswordResetProvider implements PasswordResetDeliveryProvider {
   }
 }
 
+import { isDemoExternalDispatchBlocked } from "@/lib/reality/demo-enforcement";
+
 let warnedDemoResetInProd = false;
 
 export function getPasswordResetDeliveryProvider(): PasswordResetDeliveryProvider {
+  if (isDemoExternalDispatchBlocked()) {
+    return new DemoNoopPasswordResetProvider();
+  }
   const resendKey = process.env.RESEND_API_KEY?.trim();
   const fromEmail = process.env.PASSWORD_RESET_FROM_EMAIL?.trim();
   if (resendKey && fromEmail) {

@@ -169,6 +169,28 @@ const REQUIRED_RLS_TABLES = [
   "BloodUnit",
   "AmbulanceUnit",
   "AmbulanceDispatch",
+  "IcuFlowsheetEntry",
+  "ImmunizationRecord",
+  "NotifiableDiseaseCase",
+  "FieldDraftSubmission",
+  "DataPrincipalRequest",
+  "BreakGlassRequest",
+  "IntegrationOutboxEvent",
+  "AiDraftReview",
+  "FollowUpReminder",
+  "AbdmConsentRecord",
+  "ClinicalAlert",
+  "MedicationReconciliation",
+  "PatientReportedOutcome",
+  "ClinicalAlertEvent",
+  "TreatmentCostEstimate",
+  "AssistanceApplication",
+  "EmergencyTransfer",
+  "RuralClinicReferral",
+  "ClinicalIncident",
+  "SharedHealthRecordGrant",
+  "VoluntaryBloodDonor",
+  "OrganReferralLog",
 ] as const;
 
 const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [
@@ -345,6 +367,7 @@ const REQUIRED_FUNCTIONS = [
   "create_user_with_membership",
   "resolve_kiosk_device",
   "resolve_queue_token_by_code",
+  "resolve_shared_record_grant_by_hash",
   "resolve_active_facility_by_code",
   "list_active_facility_contexts",
   "user_has_other_org_membership",
@@ -392,6 +415,10 @@ const REQUIRED_APPEND_ONLY_TRIGGERS = [
   "GoodsReceipt:trg_goodsreceipt_immutable",
   "PharmacyDispense:trg_pharmacydispense_immutable",
   "LabResult:trg_labresult_immutable",
+  "IcuFlowsheetEntry:trg_icuflowsheet_immutable",
+  "ImmunizationRecord:trg_immunizationrecord_immutable",
+  "ClinicalAlertEvent:trg_clinicalalertevent_immutable",
+  "ClinicalIncident:trg_clinicalincident_immutable",
 ] as const;
 
 const APPEND_ONLY_TABLES = [
@@ -416,6 +443,10 @@ const APPEND_ONLY_TABLES = [
   "GoodsReceipt",
   "PharmacyDispense",
   "LabResult",
+  "IcuFlowsheetEntry",
+  "ImmunizationRecord",
+  "ClinicalAlertEvent",
+  "ClinicalIncident",
 ] as const;
 
 async function main() {
@@ -470,6 +501,7 @@ async function main() {
           'create_user_with_membership',
           'resolve_kiosk_device',
           'resolve_queue_token_by_code',
+          'resolve_shared_record_grant_by_hash',
           'resolve_active_facility_by_code',
           'list_active_facility_contexts',
           'user_has_other_org_membership',

@@ -3,8 +3,8 @@
 **A full-stack, transaction-safe clinical operations platform built with Next.js 16, TypeScript, Prisma 7 (`@prisma/adapter-pg`), and PostgreSQL — engineering database-enforced invariants across the complete patient journey from registration to discharge.**
 
 [![Live App](https://img.shields.io/badge/Live_Demo-himss--portal.vercel.app-0F766E?style=flat-square)](https://himss-portal.vercel.app)
-[![PR #1 CI](https://img.shields.io/badge/Phase_17_CI-3%2F3_Green_(fde536a)-15803D?style=flat-square)](https://github.com/HarshkumarG007/HIMSS/actions/runs/51244820858)
-[![Tests](https://img.shields.io/badge/Tests-66_Suites_%C2%B7_317_Passed_%2B_2_E2E-15803D?style=flat-square)](#13-testing-evidence--qa-matrix)
+[![PR #14 CI](https://img.shields.io/badge/Slices_1%E2%80%9317_CI-4%2F4_Green_(c6bb477)-15803D?style=flat-square)](https://github.com/HarshkumarG007/HIMSS/actions/runs/51842539918)
+[![Tests](https://img.shields.io/badge/Tests-71_Vitest_(318)_%2B_33_PG_Suites-15803D?style=flat-square)](#13-testing-evidence--qa-matrix)
 [![Next.js](https://img.shields.io/badge/Next.js-16.5.1-111827?style=flat-square)](next.config.ts)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18.7_Neon_%C2%B7_Prisma_7.10-2563EB?style=flat-square)](prisma/schema.prisma)
 [![License: MIT](https://img.shields.io/badge/License-MIT-475569?style=flat-square)](LICENSE)
@@ -13,9 +13,9 @@
 
 **Author:** **Harsh Kumar Gupta** — [Portfolio (`HARSH-LAB`)](https://harsh-lab-one.vercel.app/) · [LinkedIn](https://www.linkedin.com/in/harshkumarg/) · [GitHub](https://github.com/HarshkumarG007) · [Credly](https://www.credly.com/users/harshkumarg)
 
-> **Synthetic Evaluation & Release-Hold Disclaimer:** All accounts (`@hims.demo`), clinical notes, prescriptions, and financial records in HIMSS Portal are **strictly synthetic demonstration data** on free-tier infrastructure (`₹0` policy until a real hospital signs a pilot). **Real-patient production verdict is `FAIL` (`NO-GO`)** — this platform is **not** clinically, legally, or regulatorily certified (`DPDP Act 2023`, `CERT-In`, `ABDM`, `HIPAA`, `CDSCO`), all clinical hazards (`CH-01`–`CH-07`, plus `CH-08`–`CH-17` for proposed Phase 18+) remain **`UNVALIDATED`**, and **Neon offers no India region** (real Indian PHI requires standard PG `18` in `ap-south-1` / Mumbai or hospital on-prem). Never enter real PHI/SPDI or use for clinical decisions.
+> **Branding & Release-Hold Notice (`REALITY FIRST v1.0.8`):** Public UI displays neutral **`HospitalOS — DEMO`** branding (independent prototype, **not affiliated with, endorsed by, or certified by HIMSS®** or any accreditation body — `RB-08`). All accounts (`@hims.demo`), clinical notes, prescriptions, and financial records are **strictly synthetic demonstration data** on free-tier infrastructure (`₹0` policy until a real hospital signs a pilot). **Real-patient production verdict is `FAIL` / `HARD RELEASE HOLD`** — this platform is **not** clinically, legally, or regulatorily certified (`DPDP Act 2023`, `CERT-In`, `ABDM`, `HIPAA`, `CDSCO`, `MHCA 2017`, `THOTA 1994`), all clinical hazards (`CH-01`–`CH-17`) remain **`UNVALIDATED`**, `RB-01`–`RB-10` remain open (incl. placeholder contact `configure-before-public-launch@example.invalid`), and **Neon offers no India region** (real Indian PHI requires standard PG `18` in `ap-south-1` / Mumbai or hospital on-prem). Never enter real PHI/SPDI or use for clinical decisions.
 
-> **Version Map (`2026-12-23`):** **`v0.1.0-rc.1`** (`06c03ca` / live `ec251d4`, `16` migrations, `47` handlers, `196` tests) · **HIMSS 2.0 Phase 17 (`fde536a`, CI [`51244820858`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51244820858) `3/3` green):** `27` migrations, `37` forced-RLS tables, `13` triggers, `76` route files / `103` HTTP handlers, `23` UI pages, **`43` Vitest (`207` tests) + `23` real PG (`110` tests) + English & `12/12` Hindi Playwright E2E** · **Proposed Phase 18+ HIC (`ADR-032`, `dd32da9`):** docs-only proposal (no implementation yet).
+> **Version Map (`2026-12-26`):** **`v0.1.0-rc.1`** (`06c03ca` / live `ec251d4`, `16` migrations, `47` handlers, `196` tests; Neon `production` untouched at `16`) · **`main` (`d659aed`)** (merged through Slices 6–10, `#43`) · **Draft PR `#14` (`feat/reality-first-transparency` @ `c6bb477`, CI [`51842539918`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51842539918) `4/4` green; `himss2-dev` upgraded to `50`):** `50` migrations (`#1`–`#50`), `98` Prisma models, `96` `ENABLE+FORCE RLS` tables, `33` custom triggers, `25` append-only ledgers, `182` route files / `258` HTTP handler entries × `8` roles, `39` domain services, `33/33` × `5`-language nav (`EN`/`HI`/`MR`/`BN`/`TA`), **`71/71` Vitest (`318/318` tests) + `33` real PG test files + Playwright E2E + Docker smoke**, `REALITY FIRST v1.0.8` (`/transparency`, `/known-limitations`, `/security`, `/legal`). See [RELEASE_READINESS.md](RELEASE_READINESS.md) and [docs/HIMSS_3_AUDIT.md](docs/HIMSS_3_AUDIT.md).
 
 ---
 
@@ -48,7 +48,7 @@ Hospital operations break down when handoffs rely on isolated screens or optimis
 
 **HIMSS Portal** connects the complete clinical and financial lifecycle around a single PostgreSQL spine inside a **Next.js 16 Modular Monolith** — pairing thin REST adapters (`31` route files, `47` HTTP handlers) with transactional services (`9` modules), PostgreSQL partial unique indexes, `19` SQL `CHECK` constraints, `FOR UPDATE NOWAIT` bed locks, retry-safe `Idempotency-Key` payment & refund deduplication, and an immutable hash-chained `AuditLog` trigger (`AuditChainState`). Every capability status below is verified directly against source files, test runs, staging probes (`audit-staging`), and read-only production metadata.
 
-| Dimension               | HIMSS 2.0 Phase 17 Verified Reality (`fde536a`; live `v0.1.0-rc.1` baseline noted)                                                       | Source Reference                                                                    |
+| Dimension               | HospitalOS — DEMO Slices 1–17 Reality (`c6bb477` / `5fb14d5`; live `v0.1.0-rc.1` baseline untouched)                                    | Source Reference                                                                    |
 | :---------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------- |
 | **Architecture**        | Next.js App Router Modular Monolith — Multi-Tenant SaaS (`Organization -> Facility -> Department -> FacilityMembership`)                 | [src/app/](src/app) · [src/services/](src/services)                                 |
 | **UI Footprint**        | **`23` pages** (`16` core + `/kiosk`, `/book`, `/display/[facilityCode]`, `/queue`, `/queue/[code]`, `/scheduling`, `/waitlist`)         | [src/app/(dashboard)/](src/app/%28dashboard%29) · [src/components/](src/components) |
@@ -510,14 +510,16 @@ _Documentation Sync Note:_ Early milestone documents ([docs/security.md](docs/se
 
 ## 17. Demo Walkthrough, Known Limitations & Enterprise Roadmap
 
-### Live Synthetic Demo Credentials ([himss-portal.vercel.app](https://himss-portal.vercel.app))
+### Synthetic Demo Provisioning (No Hardcoded Passwords in Code)
 
-| Role          | Email                 | Password         | Intended Demonstration Path                                                               |
-| :------------ | :-------------------- | :--------------- | :---------------------------------------------------------------------------------------- |
-| **Admin**     | `admin@hims.demo`     | `Admin@1234`     | Users/doctors/wards management, `AuditLog` inspection, `>=10`-char dues override          |
-| **Reception** | `reception@hims.demo` | `Reception@1234` | Patient registration, OPD booking, IPD admission, billing/payments, settled discharge     |
-| **Doctor 1**  | `dr.sharma@hims.demo` | `Doctor@1234`    | Assigned OPD queue, locked consultations/prescriptions, horizontal inpatient isolation    |
-| **Doctor 2**  | `dr.iyer@hims.demo`   | `Doctor@1234`    | Cardiology specialist account to verify cross-doctor isolation (`403` / empty peer lists) |
+`prisma/seed-data.ts` reads explicit `>=10`-character passwords from environment variables (`DEMO_ADMIN_PASSWORD`, `DEMO_RECEPTION_PASSWORD`, `DEMO_DOCTOR_PASSWORD`) and generates random 24-byte passwords locally when unset; in `NODE_ENV=production` it fails closed unless `ALLOW_DEMO_SEED_PASSWORDS=true` is also set.
+
+| Role          | Email                 | Password Source Env Var     | Intended Demonstration Path                                                               |
+| :------------ | :-------------------- | :-------------------------- | :---------------------------------------------------------------------------------------- |
+| **Admin**     | `admin@hims.demo`     | `DEMO_ADMIN_PASSWORD`       | Users/doctors/wards management, `AuditLog` inspection, `>=10`-char dues override, MFA     |
+| **Reception** | `reception@hims.demo` | `DEMO_RECEPTION_PASSWORD`   | Patient registration, OPD booking, IPD admission, billing/payments, settled discharge     |
+| **Doctor 1**  | `dr.sharma@hims.demo` | `DEMO_DOCTOR_PASSWORD`      | Assigned OPD queue, locked consultations/prescriptions, horizontal inpatient isolation    |
+| **Doctor 2**  | `dr.iyer@hims.demo`   | `DEMO_DOCTOR_PASSWORD`      | Cardiology specialist account to verify cross-doctor isolation (`403` / empty peer lists) |
 
 Follow the 10-screen step-by-step demonstration script in [docs/submission.md](docs/submission.md).
 

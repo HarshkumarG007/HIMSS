@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { Activity, AlertCircle, CheckCircle2, Lock } from "lucide-react";
+import { PathContextualWarning } from "@/components/reality/ContextualWarning";
 
 function ResetPasswordInner() {
   const searchParams = useSearchParams();
@@ -184,8 +185,11 @@ export default function ResetPasswordPage() {
   return (
     <main
       id="main-content"
-      className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-8"
+      className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-50 px-4 py-8"
     >
+      <div className="w-full max-w-md">
+        <PathContextualWarning pathname="/reset-password" />
+      </div>
       <Suspense fallback={<div className="text-sm text-slate-600">Loading...</div>}>
         <ResetPasswordInner />
       </Suspense>

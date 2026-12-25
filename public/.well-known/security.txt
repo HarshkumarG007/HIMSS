@@ -1,0 +1,6 @@
+# PLACEHOLDER ONLY — Replace with a monitored mailbox before any public launch.
+Contact: mailto:configure-before-public-launch@example.invalid
+Preferred-Languages: en, hi
+Canonical: /security
+Policy: /security
+# Expires intentionally omitted until an active security operator sets a renewal cadence.

@@ -14,13 +14,15 @@
   - Automated walkthrough video (`1m54s`, `1280×800` H.264, embedded English chapter subtitles): [docs/walkthrough/himss-demo-walkthrough.mp4](walkthrough/himss-demo-walkthrough.mp4) · [`.srt` subtitles](walkthrough/himss-demo-walkthrough.srt)
   - Enterprise readiness checklist: [docs/compliance/ENTERPRISE_READINESS_CHECKLIST.md](compliance/ENTERPRISE_READINESS_CHECKLIST.md)
 
-## Demo Credentials (Synthetic Data Only)
-| Role | Email | Password |
+## Demo Accounts (Synthetic Data Only — Env-Configured Passwords)
+> `prisma/seed-data.ts` reads `>=10`-char passwords from `DEMO_ADMIN_PASSWORD`, `DEMO_RECEPTION_PASSWORD`, and `DEMO_DOCTOR_PASSWORD` (generating random values locally when unset and failing closed in production without `ALLOW_DEMO_SEED_PASSWORDS=true`). No literal demo passwords are stored in the repository.
+
+| Role | Email | Password Source |
 | :--- | :--- | :--- |
-| **Admin** | `admin@hims.demo` | `Admin@1234` |
-| **Reception** | `reception@hims.demo` | `Reception@1234` |
-| **Doctor** | `dr.sharma@hims.demo` | `Doctor@1234` |
-| **Doctor 2** | `dr.iyer@hims.demo` | `Doctor@1234` |
+| **Admin** | `admin@hims.demo` | `DEMO_ADMIN_PASSWORD` |
+| **Reception** | `reception@hims.demo` | `DEMO_RECEPTION_PASSWORD` |
+| **Doctor** | `dr.sharma@hims.demo` | `DEMO_DOCTOR_PASSWORD` |
+| **Doctor 2** | `dr.iyer@hims.demo` | `DEMO_DOCTOR_PASSWORD` |
 
 ---
 
@@ -38,10 +40,10 @@
 
 ---
 
-## Automated Verification Commands & Current Suite Status (`2026-12-23`)
-> **Two Tracked Versions:** Live `https://himss-portal.vercel.app` currently runs **`v0.1.0-rc.1`** (`ec251d4`/`06c03ca`, `16` migrations, `47` handlers, `196` tests) until Phase 17 cutover is authorized. **HIMSS 2.0 Phase 17 (`fde536a`, PR `#1`, CI `3/3` green run [`51244820858`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51244820858))** expands the suite as follows:
-- Unit & mocked integration suite: `npm test` (`43` files, **`207` tests** — `fast-check` integer-paise & `NO_CHARGE` properties, **`103`-handler** `authz-matrix` across `76` `route.ts` files, `clinical-safety`, `scheduling`, `queue-policy`, `patient-access` EN/HI + SVG QR, `phase17-3a`–`3d`, `batch-e1`–`e3c`, `middleware-trace-safety`, `accessibility`, `audit-export`)
-- Real PostgreSQL concurrency, RLS & security suite: `npm run test:pg` (**`23` suites, `110` tests** on `postgres:18` UTC — `21` owner + `2` `hims_app`-only, covering `37` forced-RLS tables, `13` triggers, Audit Chain v2, `FOR SHARE` merge races, DB-backed OTP/consent, waitlist/queue races, `E-M06` multi-org `updateUser`, `E-M04` streaming export, `INT4` overflow & `NO_CHARGE` guards, `5/5` payment idempotency, and `hims_audit_reader` offline verify)
+## Automated Verification Commands & Current Suite Status (`2026-12-26`)
+> **Release Separation:** Live `https://himss-portal.vercel.app` runs **`v0.1.0-rc.1`** (`ec251d4`/`06c03ca`, `16` migrations, `47` handlers, `196` tests; Neon `production` untouched at `16`). **`feat/reality-first-transparency` (`c6bb477`, Draft PR [`#14`](https://github.com/HarshkumarG007/HIMSS/pull/14), CI `4/4` green run [`51842539918`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51842539918))** completes Slices 1–17 (`#1`–`#50`) and `REALITY FIRST v1.0.8` (`HospitalOS — DEMO`) with isolated `himss2-dev` upgraded to `50` migrations:
+- Unit & mocked integration suite: `npm test` (**`71/71` files, `318/318` tests** — incl. `fast-check` integer-paise & `NO_CHARGE` properties, **`258`-handler × `8`-role** `authz-matrix` across `182` `route.ts` files, `33/33` × `5`-lang nav parity, Slices 11–17, `REALITY FIRST`, `middleware-trace-safety`, `accessibility`, `audit-export`)
+- Real PostgreSQL concurrency, RLS & security suite: `npm run test:pg` (**`33` PG test files** on `postgres:18` UTC, `96` `ENABLE+FORCE RLS` tables, `33` custom triggers, `25` append-only ledgers, Audit Chain v2, Track 3 MFA/reset, HIC/MHCA RLS, Slices 16A/16B/17 triggers & idempotency, disposable rollback drills, `hims_audit_reader` offline verify)
 - PostgreSQL DDL object verifier: `npm run verify:pg-objects` (`3` partial unique, `4` security/identity, `7` Gate 3 perf, `54` tenant composite/unique indexes, `37` `ENABLE+FORCE RLS` tables, `2` payment idempotency indexes, `88` `CHECK` constraints, `21` sequences thru `2035`, `16` pinned DB functions, `13` triggers, `10` append-only grant checks)
 - Browser E2E, responsive & WCAG suite: `npm run test:e2e:browser` ([verify_browser_e2e.py](../tests/e2e/verify_browser_e2e.py) + `verify_hindi_responsive.py` **`12/12`** EN/HI kiosk/book/display/tracker at `375`/`768`/`1280px`)
 - Database & financial invariant audit: `npm run verify:invariants` · Staging `5k` audit export scale check: `npm run verify:audit-scale` · Constant-memory streaming CLI export: `scripts/export-audit-logs.ts` · Codified cutover ritual: `scripts/cutover.sh`
@@ -83,11 +85,11 @@ Please find my completed Hospital Information Management System (HIMSS Portal) s
 • Walkthrough Video (3–5 min): [INSERT_WALKTHROUGH_VIDEO_URL]
 • Walkthrough & API Docs: docs/submission.md · docs/api.md · docs/openapi.yaml
 
-Synthetic Demo Accounts (Synthetic Data Only — No Real PHI):
-• Admin: admin@hims.demo / Admin@1234
-• Reception: reception@hims.demo / Reception@1234
-• Doctor 1: dr.sharma@hims.demo / Doctor@1234
-• Doctor 2: dr.iyer@hims.demo / Doctor@1234
+Synthetic Demo Accounts (Synthetic Data Only — No Real PHI; env-configured passwords via prisma/seed-data.ts):
+• Admin: admin@hims.demo (DEMO_ADMIN_PASSWORD)
+• Reception: reception@hims.demo (DEMO_RECEPTION_PASSWORD)
+• Doctor 1: dr.sharma@hims.demo (DEMO_DOCTOR_PASSWORD)
+• Doctor 2: dr.iyer@hims.demo (DEMO_DOCTOR_PASSWORD)
 
 Key Engineering Highlights:
 1. Database-Enforced Clinical Integrity: PostgreSQL partial unique indexes preventing appointment slot and active bed/patient double-allocation, FOR UPDATE NOWAIT compare-and-set locking, NFKC transaction advisory locks for canonical patient identity, and an immutable AuditLog trigger.

@@ -69,7 +69,25 @@ export type Permission =
   | "lab:read"
   | "lab:order"
   | "lab:manage"
-  | "lab:critical_ack";
+  | "lab:critical_ack"
+  | "clinical:icu_write"
+  | "surveillance:manage"
+  | "field_drafts:write"
+  | "dpdp:requests_manage"
+  | "outbox:manage"
+  | "ai:clinical_assist"
+  | "ai:ops_assist"
+  | "followups:manage"
+  | "abdm:consent_manage"
+  | "clinical:alerts_manage"
+  | "continuity:manage"
+  | "affordability:manage"
+  | "emergency:transfer_manage"
+  | "rural:referrals_manage"
+  | "incidents:report"
+  | "incidents:read"
+  | "sharing:manage"
+  | "coordination:registry_manage";
 
 export const ALL_USER_ROLES = [
   "ADMIN",
@@ -156,6 +174,19 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "pharmacy:manage",
     "lab:read",
     "lab:manage",
+    "surveillance:manage",
+    "dpdp:requests_manage",
+    "outbox:manage",
+    "ai:ops_assist",
+    "followups:manage",
+    "abdm:consent_manage",
+    "affordability:manage",
+    "emergency:transfer_manage",
+    "rural:referrals_manage",
+    "incidents:report",
+    "incidents:read",
+    "sharing:manage",
+    "coordination:registry_manage",
   ],
   RECEPTION: [
     "dashboard:read",
@@ -182,6 +213,13 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "hic:referrals_manage",
     "hic:consent_write",
     "hic:group_manage",
+    "ai:ops_assist",
+    "followups:manage",
+    "affordability:manage",
+    "emergency:transfer_manage",
+    "rural:referrals_manage",
+    "incidents:report",
+    "sharing:manage",
   ],
   DOCTOR: [
     "dashboard:read",
@@ -217,6 +255,21 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "lab:read",
     "lab:order",
     "lab:critical_ack",
+    "clinical:icu_write",
+    "surveillance:manage",
+    "field_drafts:write",
+    "ai:clinical_assist",
+    "ai:ops_assist",
+    "followups:manage",
+    "abdm:consent_manage",
+    "clinical:alerts_manage",
+    "continuity:manage",
+    "emergency:transfer_manage",
+    "rural:referrals_manage",
+    "incidents:report",
+    "incidents:read",
+    "sharing:manage",
+    "coordination:registry_manage",
   ],
   NURSE: [
     "dashboard:read",
@@ -235,6 +288,17 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "admissions:read",
     "pharmacy:read",
     "lab:read",
+    "clinical:icu_write",
+    "field_drafts:write",
+    "ai:clinical_assist",
+    "followups:manage",
+    "clinical:alerts_manage",
+    "continuity:manage",
+    "emergency:transfer_manage",
+    "rural:referrals_manage",
+    "incidents:report",
+    "incidents:read",
+    "coordination:registry_manage",
   ],
   PHARMACIST: [
     "dashboard:read",
@@ -244,6 +308,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "pharmacy:read",
     "pharmacy:manage",
     "pharmacy:dispense",
+    "ai:clinical_assist",
+    "clinical:alerts_manage",
+    "incidents:report",
   ],
   LAB_TECH: [
     "dashboard:read",
@@ -253,6 +320,10 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "admissions:read",
     "lab:read",
     "lab:manage",
+    "surveillance:manage",
+    "ai:clinical_assist",
+    "clinical:alerts_manage",
+    "incidents:report",
   ],
   BILLING_CLERK: [
     "dashboard:read",
@@ -264,13 +335,17 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "billing:write",
     "payments:record",
     "reports:read",
+    "ai:ops_assist",
+    "affordability:manage",
   ],
-  // PRIVACY_OFFICER strictly governs audit logs and break-glass grant oversight.
+  // PRIVACY_OFFICER strictly governs audit logs, DPDP request tracking & break-glass oversight.
   // NEVER grant standing clinical-record, patient-chart, billing, or MentalHealthNote read rights.
   PRIVACY_OFFICER: [
     "dashboard:read",
     "audit:read",
     "hic:mh_grant_manage",
+    "dpdp:requests_manage",
+    "abdm:consent_manage",
   ],
 };
 

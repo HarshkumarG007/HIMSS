@@ -236,6 +236,10 @@ jobs:
           python -m playwright install chromium --with-deps
 
       - name: Generate Prisma client & prepare privilege-separated PostgreSQL 18 DB
+        env:
+          DEMO_ADMIN_PASSWORD: ${{ secrets.CI_DEMO_ADMIN_PASSWORD || 'CiOnly-Admin-Fixture-987!' }}
+          DEMO_RECEPTION_PASSWORD: ${{ secrets.CI_DEMO_RECEPTION_PASSWORD || 'CiOnly-Reception-Fixture-987!' }}
+          DEMO_DOCTOR_PASSWORD: ${{ secrets.CI_DEMO_DOCTOR_PASSWORD || 'CiOnly-Doctor-Fixture-987!' }}
         run: |
           npx prisma generate
           npx prisma migrate deploy
@@ -247,7 +251,7 @@ jobs:
 
       - name: Run Playwright browser E2E, responsive (375/768/1280) & WCAG suite against hims_app
         run: |
-          DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PHONE_HASH_SECRET="ci-only-phone-hmac-secret-at-least-32-chars" OTP_HASH_SECRET="ci-only-otp-hmac-secret-at-least-32-chars" MFA_ENCRYPTION_KEY="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" MFA_HMAC_KEY="11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff" APP_ORIGIN="http://127.0.0.1:3100" TRUSTED_IP_HEADER="x-real-ip" COOKIE_SECURE="false" ALLOW_DEMO_PASSWORD_RESET="true" NEXT_PUBLIC_ENABLE_DEMO_LOGIN="true" nohup npx next start -H 127.0.0.1 -p 3100 > /tmp/next-browser-e2e.log 2>&1 &
+          DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PHONE_HASH_SECRET="ci-only-phone-hmac-secret-at-least-32-chars" OTP_HASH_SECRET="ci-only-otp-hmac-secret-at-least-32-chars" MFA_ENCRYPTION_KEY="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" MFA_HMAC_KEY="11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff" APP_ORIGIN="http://127.0.0.1:3100" TRUSTED_IP_HEADER="x-real-ip" COOKIE_SECURE="false" ALLOW_DEMO_PASSWORD_RESET="true" NEXT_PUBLIC_ENABLE_DEMO_LOGIN="true" DEMO_BLOCK_EXTERNAL_INTEGRATIONS="true" DEMO_ADMIN_PASSWORD="CiOnly-Admin-Fixture-987!" DEMO_RECEPTION_PASSWORD="CiOnly-Reception-Fixture-987!" DEMO_DOCTOR_PASSWORD="CiOnly-Doctor-Fixture-987!" nohup npx next start -H 127.0.0.1 -p 3100 > /tmp/next-browser-e2e.log 2>&1 &
           NEXT_PID=$!
           trap "kill $NEXT_PID || true" EXIT
           for i in $(seq 1 40); do
@@ -257,9 +261,10 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:3100/api/health
-          BASE_URL=http://127.0.0.1:3100 BROWSER_E2E_CLIENT_IP=127.0.0.1 python tests/e2e/verify_browser_e2e.py
+          BASE_URL=http://127.0.0.1:3100 BROWSER_E2E_CLIENT_IP=127.0.0.1 DEMO_ADMIN_PASSWORD="CiOnly-Admin-Fixture-987!" DEMO_RECEPTION_PASSWORD="CiOnly-Reception-Fixture-987!" DEMO_DOCTOR_PASSWORD="CiOnly-Doctor-Fixture-987!" python tests/e2e/verify_browser_e2e.py
           BASE_URL=http://127.0.0.1:3100 FACILITY_CODE=MAIN python tests/e2e/verify_hindi_responsive.py
-          BASE_URL=http://127.0.0.1:3100 BROWSER_E2E_CLIENT_IP=127.0.0.1 python tests/e2e/verify_track3_ui.py
+          BASE_URL=http://127.0.0.1:3100 BROWSER_E2E_CLIENT_IP=127.0.0.1 DEMO_ADMIN_PASSWORD="CiOnly-Admin-Fixture-987!" python tests/e2e/verify_track3_ui.py
+          BASE_URL=http://127.0.0.1:3100 BROWSER_E2E_CLIENT_IP=127.0.0.1 DEMO_ADMIN_PASSWORD="CiOnly-Admin-Fixture-987!" DEMO_RECEPTION_PASSWORD="CiOnly-Reception-Fixture-987!" DEMO_DOCTOR_PASSWORD="CiOnly-Doctor-Fixture-987!" python tests/e2e/verify_slices6_17_ui.py
 
       - name: Verify database invariants & least-privilege grants post-browser-E2E
         run: |
@@ -372,8 +377,26 @@ jobs:
           docker network rm himss_onprem_net >/dev/null 2>&1 || true
           rm -f /tmp/ci.env.onprem /tmp/onprem-health.json /tmp/onprem-nodb.json
 
+  tauri-rust-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Tauri Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
+
+      - name: Setup Rust stable toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - name: Run Tauri thin-client Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+
   release:
-    needs: [verify, pg-verify, browser-verify, onprem-docker-verify]
+    needs: [verify, pg-verify, browser-verify, onprem-docker-verify, tauri-rust-verify]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     concurrency:
       group: production-release
