@@ -672,3 +672,18 @@ Closed the sole remaining `PARTIAL` High finding **`E-H09`** (`6 files changed, 
 - **Trigger-function `REVOKE ALL` applied** from `PUBLIC`, `hims_app`, and `hims_audit_reader` for `prevent_signed_medrec_mutation`, `enforce_clinical_alert_lifecycle`, `enforce_emergency_transfer_lifecycle`, `enforce_share_grant_lifecycle`, and `enforce_organ_referral_lifecycle`.
 - **Live catalog verification (`himss2-dev`):** `applied_count=50`, `latest_migration=20270122000000_slice17_rural_incidents_sharing_thota`, `force_rls_tables=96` (`total_public_tables=99`), `custom_trigger_count=33`, `hims_app` (`rolsuper=false`, `rolbypassrls=false`, `rolcanlogin=true`, `0` `UPDATE`/`DELETE`/`TRUNCATE` grants on all `25` append-only tables, `INSERT,SELECT` on `IcuFlowsheetEntry`, `ImmunizationRecord`, `ClinicalAlertEvent`, `ClinicalIncident`, `INSERT,SELECT,UPDATE` on the other `18` `#44`–`#50` tables), `hims_audit_reader` (`SELECT` strictly on `AuditExport` and `AuditLog`), and `app_exec=false` / `reader_exec=false` on all `5` new trigger functions.
 - **Neon `production` (`br-snowy-mountain-avv99u0g`):** Verified untouched — `applied_count=16`, `latest_migration=20261219030000_prevent_audit_seq_rewind`.
+
+---
+
+## 24. Tier 1 Hardening, PR `#14` Merge (`v0.5.0-tier1-prototype`), Branch Consolidation & `himss2-dev` `50 → 51` (`2026-12-26 IST`)
+
+- **GitHub Repository Consolidation (`18 → 2` branches, `7` tags):**
+  - Safely pruned `15` merged local + remote branches (`0` unique commits ahead of `origin/main` or `55f465b`).
+  - Confirmed read-only in GitHub `production` environment (`31297078272`, `Required reviewer: HarshkumarG007`, branch rule `main`): **`"This environment has no secrets."`** (`MIGRATION_DATABASE_URL` absent) and `"This environment has no variables."`.
+  - Marked PR [`#14`](https://github.com/HarshkumarG007/HIMSS/pull/14) Ready for review and merged via **Create a merge commit** → **`bcbae483f73b200db69b35fda932563d296ff9f0`** (parents `d659aed` and `55f465b`, empty diff vs `55f465b`), pushed annotated tag **`v0.5.0-tier1-prototype`**, and deleted `feat/reality-first-transparency` (remote + local). Remaining branches: **`main`** (`bcbae48`) and frozen **`release/production`** (`06c03ca`, Vercel Production Branch).
+- **CI Verification (`main` run [`51852362250`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51852362250) @ `bcbae48`):** `verify` **success**, `pg-verify` **success**, `browser-verify` **success** (incl. `verify_slices6_17_ui.py` across `375`/`768`/`1280px` & 5 `/print/*`), `onprem-docker-verify` **success**, `tauri-rust-verify` **success** (`cargo test --locked`), `pg-staging` skipped, `release` `waiting` (protected by required reviewer; `MIGRATION_DATABASE_URL` absent).
+- **Isolated Neon `himss2-dev` (`50 → 51`) — Migration `#51` (`20270123000000_slice17_shared_record_redeem_rpc`):**
+  - Applied atomically via `Neon/run_sql_transaction` with SHA-256 checksum **`74b7c2136220ec6d22fb02d480ec6483f82cec16ff123312611c221b97ea1f96`**.
+  - Live catalog verification (`br-lucky-queen-avvzdh6e`): `applied_count=51`, `force_rls_tables=96` (`99` total public tables), `hims_app_bypassrls=false`, `prosecdef=true`, `proconfig=["search_path=public, pg_temp"]`, `app_exec=true`, `reader_exec=false`, `public_exec=false`, `invalid_probe_rows=0`, `zero_hash_probe_rows=0`.
+  - Neon `production` (`br-snowy-mountain-avv99u0g`) verified untouched at `16` migrations (`20261219030000_prevent_audit_seq_rewind`).
+- **Footprint (`bcbae48`):** `51` SQL migrations · `98` Prisma models · `96` `FORCE RLS` · `33` triggers · `25` append-only · `183` `route.ts` files / `259` HTTP handler entries × `8` roles · `40` domain services · `73/73` Vitest (`325/325` tests) · `34` PG test files · `REALITY FIRST v1.0.10`.
