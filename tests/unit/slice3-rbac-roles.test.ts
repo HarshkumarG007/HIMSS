@@ -98,6 +98,10 @@ describe("Slice 3 — Granular UserRole & PRIVACY_OFFICER Isolation", () => {
       "lab:order",
       "lab:manage",
       "lab:critical_ack",
+      "clinical:icu_write",
+      "surveillance:manage",
+      "field_drafts:write",
+      "outbox:manage",
     ] as const;
 
     for (const perm of forbiddenForPrivacyOfficer) {
@@ -110,6 +114,7 @@ describe("Slice 3 — Granular UserRole & PRIVACY_OFFICER Isolation", () => {
     expect(hasPermission("PRIVACY_OFFICER", "dashboard:read")).toBe(true);
     expect(hasPermission("PRIVACY_OFFICER", "audit:read")).toBe(true);
     expect(hasPermission("PRIVACY_OFFICER", "hic:mh_grant_manage")).toBe(true);
+    expect(hasPermission("PRIVACY_OFFICER", "dpdp:requests_manage")).toBe(true);
   });
 
   it("enforces least-privilege boundaries for NURSE, PHARMACIST, LAB_TECH, and BILLING_CLERK", () => {

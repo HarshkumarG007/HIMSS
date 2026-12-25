@@ -135,6 +135,8 @@ export const CONTEXTUAL_WARNINGS: readonly ContextualWarningSpec[] = [
       "/discharges",
       "/hic",
       "/portal",
+      "/clinical/extended",
+      "/field-drafts",
     ],
     level: "L3_SAFETY_CRITICAL",
     title: "Unvalidated Clinical Documentation Prototype (CH-01–CH-17 Open)",
@@ -178,7 +180,7 @@ export const CONTEXTUAL_WARNINGS: readonly ContextualWarningSpec[] = [
   {
     id: "audit-security",
     surface: "Audit Logs, Users & MFA Security Settings",
-    matchPrefixes: ["/audit-logs", "/users", "/settings/security"],
+    matchPrefixes: ["/audit-logs", "/users", "/settings/security", "/privacy-requests", "/operations/observability"],
     level: "L2_CAUTION",
     title: "Application Audit & Security Controls — Not Independently Audited (No VAPT)",
     shortBanner:

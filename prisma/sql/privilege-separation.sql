@@ -103,7 +103,12 @@ BEGIN
     "OtBooking",
     "BloodUnit",
     "AmbulanceUnit",
-    "AmbulanceDispatch"
+    "AmbulanceDispatch",
+    "NotifiableDiseaseCase",
+    "FieldDraftSubmission",
+    "DataPrincipalRequest",
+    "BreakGlassRequest",
+    "IntegrationOutboxEvent"
   TO "hims_app"';
 
   -- 2) hims_app: Read + Insert + Update + Delete strictly on pre-discharge line items & rate-limit buckets
@@ -134,7 +139,9 @@ BEGIN
     "PatientDocument",
     "GoodsReceipt",
     "PharmacyDispense",
-    "LabResult"
+    "LabResult",
+    "IcuFlowsheetEntry",
+    "ImmunizationRecord"
   TO "hims_app"';
 
   IF to_regprocedure('public.canonicalize_jsonb(jsonb)') IS NOT NULL THEN

@@ -1,4 +1,14 @@
-export type StaffLang = "EN" | "HI";
+export type StaffLang = "EN" | "HI" | "MR" | "BN" | "TA";
+
+export const STAFF_LANG_ORDER: readonly StaffLang[] = ["EN", "HI", "MR", "BN", "TA"];
+
+export const STAFF_LANG_BADGE: Record<StaffLang, string> = {
+  EN: "EN",
+  HI: "हिंदी",
+  MR: "मराठी",
+  BN: "বাংলা",
+  TA: "தமிழ்",
+};
 
 export const STAFF_NAV_LABELS: Record<StaffLang, Record<string, string>> = {
   EN: {
@@ -11,18 +21,22 @@ export const STAFF_NAV_LABELS: Record<StaffLang, Record<string, string>> = {
     "/consultations": "Consultations",
     "/pharmacy": "Pharmacy",
     "/lab": "Laboratory (LIS)",
+    "/clinical/extended": "ICU, Vaccines & IDSP",
+    "/field-drafts": "Field Draft Sync",
     "/hic": "Holistic Care",
     "/telemedicine": "Telemedicine",
     "/portal": "Patient Portal",
     "/admissions": "IPD Admissions",
     "/wards": "Wards & Beds",
     "/operations": "OT, Blood & Ambulance",
+    "/operations/observability": "Telemetry & Codes",
     "/billing": "Billing & Payments",
     "/billing/masters": "Tariffs & TPA",
     "/discharges": "Discharges",
     "/reports": "Reports",
     "/doctors": "Doctors",
     "/users": "Users",
+    "/privacy-requests": "DPDP & Break-Glass",
     "/audit-logs": "Audit Logs",
     "/settings/abdm": "ABDM / FHIR Sandbox",
     "/settings/security": "Security (MFA)",
@@ -37,24 +51,70 @@ export const STAFF_NAV_LABELS: Record<StaffLang, Record<string, string>> = {
     "/consultations": "परामर्श",
     "/pharmacy": "फार्मेसी",
     "/lab": "प्रयोगशाला (LIS)",
+    "/clinical/extended": "आईसीयू, टीका व निगरानी",
+    "/field-drafts": "फ़ील्ड ड्राफ़्ट सिंक",
     "/hic": "समग्र देखभाल",
     "/telemedicine": "टेलीमेडिसिन",
     "/portal": "रोगी पोर्टल",
     "/admissions": "आईपीडी भर्ती",
     "/wards": "वार्ड और बिस्तर",
     "/operations": "ओटी, ब्लड और एम्बुलेंस",
+    "/operations/observability": "टेलीमेट्री और कोड",
     "/billing": "बिलिंग और भुगतान",
     "/billing/masters": "दरें और टीपीए",
     "/discharges": "छुट्टी (डिस्चार्ज)",
     "/reports": "रिपोर्ट",
     "/doctors": "चिकित्सक",
     "/users": "उपयोगकर्ता",
+    "/privacy-requests": "डीपीडीपी और ब्रेक-ग्लास",
     "/audit-logs": "ऑडिट लॉग",
     "/settings/abdm": "एबीडीएम / एफएचआईआर सैंडबॉक्स",
     "/settings/security": "सुरक्षा (MFA)",
   },
+  MR: {
+    "/dashboard": "डॅशबोर्ड",
+    "/patients": "रुग्ण",
+    "/appointments": "भेटी",
+    "/queue": "रांग केंद्र",
+    "/consultations": "सल्लामसलत",
+    "/pharmacy": "औषधालय",
+    "/lab": "प्रयोगशाळा (LIS)",
+    "/clinical/extended": "आयसीयू व लसीकरण",
+    "/field-drafts": "फील्ड ड्राफ्ट सिंक",
+    "/billing": "बिलिंग",
+    "/privacy-requests": "गोपनीयता व ब्रेक-ग्लास",
+    "/audit-logs": "ऑडिट लॉग",
+  },
+  BN: {
+    "/dashboard": "ড্যাশবোর্ড",
+    "/patients": "রোগী",
+    "/appointments": "অ্যাপয়েন্টমেন্ট",
+    "/queue": "কিউ সেন্টার",
+    "/consultations": "পরামর্শ",
+    "/pharmacy": "ফার্মেসি",
+    "/lab": "ল্যাবরেটরি (LIS)",
+    "/clinical/extended": "আইসিইউ ও টিকা",
+    "/field-drafts": "ফিল্ড ড্রাফ্ট সিঙ্ক",
+    "/billing": "বিলিং",
+    "/privacy-requests": "ডিপিডিপি ও ব্রেক-গ্লাস",
+    "/audit-logs": "অডিট লগ",
+  },
+  TA: {
+    "/dashboard": "முகப்பு பலகை",
+    "/patients": "நோயாளிகள்",
+    "/appointments": "நேர ஒதுக்கீடு",
+    "/queue": "வரிசை மையம்",
+    "/consultations": "ஆலோசனைகள்",
+    "/pharmacy": "மருந்தகம்",
+    "/lab": "ஆய்வகம் (LIS)",
+    "/clinical/extended": "ஐசியு மற்றும் தடுப்பூசி",
+    "/field-drafts": "கள வரைவு ஒத்திசைவு",
+    "/billing": "பில்லிங்",
+    "/privacy-requests": "தனியுரிமை கோரிக்கைகள்",
+    "/audit-logs": "தணிக்கை பதிவு",
+  },
 };
 
 export function staffNavLabel(lang: StaffLang, href: string, fallback: string): string {
-  return STAFF_NAV_LABELS[lang][href] ?? fallback;
+  return STAFF_NAV_LABELS[lang][href] ?? STAFF_NAV_LABELS.EN[href] ?? fallback;
 }

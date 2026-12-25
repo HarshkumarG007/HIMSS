@@ -92,6 +92,13 @@ const REQUIRED_RLS_TABLES = [
   "BloodUnit",
   "AmbulanceUnit",
   "AmbulanceDispatch",
+  "IcuFlowsheetEntry",
+  "ImmunizationRecord",
+  "NotifiableDiseaseCase",
+  "FieldDraftSubmission",
+  "DataPrincipalRequest",
+  "BreakGlassRequest",
+  "IntegrationOutboxEvent",
 ] as const;
 
 const APPEND_ONLY_TRIGGERS = [
@@ -119,6 +126,8 @@ const APPEND_ONLY_TRIGGERS = [
   "GoodsReceipt:trg_goodsreceipt_immutable",
   "PharmacyDispense:trg_pharmacydispense_immutable",
   "LabResult:trg_labresult_immutable",
+  "IcuFlowsheetEntry:trg_icuflowsheet_immutable",
+  "ImmunizationRecord:trg_immunizationrecord_immutable",
 ] as const;
 
 const APPEND_ONLY_TABLES = [
@@ -143,6 +152,8 @@ const APPEND_ONLY_TABLES = [
   "GoodsReceipt",
   "PharmacyDispense",
   "LabResult",
+  "IcuFlowsheetEntry",
+  "ImmunizationRecord",
 ] as const;
 
 function assert(cond: unknown, message: string): asserts cond {

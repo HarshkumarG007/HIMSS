@@ -28,6 +28,9 @@ const PROTECTED_PREFIXES = [
   "/operations",
   "/telemedicine",
   "/portal",
+  "/clinical",
+  "/field-drafts",
+  "/privacy-requests",
 ];
 
 // `/queue` is the protected Staff Queue Command Center, whereas `/queue/[code]` is the public zero-PII tracker.

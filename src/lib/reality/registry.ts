@@ -414,6 +414,42 @@ export const CAPABILITY_DISCLOSURES: readonly CapabilityDisclosure[] = [
     lastVerified: REALITY_LAST_REVIEWED,
     productionApproval: "not_approved",
   },
+  {
+    id: "cap-slices-11-14",
+    name: "ICU Flowsheets, Immunizations, IDSP Drafts, Field Draft Sync, DPDP Queue, Dual-Approval Break-Glass & Observability (Migration #44)",
+    domain: "Extended Clinical & Governance",
+    status: "implemented",
+    secondaryStatuses: ["simulated", "not_verified"],
+    actualBehavior:
+      "Append-only ICU flowsheet & immunization ledgers, local-only IDSP surveillance drafts, AES-256-GCM in-memory scoped field-draft queue (INTAKE_NOTE/VITALS_DRAFT only, never beds/bills/refunds), DPDP request tracking queue with retention-law guard, PG-enforced requester != approver break-glass table, starter ICD/LOINC/INN lookup, SigV4 S3/MinIO contract (fail-closed in demo/preview), 5-language staff nav (EN/HI/MR/BN/TA), Prometheus /api/metrics, OpenAPI 3.1 summary, and interoperability outbox queue.",
+    limitations: [
+      "Zero live IDSP/NCDC, ABDM, S3/MinIO, or 180-day CERT-In SIEM connections in demo mode.",
+      "Starter ICD/LOINC/INN lookup is a small non-copyrighted subset — NOT full licensed terminologies.",
+      "Migration #44 is not yet applied to Neon himss2-dev (currently 43) or production (16).",
+      "Consent canvas signature pad captures a SHA-256 hash only — NOT legally binding IT Act eSign.",
+    ],
+    potentialConsequences: [
+      "Treating draft surveillance cases, ICU threshold flags, or canvas signatures as certified clinical/legal outputs can cause patient harm or regulatory error.",
+    ],
+    safeguards: [
+      "All 7 tables enforce ENABLE+FORCE RLS; IcuFlowsheetEntry and ImmunizationRecord are append-only; BreakGlassRequest enforces requester <> approver in PostgreSQL; PRIVACY_OFFICER holds dpdp:requests_manage metadata only.",
+    ],
+    evidence: [
+      "tests/unit/slices11-14.test.ts (4/4)",
+      "tests/integration/authz-matrix.test.ts (210 HTTP handlers x 8 roles)",
+      "prisma/sql/rollback-slice11-14-complete.sql",
+    ],
+    explicitlyNotClaimed: [
+      "Live IDSP/NCDC reporting",
+      "Full licensed ICD-11/SNOMED CT/RxNorm",
+      "Legally binding Aadhaar/DSC e-Sign",
+      "CERT-In 180-day SIEM compliance",
+    ],
+    externalDependencies: ["Licensed terminology subscriptions", "India ap-south-1 object store & SIEM", "Legal/clinical sign-off"],
+    independentValidation: false,
+    lastVerified: REALITY_LAST_REVIEWED,
+    productionApproval: "not_approved",
+  },
 ];
 
 export const KNOWN_LIMITATIONS: readonly KnownLimitationRecord[] = [
@@ -657,6 +693,13 @@ export const RELEASE_BLOCKERS: readonly ReleaseBlockerRecord[] = [
 ];
 
 export const DISCLOSURE_CHANGELOG: readonly DisclosureChangelogEntry[] = [
+  {
+    version: "1.0.2",
+    date: REALITY_LAST_REVIEWED,
+    summary:
+      "Added Slices 11-14 (Migration #44: 7 forced-RLS tables, 2 append-only triggers): ICU flowsheets, immunizations, IDSP surveillance drafts, AES-256-GCM scoped field-draft sync queue, DPDP request queue, dual-approval break-glass requests, consent signature pad (demo SHA-256), starter ICD/LOINC/INN lookup, AWS SigV4 MinIO/S3 adapter (fail-closed in demo/preview), 5-language staff nav (EN/HI/MR/BN/TA), Prometheus /api/metrics, OpenAPI 3.1 summary, and interoperability outbox queue. authz-matrix expanded to 210 HTTP handlers x 8 roles.",
+    ref: "feat/reality-first-transparency",
+  },
   {
     version: "1.0.1",
     date: REALITY_LAST_REVIEWED,

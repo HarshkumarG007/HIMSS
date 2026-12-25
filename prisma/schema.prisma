@@ -371,6 +371,13 @@ model Organization {
   bloodUnits           BloodUnit[]
   ambulanceUnits       AmbulanceUnit[]
   ambulanceDispatches  AmbulanceDispatch[]
+  icuFlowsheetEntries  IcuFlowsheetEntry[]
+  immunizationRecords  ImmunizationRecord[]
+  notifiableCases      NotifiableDiseaseCase[]
+  fieldDrafts          FieldDraftSubmission[]
+  dataPrincipalReqs    DataPrincipalRequest[]
+  breakGlassRequests   BreakGlassRequest[]
+  integrationOutbox    IntegrationOutboxEvent[]
 }
 
 model Facility {
@@ -452,6 +459,13 @@ model Facility {
   bloodUnits           BloodUnit[]
   ambulanceUnits       AmbulanceUnit[]
   ambulanceDispatches  AmbulanceDispatch[]
+  icuFlowsheetEntries  IcuFlowsheetEntry[]
+  immunizationRecords  ImmunizationRecord[]
+  notifiableCases      NotifiableDiseaseCase[]
+  fieldDrafts          FieldDraftSubmission[]
+  dataPrincipalReqs    DataPrincipalRequest[]
+  breakGlassRequests   BreakGlassRequest[]
+  integrationOutbox    IntegrationOutboxEvent[]
 
   @@unique([organizationId, code])
   @@index([organizationId, active])
@@ -573,6 +587,14 @@ model User {
   collectedLabOrders         LabOrder[]                @relation("LabOrderCollector")
   verifiedLabOrders          LabOrder[]                @relation("LabOrderVerifier")
   ackedCriticalLabOrders     LabOrder[]                @relation("LabOrderCriticalAck")
+  recordedIcuEntries         IcuFlowsheetEntry[]       @relation("IcuEntryAuthor")
+  administeredImmunizations  ImmunizationRecord[]      @relation("ImmunizationAuthor")
+  reportedNotifiableCases    NotifiableDiseaseCase[]   @relation("NotifiableCaseAuthor")
+  submittedFieldDrafts       FieldDraftSubmission[]    @relation("FieldDraftAuthor")
+  resolvedFieldDrafts        FieldDraftSubmission[]    @relation("FieldDraftResolver")
+  processedDpdpRequests      DataPrincipalRequest[]    @relation("DpdpRequestProcessor")
+  requestedBreakGlass        BreakGlassRequest[]       @relation("BreakGlassRequester")
+  approvedBreakGlass         BreakGlassRequest[]       @relation("BreakGlassApprover")
   enteredLabResults          LabResult[]               @relation("LabResultAuthor")
   createdTariffs             TariffItem[]              @relation("TariffCreator")
   createdClaims              InsuranceClaim[]          @relation("ClaimCreator")
@@ -683,6 +705,12 @@ model Patient {
   otBookings      OtBooking[]
   reservedBlood   BloodUnit[]
   ambulanceTrips  AmbulanceDispatch[]
+  icuFlowsheets   IcuFlowsheetEntry[]
+  immunizations   ImmunizationRecord[]
+  notifiableCases NotifiableDiseaseCase[]
+  fieldDrafts     FieldDraftSubmission[]
+  dpdpRequests    DataPrincipalRequest[]
+  breakGlassReqs  BreakGlassRequest[]
 
   @@unique([organizationId, uhid])
   @@index([organizationId, facilityId, createdAt(sort: Desc)])
@@ -853,8 +881,9 @@ model Admission {
   attendingDoctor Doctor       @relation(fields: [attendingDoctorId], references: [id], onDelete: Restrict)
   bed             Bed          @relation(fields: [bedId], references: [id], onDelete: Restrict)
   createdBy       User         @relation("AdmissionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  bill            Bill?
-  discharge       Discharge?
+  bill               Bill?
+  discharge          Discharge?
+  icuFlowsheetEntries IcuFlowsheetEntry[]
 
   @@index([organizationId, facilityId, status])
   @@index([status])
@@ -2672,4 +2701,240 @@ model AmbulanceDispatch {
 
   @@unique([organizationId, facilityId, dispatchNumber], map: "AmbDisp_org_fac_num_key")
   @@index([organizationId, facilityId, status, dispatchedAt], map: "AmbDisp_org_fac_stat_idx")
+}
+
+// ===== Slices 11–14: ICU Flowsheets, Immunizations, Surveillance, Field Drafts, DPDP Queue, Break-Glass & Interop Outbox =====
+
+enum SurveillanceStatus {
+  DRAFT
+  NOTIFIED
+  CLOSED
+}
+
+enum FieldDraftKind {
+  INTAKE_NOTE
+  VITALS_DRAFT
+}
+
+enum FieldDraftStatus {
+  SYNCED
+  CONFLICT
+  RESOLVED_MERGED
+  RESOLVED_DISCARDED
+}
+
+enum DpdpRequestType {
+  ACCESS
+  CORRECTION
+  ERASURE
+  NOMINATION
+}
+
+enum DpdpRequestStatus {
+  OPEN
+  IN_REVIEW
+  COMPLETED
+  REJECTED_RETENTION_LAW
+}
+
+enum BreakGlassStatus {
+  PENDING_SECOND_APPROVAL
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum OutboxEventStatus {
+  PENDING
+  SENT
+  FAILED
+  DEAD_LETTER
+  DEMO_NOOP
+}
+
+model IcuFlowsheetEntry {
+  id                String   @id @default(cuid())
+  organizationId    String
+  facilityId        String
+  admissionId       String
+  patientId         String
+  recordedAt        DateTime @default(now())
+  heartRateBpm      Int?
+  systolicMmHg      Int?
+  diastolicMmHg     Int?
+  spo2Pct           Int?
+  respRatePerMin    Int?
+  tempCelsiusTenths Int?
+  gcsScore          Int?
+  urineOutputMl     Int?
+  intakeMl          Int?
+  ventilatorMode    String?
+  alertLevel        String   @default("NORMAL")
+  notes             String?
+  recordedById      String
+  createdAt         DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  admission    Admission    @relation(fields: [admissionId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  recordedBy   User         @relation("IcuEntryAuthor", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, admissionId, recordedAt], map: "IcuFlow_org_fac_adm_dt_idx")
+}
+
+model ImmunizationRecord {
+  id               String    @id @default(cuid())
+  organizationId   String
+  facilityId       String
+  patientId        String
+  vaccineName      String
+  cvxCode          String?
+  doseNumber       Int       @default(1)
+  lotNumber        String
+  route            String    @default("IM")
+  site             String    @default("Left Deltoid")
+  administeredAt   DateTime  @default(now())
+  nextDueDate      DateTime?
+  adverseReaction  String?
+  administeredById String
+  createdAt        DateTime  @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility       Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient        Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  administeredBy User         @relation("ImmunizationAuthor", fields: [administeredById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, patientId, administeredAt], map: "Immun_org_fac_pat_dt_idx")
+}
+
+model NotifiableDiseaseCase {
+  id             String             @id @default(cuid())
+  organizationId String
+  facilityId     String
+  patientId      String
+  syndromeCode   String
+  diseaseLabel   String
+  classification String             @default("PROVISIONAL")
+  onsetDate      DateTime
+  status         SurveillanceStatus @default(DRAFT)
+  notes          String?
+  reportedById   String
+  notifiedAt     DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  reportedBy   User         @relation("NotifiableCaseAuthor", fields: [reportedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, facilityId, status, onsetDate], map: "NotifCase_org_fac_stat_idx")
+}
+
+model FieldDraftSubmission {
+  id             String           @id @default(cuid())
+  organizationId String
+  facilityId     String
+  clientDraftId  String
+  patientId      String
+  kind           FieldDraftKind
+  baseVersion    Int              @default(1)
+  payloadJson    Json
+  payloadSha256  String           @db.VarChar(64)
+  status         FieldDraftStatus @default(SYNCED)
+  conflictReason String?
+  resolutionNote String?
+  submittedById  String
+  resolvedById   String?
+  resolvedAt     DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  submittedBy  User         @relation("FieldDraftAuthor", fields: [submittedById], references: [id], onDelete: Restrict)
+  resolvedBy   User?        @relation("FieldDraftResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, facilityId, clientDraftId], map: "FieldDraft_org_fac_cid_key")
+  @@index([organizationId, facilityId, status, createdAt], map: "FieldDraft_org_fac_stat_idx")
+}
+
+model DataPrincipalRequest {
+  id                String            @id @default(cuid())
+  organizationId    String
+  facilityId        String
+  requestNumber     String
+  patientId         String
+  requestType       DpdpRequestType
+  status            DpdpRequestStatus @default(OPEN)
+  summary           String
+  retentionOverride Boolean           @default(false)
+  retentionReason   String?
+  resolutionSummary String?
+  processedById     String?
+  dueAt             DateTime
+  completedAt       DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  processedBy  User?        @relation("DpdpRequestProcessor", fields: [processedById], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, facilityId, requestNumber], map: "DpdpReq_org_fac_num_key")
+  @@index([organizationId, facilityId, status, dueAt], map: "DpdpReq_org_fac_stat_idx")
+}
+
+model BreakGlassRequest {
+  id            String           @id @default(cuid())
+  organizationId String
+  facilityId    String
+  patientId     String
+  scope         String           @default("MENTAL_HEALTH_EMERGENCY")
+  justification String
+  status        BreakGlassStatus @default(PENDING_SECOND_APPROVAL)
+  requestedById String
+  approvedById  String?
+  decisionNote  String?
+  expiresAt     DateTime
+  decidedAt     DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  requestedBy  User         @relation("BreakGlassRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvedBy   User?        @relation("BreakGlassApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, facilityId, status, createdAt], map: "BreakGlass_org_fac_stat_idx")
+}
+
+model IntegrationOutboxEvent {
+  id             String            @id @default(cuid())
+  organizationId String
+  facilityId     String
+  adapter        String
+  eventType      String
+  entityType     String
+  entityId       String
+  idempotencyKey String
+  payloadJson    Json
+  status         OutboxEventStatus @default(PENDING)
+  retryCount     Int               @default(0)
+  maxRetries     Int               @default(5)
+  lastError      String?
+  nextRetryAt    DateTime?
+  processedAt    DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, facilityId, idempotencyKey], map: "Outbox_org_fac_idem_key")
+  @@index([organizationId, facilityId, status, nextRetryAt], map: "Outbox_org_fac_stat_idx")
 }

@@ -41,7 +41,12 @@ import {
   registerFacilityFetchMount,
   subscribeFacilityContextChanged,
 } from "@/lib/facility-fetch";
-import { staffNavLabel, type StaffLang } from "@/lib/i18n/staff";
+import {
+  STAFF_LANG_BADGE,
+  STAFF_LANG_ORDER,
+  staffNavLabel,
+  type StaffLang,
+} from "@/lib/i18n/staff";
 import { LogoutButton } from "./LogoutButton";
 import { StatusBadge } from "./StatusBadge";
 import { PathContextualWarning } from "@/components/reality/ContextualWarning";
@@ -67,18 +72,22 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/consultations", label: "Consultations", roles: ["ADMIN", "DOCTOR", "NURSE", "PHARMACIST"], icon: Stethoscope },
   { href: "/pharmacy", label: "Pharmacy", roles: ["ADMIN", "DOCTOR", "NURSE", "PHARMACIST"], icon: Pill },
   { href: "/lab", label: "Laboratory (LIS)", roles: ["ADMIN", "DOCTOR", "NURSE", "LAB_TECH"], icon: FlaskConical },
+  { href: "/clinical/extended", label: "ICU, Vaccines & IDSP", roles: ["ADMIN", "DOCTOR", "NURSE", "LAB_TECH", "PHARMACIST"], icon: Activity },
+  { href: "/field-drafts", label: "Field Draft Sync", roles: ["DOCTOR", "NURSE"], icon: ClipboardCheck },
   { href: "/hic", label: "Holistic Care", roles: ["ADMIN", "RECEPTION", "DOCTOR"], icon: HeartPulse },
   { href: "/telemedicine", label: "Telemedicine", roles: ["ADMIN", "DOCTOR", "NURSE"], icon: Video },
   { href: "/portal", label: "Patient Portal", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE", "PHARMACIST", "LAB_TECH", "BILLING_CLERK"], icon: UserCheck },
   { href: "/admissions", label: "IPD Admissions", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE", "LAB_TECH", "BILLING_CLERK"], icon: Hospital },
   { href: "/wards", label: "Wards & Beds", roles: ["ADMIN", "RECEPTION", "NURSE"], icon: BedDouble },
   { href: "/operations", label: "OT, Blood & Ambulance", roles: ["ADMIN", "RECEPTION", "DOCTOR", "NURSE"], icon: Siren },
+  { href: "/operations/observability", label: "Telemetry & Codes", roles: ALL_USER_ROLES, icon: FileCode2 },
   { href: "/billing", label: "Billing & Payments", roles: ["ADMIN", "RECEPTION", "BILLING_CLERK"], icon: ReceiptIndianRupee },
   { href: "/billing/masters", label: "Tariffs & TPA", roles: ["ADMIN", "RECEPTION", "BILLING_CLERK"], icon: Coins },
   { href: "/discharges", label: "Discharges", roles: ["ADMIN", "RECEPTION"], icon: ClipboardCheck },
   { href: "/reports", label: "Reports", roles: ["ADMIN", "RECEPTION", "BILLING_CLERK"], icon: FileBarChart2 },
   { href: "/doctors", label: "Doctors", roles: ["ADMIN"], icon: FileText },
   { href: "/users", label: "Users", roles: ["ADMIN"], icon: UserCog },
+  { href: "/privacy-requests", label: "DPDP & Break-Glass", roles: ["ADMIN", "PRIVACY_OFFICER", "DOCTOR"], icon: ShieldAlert },
   { href: "/audit-logs", label: "Audit Logs", roles: ["ADMIN", "PRIVACY_OFFICER"], icon: ShieldAlert },
   { href: "/settings/abdm", label: "ABDM / FHIR Sandbox", roles: ["ADMIN", "DOCTOR"], icon: FileCode2 },
   { href: "/settings/security", label: "Security (MFA)", roles: ALL_USER_ROLES, icon: KeyRound },
@@ -101,7 +110,8 @@ function subscribeStaffLang(onStoreChange: () => void) {
 
 function getStaffLangSnapshot(): StaffLang {
   try {
-    return window.localStorage.getItem(STAFF_LANG_STORAGE_KEY) === "HI" ? "HI" : "EN";
+    const saved = window.localStorage.getItem(STAFF_LANG_STORAGE_KEY) as StaffLang | null;
+    return saved && STAFF_LANG_ORDER.includes(saved) ? saved : "EN";
   } catch {
     return "EN";
   }
@@ -142,7 +152,8 @@ export function AppShell({
   });
 
   function toggleStaffLang() {
-    const next: StaffLang = staffLang === "EN" ? "HI" : "EN";
+    const idx = STAFF_LANG_ORDER.indexOf(staffLang);
+    const next: StaffLang = STAFF_LANG_ORDER[(idx + 1) % STAFF_LANG_ORDER.length];
     try {
       window.localStorage.setItem(STAFF_LANG_STORAGE_KEY, next);
       window.dispatchEvent(new Event(STAFF_LANG_EVENT));
@@ -423,7 +434,7 @@ export function AppShell({
               className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               <Globe className="h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
-              {staffLang === "EN" ? "हिंदी" : "EN"}
+              {STAFF_LANG_BADGE[staffLang]}
             </button>
             <LogoutButton />
           </div>

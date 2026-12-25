@@ -69,7 +69,12 @@ export type Permission =
   | "lab:read"
   | "lab:order"
   | "lab:manage"
-  | "lab:critical_ack";
+  | "lab:critical_ack"
+  | "clinical:icu_write"
+  | "surveillance:manage"
+  | "field_drafts:write"
+  | "dpdp:requests_manage"
+  | "outbox:manage";
 
 export const ALL_USER_ROLES = [
   "ADMIN",
@@ -156,6 +161,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "pharmacy:manage",
     "lab:read",
     "lab:manage",
+    "surveillance:manage",
+    "dpdp:requests_manage",
+    "outbox:manage",
   ],
   RECEPTION: [
     "dashboard:read",
@@ -217,6 +225,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "lab:read",
     "lab:order",
     "lab:critical_ack",
+    "clinical:icu_write",
+    "surveillance:manage",
+    "field_drafts:write",
   ],
   NURSE: [
     "dashboard:read",
@@ -235,6 +246,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "admissions:read",
     "pharmacy:read",
     "lab:read",
+    "clinical:icu_write",
+    "field_drafts:write",
   ],
   PHARMACIST: [
     "dashboard:read",
@@ -253,6 +266,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "admissions:read",
     "lab:read",
     "lab:manage",
+    "surveillance:manage",
+    "dpdp:requests_manage",
+    "outbox:manage",
   ],
   BILLING_CLERK: [
     "dashboard:read",
@@ -265,12 +281,13 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "payments:record",
     "reports:read",
   ],
-  // PRIVACY_OFFICER strictly governs audit logs and break-glass grant oversight.
+  // PRIVACY_OFFICER strictly governs audit logs, DPDP request tracking & break-glass oversight.
   // NEVER grant standing clinical-record, patient-chart, billing, or MentalHealthNote read rights.
   PRIVACY_OFFICER: [
     "dashboard:read",
     "audit:read",
     "hic:mh_grant_manage",
+    "dpdp:requests_manage",
   ],
 };
 

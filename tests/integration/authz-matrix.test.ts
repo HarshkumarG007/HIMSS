@@ -214,6 +214,19 @@ import * as opsBloodBankRoute from "@/app/api/ops/blood-bank/route";
 import * as opsBloodBankIssueRoute from "@/app/api/ops/blood-bank/[id]/issue/route";
 import * as opsAmbulancesRoute from "@/app/api/ops/ambulances/route";
 import * as opsAmbulanceDispatchRoute from "@/app/api/ops/ambulances/dispatch/route";
+import * as clinicalIcuRoute from "@/app/api/clinical/icu-flowsheets/route";
+import * as clinicalImmunRoute from "@/app/api/clinical/immunizations/route";
+import * as clinicalSurvRoute from "@/app/api/clinical/surveillance/route";
+import * as fieldDraftsRoute from "@/app/api/field-drafts/route";
+import * as fieldDraftResolveRoute from "@/app/api/field-drafts/[id]/resolve/route";
+import * as privacyRequestsRoute from "@/app/api/privacy/requests/route";
+import * as privacyRequestTransitionRoute from "@/app/api/privacy/requests/[id]/transition/route";
+import * as hicBreakGlassRoute from "@/app/api/hic/mental-health/break-glass/route";
+import * as hicBreakGlassDecideRoute from "@/app/api/hic/mental-health/break-glass/[id]/decide/route";
+import * as interopOutboxRoute from "@/app/api/interoperability/outbox/route";
+import * as codesSearchRoute from "@/app/api/codes/search/route";
+import * as metricsRoute from "@/app/api/metrics/route";
+import * as openapiRoute from "@/app/api/openapi/route";
 
 type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type RouteHandler = (...args: never[]) => Promise<Response>;
@@ -434,6 +447,26 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "ops/ambulances/route.ts", method: "GET", access: "wards:read", call: () => opsAmbulancesRoute.GET() },
   { file: "ops/ambulances/route.ts", method: "POST", access: "wards:manage", call: () => opsAmbulancesRoute.POST(makeReq("/api/ops/ambulances", "POST", {})) },
   { file: "ops/ambulances/dispatch/route.ts", method: "POST", access: "wards:manage", call: () => opsAmbulanceDispatchRoute.POST(makeReq("/api/ops/ambulances/dispatch", "POST", {})) },
+  { file: "clinical/icu-flowsheets/route.ts", method: "GET", access: "admissions:read", call: () => clinicalIcuRoute.GET() },
+  { file: "clinical/icu-flowsheets/route.ts", method: "POST", access: "clinical:icu_write", call: () => clinicalIcuRoute.POST(makeReq("/api/clinical/icu-flowsheets", "POST", {})) },
+  { file: "clinical/immunizations/route.ts", method: "GET", access: "patients:read", call: () => clinicalImmunRoute.GET() },
+  { file: "clinical/immunizations/route.ts", method: "POST", access: "clinical:icu_write", call: () => clinicalImmunRoute.POST(makeReq("/api/clinical/immunizations", "POST", {})) },
+  { file: "clinical/surveillance/route.ts", method: "GET", access: "surveillance:manage", call: () => clinicalSurvRoute.GET() },
+  { file: "clinical/surveillance/route.ts", method: "POST", access: "surveillance:manage", call: () => clinicalSurvRoute.POST(makeReq("/api/clinical/surveillance", "POST", {})) },
+  { file: "field-drafts/route.ts", method: "GET", access: "field_drafts:write", call: () => fieldDraftsRoute.GET() },
+  { file: "field-drafts/route.ts", method: "POST", access: "field_drafts:write", call: () => fieldDraftsRoute.POST(makeReq("/api/field-drafts", "POST", {})) },
+  { file: "field-drafts/[id]/resolve/route.ts", method: "POST", access: "field_drafts:write", call: () => fieldDraftResolveRoute.POST(makeReq("/api/field-drafts/test_id/resolve", "POST", {}), idCtx()) },
+  { file: "privacy/requests/route.ts", method: "GET", access: "dpdp:requests_manage", call: () => privacyRequestsRoute.GET() },
+  { file: "privacy/requests/route.ts", method: "POST", access: "dpdp:requests_manage", call: () => privacyRequestsRoute.POST(makeReq("/api/privacy/requests", "POST", {})) },
+  { file: "privacy/requests/[id]/transition/route.ts", method: "POST", access: "dpdp:requests_manage", call: () => privacyRequestTransitionRoute.POST(makeReq("/api/privacy/requests/test_id/transition", "POST", {}), idCtx()) },
+  { file: "hic/mental-health/break-glass/route.ts", method: "GET", access: "hic:mh_grant_manage", call: () => hicBreakGlassRoute.GET() },
+  { file: "hic/mental-health/break-glass/route.ts", method: "POST", access: "hic:mh_grant_manage", call: () => hicBreakGlassRoute.POST(makeReq("/api/hic/mental-health/break-glass", "POST", {})) },
+  { file: "hic/mental-health/break-glass/[id]/decide/route.ts", method: "POST", access: "hic:mh_grant_manage", call: () => hicBreakGlassDecideRoute.POST(makeReq("/api/hic/mental-health/break-glass/test_id/decide", "POST", {}), idCtx()) },
+  { file: "interoperability/outbox/route.ts", method: "GET", access: "outbox:manage", call: () => interopOutboxRoute.GET() },
+  { file: "interoperability/outbox/route.ts", method: "POST", access: "outbox:manage", call: () => interopOutboxRoute.POST(makeReq("/api/interoperability/outbox", "POST", {})) },
+  { file: "codes/search/route.ts", method: "GET", access: "AUTH", call: () => codesSearchRoute.GET(makeReq("/api/codes/search?type=diagnosis&q=fever", "GET")) },
+  { file: "metrics/route.ts", method: "GET", access: "audit:read", call: () => metricsRoute.GET() },
+  { file: "openapi/route.ts", method: "GET", access: "AUTH", call: () => openapiRoute.GET() },
 ];
 
 const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
@@ -571,6 +604,19 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "ops/blood-bank/[id]/issue/route.ts": opsBloodBankIssueRoute,
   "ops/ambulances/route.ts": opsAmbulancesRoute,
   "ops/ambulances/dispatch/route.ts": opsAmbulanceDispatchRoute,
+  "clinical/icu-flowsheets/route.ts": clinicalIcuRoute,
+  "clinical/immunizations/route.ts": clinicalImmunRoute,
+  "clinical/surveillance/route.ts": clinicalSurvRoute,
+  "field-drafts/route.ts": fieldDraftsRoute,
+  "field-drafts/[id]/resolve/route.ts": fieldDraftResolveRoute,
+  "privacy/requests/route.ts": privacyRequestsRoute,
+  "privacy/requests/[id]/transition/route.ts": privacyRequestTransitionRoute,
+  "hic/mental-health/break-glass/route.ts": hicBreakGlassRoute,
+  "hic/mental-health/break-glass/[id]/decide/route.ts": hicBreakGlassDecideRoute,
+  "interoperability/outbox/route.ts": interopOutboxRoute,
+  "codes/search/route.ts": codesSearchRoute,
+  "metrics/route.ts": metricsRoute,
+  "openapi/route.ts": openapiRoute,
 };
 
 function collectRouteFiles(dir: string): string[] {
@@ -691,7 +737,7 @@ const ROLE_ACTORS: Record<UserRole, AuthenticatedUser> = {
   },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (190 HTTP handlers × Unauth / 8 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (210 HTTP handlers × Unauth / 8 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -718,7 +764,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (190 HTTP handlers ×
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(190);
+    expect(matrixPairs).toHaveLength(210);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",

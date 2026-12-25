@@ -1,0 +1,39 @@
+import {
+  APP_BRAND_NAME,
+  APP_VERSION,
+  NON_AFFILIATION_NOTICE,
+} from "./reality/demo-enforcement";
+
+/**
+ * Curated OpenAPI 3.1 summary specification (zero external runtime dependency).
+ * Authenticated access only — never exposes secret values or real hospital URLs.
+ */
+export function buildOpenApiSpec() {
+  return {
+    openapi: "3.1.0",
+    info: {
+      title: `${APP_BRAND_NAME} REST API (Prototype Summary)`,
+      version: APP_VERSION,
+      description: `Unvalidated synthetic-data demonstration API. ${NON_AFFILIATION_NOTICE}`,
+    },
+    servers: [{ url: "/", description: "Active deployment origin" }],
+    paths: {
+      "/api/health": { get: { summary: "Service & database health probe" } },
+      "/api/metrics": { get: { summary: "Prometheus operational telemetry (audit:read)" } },
+      "/api/openapi": { get: { summary: "OpenAPI 3.1 summary specification (authenticated)" } },
+      "/api/codes/search": { get: { summary: "Starter ICD/LOINC/INN lookup (authenticated)" } },
+      "/api/clinical/icu-flowsheets": { get: { summary: "List ICU flowsheets" }, post: { summary: "Record append-only ICU flowsheet entry (clinical:icu_write)" } },
+      "/api/clinical/immunizations": { get: { summary: "List immunization records" }, post: { summary: "Record append-only immunization (clinical:icu_write)" } },
+      "/api/clinical/surveillance": { get: { summary: "List IDSP notifiable disease cases" }, post: { summary: "Create surveillance draft (surveillance:manage)" } },
+      "/api/field-drafts": { get: { summary: "List scoped field draft submissions" }, post: { summary: "Idempotent sync with conflict detection (field_drafts:write)" } },
+      "/api/field-drafts/{id}/resolve": { post: { summary: "Explicit human conflict resolution (field_drafts:write)" } },
+      "/api/privacy/requests": { get: { summary: "List DPDP data-principal requests (dpdp:requests_manage)" }, post: { summary: "Create DPDP request record (dpdp:requests_manage)" } },
+      "/api/privacy/requests/{id}/transition": { post: { summary: "Update DPDP request with mandatory retention-law guard (dpdp:requests_manage)" } },
+      "/api/hic/mental-health/break-glass": { get: { summary: "List dual-approval break-glass requests (hic:mh_grant_manage)" }, post: { summary: "Request dual-approval emergency MH access" } },
+      "/api/hic/mental-health/break-glass/{id}/decide": { post: { summary: "Approve/reject break-glass (requester <> approver enforced in PG)" } },
+      "/api/interoperability/outbox": { get: { summary: "List interoperability outbox events (outbox:manage)" }, post: { summary: "Enqueue DEMO_NOOP outbox event (outbox:manage)" } },
+      "/api/interoperability/fhir/patient/{id}": { get: { summary: "Read-only FHIR R4 document Bundle tagged DEMO/HTEST (excludes MentalHealthNote)" } },
+      "/api/audit-logs/export": { get: { summary: "Ed25519-verifiable audit log export with legal-notice header (audit:read)" } },
+    },
+  };
+}
