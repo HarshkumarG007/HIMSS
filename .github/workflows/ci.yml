@@ -264,6 +264,7 @@ jobs:
           BASE_URL=http://127.0.0.1:3100 BROWSER_E2E_CLIENT_IP=127.0.0.1 DEMO_ADMIN_PASSWORD="CiOnly-Admin-Fixture-987!" DEMO_RECEPTION_PASSWORD="CiOnly-Reception-Fixture-987!" DEMO_DOCTOR_PASSWORD="CiOnly-Doctor-Fixture-987!" python tests/e2e/verify_browser_e2e.py
           BASE_URL=http://127.0.0.1:3100 FACILITY_CODE=MAIN python tests/e2e/verify_hindi_responsive.py
           BASE_URL=http://127.0.0.1:3100 BROWSER_E2E_CLIENT_IP=127.0.0.1 DEMO_ADMIN_PASSWORD="CiOnly-Admin-Fixture-987!" python tests/e2e/verify_track3_ui.py
+          BASE_URL=http://127.0.0.1:3100 BROWSER_E2E_CLIENT_IP=127.0.0.1 DEMO_ADMIN_PASSWORD="CiOnly-Admin-Fixture-987!" DEMO_RECEPTION_PASSWORD="CiOnly-Reception-Fixture-987!" DEMO_DOCTOR_PASSWORD="CiOnly-Doctor-Fixture-987!" python tests/e2e/verify_slices6_17_ui.py
 
       - name: Verify database invariants & least-privilege grants post-browser-E2E
         run: |
