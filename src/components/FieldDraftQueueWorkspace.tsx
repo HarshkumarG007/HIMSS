@@ -75,11 +75,20 @@ export function FieldDraftQueueWorkspace() {
       .catch((e) => {
         if (active) setError(e instanceof Error ? e.message : "Failed to load drafts");
       });
-    void loadLocalVault();
+    storage
+      .list()
+      .then((rows) => {
+        if (!active) return;
+        setVault(rows);
+        setVaultAvailable(true);
+      })
+      .catch(() => {
+        if (active) setVaultAvailable(false);
+      });
     return () => {
       active = false;
     };
-  }, [fetchAll, loadLocalVault]);
+  }, [fetchAll, storage]);
 
   const sendDraftPayload = useCallback(
     async (payload: {
