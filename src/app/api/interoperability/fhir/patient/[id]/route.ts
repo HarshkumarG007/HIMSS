@@ -1,6 +1,10 @@
 import type { NextRequest } from "next/server";
 import { requirePermission } from "@/lib/auth";
-import { handleApiError, ok } from "@/lib/api-response";
+import { handleApiError } from "@/lib/api-response";
+import {
+  FHIR_LEGAL_NOTICE_VALUE,
+  jsonOkWithIntegrity,
+} from "@/lib/document-integrity";
 import { withTenantTransaction } from "@/lib/prisma";
 import { isValidTenantId, requireTenantContext } from "@/lib/tenant";
 import { badRequest, conflict, notFound } from "@/lib/errors";
@@ -193,7 +197,10 @@ export async function GET(
       });
     });
 
-    return ok({ bundle });
+    return jsonOkWithIntegrity(
+      { bundle },
+      { legalNotice: FHIR_LEGAL_NOTICE_VALUE }
+    );
   } catch (error) {
     return handleApiError(error);
   }

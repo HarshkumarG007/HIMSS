@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { requirePermission } from "@/lib/auth";
-import { handleApiError, ok } from "@/lib/api-response";
+import { handleApiError } from "@/lib/api-response";
+import { jsonOkWithIntegrity } from "@/lib/document-integrity";
 import { enforceActorRateLimit } from "@/lib/rate-limit";
 import { exportAuditLogsSnapshot } from "@/services/dashboard-service";
 import {
@@ -27,10 +28,12 @@ export async function GET(request: NextRequest) {
       cursor: rawCursor,
     });
     // Preserve signed snapshot JSON payload verbatim so Ed25519 offline verification stays intact.
-    const response = ok(snapshot);
-    response.headers.set(PROTOTYPE_MODE_HEADER, PROTOTYPE_MODE_HEADER_VALUE);
-    response.headers.set(AUDIT_LEGAL_NOTICE_HEADER, AUDIT_LEGAL_NOTICE_VALUE);
-    return response;
+    return jsonOkWithIntegrity(snapshot, {
+      extraHeaders: {
+        [PROTOTYPE_MODE_HEADER]: PROTOTYPE_MODE_HEADER_VALUE,
+        [AUDIT_LEGAL_NOTICE_HEADER]: AUDIT_LEGAL_NOTICE_VALUE,
+      },
+    });
   } catch (error) {
     return handleApiError(error);
   }
