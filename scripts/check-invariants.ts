@@ -109,6 +109,11 @@ const REQUIRED_RLS_TABLES = [
   "TreatmentCostEstimate",
   "AssistanceApplication",
   "EmergencyTransfer",
+  "RuralClinicReferral",
+  "ClinicalIncident",
+  "SharedHealthRecordGrant",
+  "VoluntaryBloodDonor",
+  "OrganReferralLog",
 ] as const;
 
 const APPEND_ONLY_TRIGGERS = [
@@ -139,6 +144,7 @@ const APPEND_ONLY_TRIGGERS = [
   "IcuFlowsheetEntry:trg_icuflowsheet_immutable",
   "ImmunizationRecord:trg_immunizationrecord_immutable",
   "ClinicalAlertEvent:trg_clinicalalertevent_immutable",
+  "ClinicalIncident:trg_clinicalincident_immutable",
 ] as const;
 
 const APPEND_ONLY_TABLES = [
@@ -166,6 +172,7 @@ const APPEND_ONLY_TABLES = [
   "IcuFlowsheetEntry",
   "ImmunizationRecord",
   "ClinicalAlertEvent",
+  "ClinicalIncident",
 ] as const;
 
 function assert(cond: unknown, message: string): asserts cond {

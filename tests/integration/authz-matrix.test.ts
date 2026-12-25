@@ -221,6 +221,13 @@ import * as pharmacyAffordabilityRoute from "@/app/api/pharmacy/affordability/ro
 import * as opsEmergencyTransfersRoute from "@/app/api/ops/emergency-transfers/route";
 import * as opsEmergencyTransferStatusRoute from "@/app/api/ops/emergency-transfers/[id]/status/route";
 import * as operationsActionBoardRoute from "@/app/api/operations/action-board/route";
+import * as ruralReferralsRoute from "@/app/api/rural/referrals/route";
+import * as ruralReferralStatusRoute from "@/app/api/rural/referrals/[id]/status/route";
+import * as clinicalIncidentsRoute from "@/app/api/clinical-safety/incidents/route";
+import * as recordShareRoute from "@/app/api/health-records/share/route";
+import * as recordShareIdRoute from "@/app/api/health-records/share/[id]/route";
+import * as bloodDonorsRoute from "@/app/api/ops/blood-donors/route";
+import * as organReferralsRoute from "@/app/api/ops/organ-referrals/route";
 import * as pharmacyPoRoute from "@/app/api/pharmacy/purchase-orders/route";
 import * as pharmacyPoReceiveRoute from "@/app/api/pharmacy/purchase-orders/[id]/receive/route";
 import * as pharmacyDispensesRoute from "@/app/api/pharmacy/dispenses/route";
@@ -531,6 +538,18 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "ops/emergency-transfers/route.ts", method: "POST", access: "emergency:transfer_manage", call: () => opsEmergencyTransfersRoute.POST(makeReq("/api/ops/emergency-transfers", "POST", {})) },
   { file: "ops/emergency-transfers/[id]/status/route.ts", method: "POST", access: "emergency:transfer_manage", call: () => opsEmergencyTransferStatusRoute.POST(makeReq("/api/ops/emergency-transfers/test_id/status", "POST", {}), idCtx()) },
   { file: "operations/action-board/route.ts", method: "GET", access: "reports:read", call: () => operationsActionBoardRoute.GET() },
+  { file: "rural/referrals/route.ts", method: "GET", access: "rural:referrals_manage", call: () => ruralReferralsRoute.GET() },
+  { file: "rural/referrals/route.ts", method: "POST", access: "rural:referrals_manage", call: () => ruralReferralsRoute.POST(makeReq("/api/rural/referrals", "POST", {})) },
+  { file: "rural/referrals/[id]/status/route.ts", method: "POST", access: "rural:referrals_manage", call: () => ruralReferralStatusRoute.POST(makeReq("/api/rural/referrals/test_id/status", "POST", {}), idCtx()) },
+  { file: "clinical-safety/incidents/route.ts", method: "GET", access: "incidents:read", call: () => clinicalIncidentsRoute.GET() },
+  { file: "clinical-safety/incidents/route.ts", method: "POST", access: "incidents:report", call: () => clinicalIncidentsRoute.POST(makeReq("/api/clinical-safety/incidents", "POST", {})) },
+  { file: "health-records/share/route.ts", method: "GET", access: "sharing:manage", call: () => recordShareRoute.GET() },
+  { file: "health-records/share/route.ts", method: "POST", access: "sharing:manage", call: () => recordShareRoute.POST(makeReq("/api/health-records/share", "POST", {})) },
+  { file: "health-records/share/[id]/route.ts", method: "DELETE", access: "sharing:manage", call: () => recordShareIdRoute.DELETE(makeReq("/api/health-records/share/test_id", "DELETE", {}), idCtx()) },
+  { file: "ops/blood-donors/route.ts", method: "GET", access: "coordination:registry_manage", call: () => bloodDonorsRoute.GET() },
+  { file: "ops/blood-donors/route.ts", method: "POST", access: "coordination:registry_manage", call: () => bloodDonorsRoute.POST(makeReq("/api/ops/blood-donors", "POST", {})) },
+  { file: "ops/organ-referrals/route.ts", method: "GET", access: "coordination:registry_manage", call: () => organReferralsRoute.GET() },
+  { file: "ops/organ-referrals/route.ts", method: "POST", access: "coordination:registry_manage", call: () => organReferralsRoute.POST(makeReq("/api/ops/organ-referrals", "POST", {})) },
 ];
 
 const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
@@ -709,6 +728,13 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "ops/emergency-transfers/route.ts": opsEmergencyTransfersRoute,
   "ops/emergency-transfers/[id]/status/route.ts": opsEmergencyTransferStatusRoute,
   "operations/action-board/route.ts": operationsActionBoardRoute,
+  "rural/referrals/route.ts": ruralReferralsRoute,
+  "rural/referrals/[id]/status/route.ts": ruralReferralStatusRoute,
+  "clinical-safety/incidents/route.ts": clinicalIncidentsRoute,
+  "health-records/share/route.ts": recordShareRoute,
+  "health-records/share/[id]/route.ts": recordShareIdRoute,
+  "ops/blood-donors/route.ts": bloodDonorsRoute,
+  "ops/organ-referrals/route.ts": organReferralsRoute,
 };
 
 function collectRouteFiles(dir: string): string[] {
@@ -829,7 +855,7 @@ const ROLE_ACTORS: Record<UserRole, AuthenticatedUser> = {
   },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (246 HTTP handlers × Unauth / 8 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (258 HTTP handlers × Unauth / 8 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -856,7 +882,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (246 HTTP handlers ×
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(246);
+    expect(matrixPairs).toHaveLength(258);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",

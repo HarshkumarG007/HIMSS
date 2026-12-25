@@ -17,6 +17,37 @@ import { PLACEHOLDER_CONTACT_EMAIL, REALITY_LAST_REVIEWED } from "./demo-enforce
 
 export const CAPABILITY_DISCLOSURES: readonly CapabilityDisclosure[] = [
   {
+    id: "cap-slice17-ecosystem",
+    name: "Rural/CHW Referrals, Append-Only Safety Incidents, Caregiver Sharing, Blood Donors & THOTA Logs (Slice 17, Migration #50)",
+    domain: "Connected Care & Governance",
+    status: "implemented",
+    secondaryStatuses: ["simulated", "not_verified"],
+    actualBehavior:
+      "Idempotent RuralClinicReferral workflow (MHCA-exclusion checked); strictly append-only ClinicalIncident near-miss/safety reporting (DB immutable trigger + SELECT/INSERT only); SharedHealthRecordGrant consent-scoped sharing storing SHA-256 token hash only with DB CHECK mentalHealthExcluded=true and revocation lifecycle trigger; VoluntaryBloodDonor registry storing HMAC phoneHash only (zero plaintext phone); OrganReferralLog for NOTTO/ROTTO/SOTTO authorized logistics ONLY (zero autonomous organ allocation).",
+    limitations: [
+      "Zero live 108/112, NOTTO/ROTTO/SOTTO, or external PHC network connectivity.",
+      "Does not store or verify real donor serology or statutory THOTA consent documents.",
+      "Caregiver sharing tokens are metadata demonstration records (no public download endpoint).",
+    ],
+    potentialConsequences: [
+      "Treating this registry as a live organ allocation engine or emergency dispatch channel could violate THOTA 1994 or delay urgent care.",
+    ],
+    safeguards: [
+      "DB CHECKs enforce mentalHealthExcluded=true, consentObtained=true, hash lengths=64, and authorizedBody IN ('NOTTO','ROTTO','SOTTO').",
+      "Triggers block mutating/deleting ClinicalIncident, reopening REVOKED shares, or reopening CLOSED organ referrals.",
+    ],
+    evidence: [
+      "tests/unit/slice17-ecosystem.test.ts",
+      "tests/pg/slice17-ecosystem.pg.test.ts",
+      "tests/integration/authz-matrix.test.ts (258 HTTP handlers x 8 roles)",
+    ],
+    explicitlyNotClaimed: ["THOTA/NOTTO authorization", "Autonomous organ matching", "Live rural PHC/telehealth network"],
+    externalDependencies: ["NOTTO/SOTTO authority onboarding", "Licensed blood bank SOPs"],
+    independentValidation: false,
+    lastVerified: REALITY_LAST_REVIEWED,
+    productionApproval: "not_approved",
+  },
+  {
     id: "cap-slice16b-emergency-ops",
     name: "Emergency Pre-Arrival Transfer, Bed Turnaround & Proactive Action Board (Slice 16B-3/4, Migration #49)",
     domain: "Operations & Emergency Coordination",
@@ -846,6 +877,13 @@ export const RELEASE_BLOCKERS: readonly ReleaseBlockerRecord[] = [
 ];
 
 export const DISCLOSURE_CHANGELOG: readonly DisclosureChangelogEntry[] = [
+  {
+    version: "1.0.8",
+    date: REALITY_LAST_REVIEWED,
+    summary:
+      "Implemented Slice 17 (Migration #50: 5 forced-RLS tables -> 96 total, 98 models, 33 triggers, 25 append-only): RuralClinicReferral (idempotent, CHW-assisted, MHCA exclusion), append-only ClinicalIncident safety reporting, SharedHealthRecordGrant (SHA-256 token only, DB mentalHealthExcluded=true, revocation lifecycle trigger), VoluntaryBloodDonor (HMAC phoneHash only, zero plaintext phone), OrganReferralLog (NOTTO/ROTTO/SOTTO logistics only, zero autonomous allocation), /ecosystem workspace, and 33-item 5-language staff nav. authz-matrix expanded to 258 HTTP handlers x 8 roles.",
+    ref: "feat/reality-first-transparency",
+  },
   {
     version: "1.0.7",
     date: REALITY_LAST_REVIEWED,

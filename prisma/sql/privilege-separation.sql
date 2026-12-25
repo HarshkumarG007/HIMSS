@@ -117,7 +117,11 @@ BEGIN
     "PatientReportedOutcome",
     "TreatmentCostEstimate",
     "AssistanceApplication",
-    "EmergencyTransfer"
+    "EmergencyTransfer",
+    "RuralClinicReferral",
+    "SharedHealthRecordGrant",
+    "VoluntaryBloodDonor",
+    "OrganReferralLog"
   TO "hims_app"';
 
   -- 2) hims_app: Read + Insert + Update + Delete strictly on pre-discharge line items & rate-limit buckets
@@ -151,7 +155,8 @@ BEGIN
     "LabResult",
     "IcuFlowsheetEntry",
     "ImmunizationRecord",
-    "ClinicalAlertEvent"
+    "ClinicalAlertEvent",
+    "ClinicalIncident"
   TO "hims_app"';
 
   IF to_regprocedure('public.canonicalize_jsonb(jsonb)') IS NOT NULL THEN
@@ -171,6 +176,12 @@ BEGIN
   END IF;
   IF to_regprocedure('public.enforce_emergency_transfer_lifecycle()') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.enforce_emergency_transfer_lifecycle() FROM PUBLIC, "hims_app", "hims_audit_reader"';
+  END IF;
+  IF to_regprocedure('public.enforce_share_grant_lifecycle()') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.enforce_share_grant_lifecycle() FROM PUBLIC, "hims_app", "hims_audit_reader"';
+  END IF;
+  IF to_regprocedure('public.enforce_organ_referral_lifecycle()') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.enforce_organ_referral_lifecycle() FROM PUBLIC, "hims_app", "hims_audit_reader"';
   END IF;
 
   -- _prisma_migrations & AuditChainState remain completely inaccessible (0 grants) to both runtime & audit_reader

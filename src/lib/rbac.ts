@@ -82,7 +82,12 @@ export type Permission =
   | "clinical:alerts_manage"
   | "continuity:manage"
   | "affordability:manage"
-  | "emergency:transfer_manage";
+  | "emergency:transfer_manage"
+  | "rural:referrals_manage"
+  | "incidents:report"
+  | "incidents:read"
+  | "sharing:manage"
+  | "coordination:registry_manage";
 
 export const ALL_USER_ROLES = [
   "ADMIN",
@@ -177,6 +182,11 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "abdm:consent_manage",
     "affordability:manage",
     "emergency:transfer_manage",
+    "rural:referrals_manage",
+    "incidents:report",
+    "incidents:read",
+    "sharing:manage",
+    "coordination:registry_manage",
   ],
   RECEPTION: [
     "dashboard:read",
@@ -207,6 +217,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "followups:manage",
     "affordability:manage",
     "emergency:transfer_manage",
+    "rural:referrals_manage",
+    "incidents:report",
+    "sharing:manage",
   ],
   DOCTOR: [
     "dashboard:read",
@@ -252,6 +265,11 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "clinical:alerts_manage",
     "continuity:manage",
     "emergency:transfer_manage",
+    "rural:referrals_manage",
+    "incidents:report",
+    "incidents:read",
+    "sharing:manage",
+    "coordination:registry_manage",
   ],
   NURSE: [
     "dashboard:read",
@@ -277,6 +295,10 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "clinical:alerts_manage",
     "continuity:manage",
     "emergency:transfer_manage",
+    "rural:referrals_manage",
+    "incidents:report",
+    "incidents:read",
+    "coordination:registry_manage",
   ],
   PHARMACIST: [
     "dashboard:read",
@@ -288,6 +310,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "pharmacy:dispense",
     "ai:clinical_assist",
     "clinical:alerts_manage",
+    "incidents:report",
   ],
   LAB_TECH: [
     "dashboard:read",
@@ -300,6 +323,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "surveillance:manage",
     "ai:clinical_assist",
     "clinical:alerts_manage",
+    "incidents:report",
   ],
   BILLING_CLERK: [
     "dashboard:read",

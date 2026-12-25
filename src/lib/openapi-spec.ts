@@ -61,6 +61,13 @@ export function buildOpenApiSpec() {
       "/api/ops/emergency-transfers": { get: { summary: "List emergency pre-arrival transfers (emergency:transfer_manage)" }, post: { summary: "Create idempotent pre-arrival handoff (around 108/112)" } },
       "/api/ops/emergency-transfers/{id}/status": { post: { summary: "Optimistic-CAS transfer transition & receiving-facility acknowledgement" } },
       "/api/operations/action-board": { get: { summary: "Zero-PHI Proactive Action Board with source, uncertainty & human owner (reports:read)" } },
+      "/api/rural/referrals": { get: { summary: "List rural/CHW referrals (rural:referrals_manage)" }, post: { summary: "Create idempotent rural/CHW referral" } },
+      "/api/rural/referrals/{id}/status": { post: { summary: "Optimistic-CAS status transition for rural referral" } },
+      "/api/clinical-safety/incidents": { get: { summary: "List safety incidents (incidents:read)" }, post: { summary: "Submit append-only safety incident (incidents:report)" } },
+      "/api/health-records/share": { get: { summary: "List consent-scoped record shares (sharing:manage)" }, post: { summary: "Create MH-excluded share grant (SHA-256 token shown once)" } },
+      "/api/health-records/share/{id}": { delete: { summary: "Permanently revoke share grant (no SQL delete)" } },
+      "/api/ops/blood-donors": { get: { summary: "List voluntary blood donors (zero plaintext phone)" }, post: { summary: "Register donor with HMAC contact hash only" } },
+      "/api/ops/organ-referrals": { get: { summary: "List NOTTO/ROTTO/SOTTO organ referral logs" }, post: { summary: "Log authorized external organ referral (zero auto-allocation)" } },
       "/api/audit-logs/export": { get: { summary: "Ed25519-verifiable audit log export with legal-notice header (audit:read)" } },
     },
   };
