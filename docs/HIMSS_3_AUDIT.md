@@ -1,21 +1,21 @@
 # HospitalOS (HIMSS 3.0 Blueprint) — Source-Backed Repository Audit
 
-**Audited Branch / Commit:** `main` @ `bcbae48` (**`v0.5.0-tier1-prototype`**, PR `#14` merged via merge commit)  
+**Audited Branch / Commit:** `main` @ `675acdc` (**`v0.6.0-tier2-prototype`**, PR `#15` merged via merge commit)  
 **Audit Date:** `2026-12-26 IST`  
-**Protected Refs:** `main` (`bcbae48`), `release/production` (`06c03ca`, frozen Vercel Production Branch), Neon `production` (`br-snowy-mountain-avv99u0g`, `16` migrations untouched)  
+**Protected Refs:** `main` (`675acdc`), `release/production` (`06c03ca`, frozen Vercel Production Branch), Neon `production` (`br-snowy-mountain-avv99u0g`, `16` migrations untouched)  
 **Isolated Dev DB:** Neon `himss2-dev` (`br-lucky-queen-avvzdh6e`, **`51` migrations applied**; backup `himss2-dev-pre-s11to17-20261226` / `br-empty-wind-av1ut3iw`)  
-**Engineering Status:** **`CI-VERIFIED`** (`main` run [`51852362250`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51852362250) — **`5/5`** verification jobs GREEN incl. `tauri-rust-verify` & `verify_slices6_17_ui.py`; `release` waiting on required reviewer, `MIGRATION_DATABASE_URL` absent)  
+**Engineering Status:** **`CI-VERIFIED`** (PR `#15` run [`51854109609`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51854109609) — **`5/5`** GREEN; run `51852362250` stale release gate rejected; `MIGRATION_DATABASE_URL` absent)  
 **Clinical Validation Status:** **`UNVALIDATED`** (`CH-01`–`CH-17` pending practicing-clinician sign-off)  
 **Real-Patient Release Verdict:** **`FAIL` / `HARD RELEASE HOLD`** (`RB-01`–`RB-10` open)
 
 > **Branding Note:** Public UI uses neutral **`HospitalOS — DEMO`** branding to avoid HIMSS® trademark risk (`RB-08`).
 
-## 1. Verified Blueprint-Complete Footprint (`bcbae48` / `v0.5.0-tier1-prototype`)
+## 1. Verified Blueprint-Complete Footprint (`675acdc` / `v0.6.0-tier2-prototype`)
 - **Database:** `98` Prisma models · **`51` SQL migrations (`#1`–`#51`)** · `96` `ENABLE+FORCE ROW LEVEL SECURITY` tables · `33` custom triggers · `25` append-only ledgers · narrow `SECURITY DEFINER` `resolve_shared_record_grant_by_hash` RPC (`hims_app` `EXECUTE` only).
-- **Backend:** Next.js App Router APIs · **`183` `route.ts` files / `259` HTTP handler entries** guarded by `tests/integration/authz-matrix.test.ts` (`259 × 8` roles) · **`40` domain services** under `src/services/` · `33/33` × `5`-language nav (`EN`/`HI`/`MR`/`BN`/`TA`).
-- **Tests:** **`73/73` Vitest files (`325/325` tests)**, **`34` real PG test files (`tests/pg/*.pg.test.ts`)**, `typecheck` `0` errors, `lint` `0/0`, `build:webpack` PASS, GitHub Actions **`5/5` verification jobs GREEN** (`verify`, `pg-verify`, `browser-verify` incl. `verify_slices6_17_ui.py`, `onprem-docker-verify`, `tauri-rust-verify` `cargo test --locked`).
-- **Governance:** **`REALITY FIRST v1.0.10`** live across `/transparency`, `/known-limitations`, `/security`, `/legal`, CSP-safe CSS screen/print watermarks, unchecked clickwrap on `/login`, `/book`, `/kiosk`, neutral `HospitalOS — DEMO (Unvalidated Thin Client)` Tauri title.
-- **Repository Hygiene:** Consolidated **`18 → 2` branches** (`main` @ `bcbae48`, `release/production` @ `06c03ca`) and **`7` annotated tags** (`v0.5.0-tier1-prototype` latest).
+- **Backend:** Next.js App Router APIs · **`183` `route.ts` files / `259` HTTP handler entries** (`182` non-catchall / `254` ops mirrored in `/api/openapi` & `docs/openapi.yaml` w/ parity test) · `authz-matrix.test.ts` (`259 × 8` roles) · **`40` domain services** · SHA-256 export integrity headers · `33/33` × `5`-lang staff nav + **`5`-lang public patient access** (`EN`/`HI`/`MR`/`BN`/`TA`).
+- **Tests:** **`77/77` Vitest files (`335/335` tests)**, **`34` real PG test files (`tests/pg/*.pg.test.ts`)**, `typecheck` `0` errors, `lint` `0/0`, `build:webpack` PASS, GitHub Actions **`5/5` GREEN** (`verify`, `pg-verify`, `browser-verify` incl. `verify_slices6_17_ui.py` & `verify_hindi_responsive.py`, `onprem-docker-verify`, `tauri-rust-verify` `cargo test --locked`).
+- **Governance:** **`REALITY FIRST v1.0.11`** live across `/transparency`, `/known-limitations`, `/security`, `/legal`, CSP-safe CSS screen/print watermarks, unchecked clickwrap on `/login`, `/book`, `/kiosk`, neutral `HospitalOS — DEMO` branding (`0` legacy UI `HIMSS` labels), ciphertext-only IndexedDB field draft vault.
+- **Repository Hygiene:** Consolidated **`2` branches** (`main` @ `675acdc`, `release/production` @ `06c03ca`) and **`8` annotated tags** (`v0.6.0-tier2-prototype` latest).
 
 ## 2. Blueprint Module Reconciliation (All ₹0 Codeable Modules Complete @ `5fb14d5`)
 

@@ -13,7 +13,7 @@ export const REALITY_FRAMEWORK_NAME = "REALITY FIRST";
 export const APP_BRAND_NAME = "HospitalOS — DEMO";
 export const APP_SHORT_BRAND = "HospitalOS";
 export const APP_VERSION = "0.1.0-demo";
-export const REALITY_REGISTRY_VERSION = "1.0.10";
+export const REALITY_REGISTRY_VERSION = "1.0.11";
 export const REALITY_LAST_REVIEWED = "2026-12-26";
 
 export const WATERMARK_TEXT = "DEMO · SYNTHETIC DATA ONLY · NOT FOR CLINICAL USE";

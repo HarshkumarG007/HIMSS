@@ -878,6 +878,13 @@ export const RELEASE_BLOCKERS: readonly ReleaseBlockerRecord[] = [
 
 export const DISCLOSURE_CHANGELOG: readonly DisclosureChangelogEntry[] = [
   {
+    version: "1.0.11",
+    date: REALITY_LAST_REVIEWED,
+    summary:
+      "Tier 2 merged & tagged v0.6.0-tier2-prototype (main @ 675acdc, PR #15 CI 5/5 green on run 51854109609; 2 branches, 8 tags; run 51852362250 stale release gate rejected): SHA-256 export integrity headers, complete OpenAPI 3.1 (182 routes / 254 ops) + static docs/openapi.yaml parity test, ciphertext-only IndexedDB field draft vault, 5-language public patient access (EN/HI/MR/BN/TA draft translations), and README synced. Zero DB migrations (himss2-dev at 51; Neon production untouched at 16).",
+    ref: "v0.6.0-tier2-prototype",
+  },
+  {
     version: "1.0.10",
     date: REALITY_LAST_REVIEWED,
     summary:
