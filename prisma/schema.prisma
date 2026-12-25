@@ -387,6 +387,7 @@ model Organization {
   clinicalAlertEvents  ClinicalAlertEvent[]
   costEstimates        TreatmentCostEstimate[]
   assistanceApps       AssistanceApplication[]
+  emergencyTransfers   EmergencyTransfer[]
 }
 
 model Facility {
@@ -484,6 +485,8 @@ model Facility {
   clinicalAlertEvents  ClinicalAlertEvent[]
   costEstimates        TreatmentCostEstimate[]
   assistanceApps       AssistanceApplication[]
+  emergencyTransfers   EmergencyTransfer[]     @relation("TransferSendingFacility")
+  incomingTransfers    EmergencyTransfer[]     @relation("TransferReceivingFacility")
 
   @@unique([organizationId, code])
   @@index([organizationId, active])
@@ -628,6 +631,8 @@ model User {
   createdCostEstimates       TreatmentCostEstimate[]   @relation("CostEstimateCreator")
   createdAssistanceApps      AssistanceApplication[]   @relation("AssistanceCreator")
   updatedAssistanceApps      AssistanceApplication[]   @relation("AssistanceReviewer")
+  requestedTransfers         EmergencyTransfer[]       @relation("TransferRequester")
+  acknowledgedTransfers      EmergencyTransfer[]       @relation("TransferAcker")
   enteredLabResults          LabResult[]               @relation("LabResultAuthor")
   createdTariffs             TariffItem[]              @relation("TariffCreator")
   createdClaims              InsuranceClaim[]          @relation("ClaimCreator")
@@ -752,6 +757,7 @@ model Patient {
   outcomes        PatientReportedOutcome[]
   costEstimates   TreatmentCostEstimate[]
   assistanceApps  AssistanceApplication[]
+  transfers       EmergencyTransfer[]
 
   @@unique([organizationId, uhid])
   @@index([organizationId, facilityId, createdAt(sort: Desc)])
@@ -884,12 +890,16 @@ model Bed {
   facilityId     String
   wardId         String
   roomNumber     String
-  bedNumber      String
-  type           BedType
-  status         BedStatus @default(AVAILABLE)
-  dailyRatePaise Int
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  bedNumber             String
+  type                  BedType
+  status                BedStatus @default(AVAILABLE)
+  dailyRatePaise        Int
+  lastDirtyAt           DateTime?
+  cleaningStartedAt     DateTime?
+  lastCleanedAt         DateTime?
+  lastTurnaroundMinutes Int?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
@@ -2737,8 +2747,9 @@ model AmbulanceDispatch {
 
   organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   facility     Facility      @relation(fields: [facilityId], references: [id], onDelete: Restrict)
-  ambulance    AmbulanceUnit @relation(fields: [ambulanceId], references: [id], onDelete: Restrict)
-  patient      Patient?      @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  ambulance    AmbulanceUnit       @relation(fields: [ambulanceId], references: [id], onDelete: Restrict)
+  patient      Patient?            @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  transfers    EmergencyTransfer[]
 
   @@unique([organizationId, facilityId, dispatchNumber], map: "AmbDisp_org_fac_num_key")
   @@index([organizationId, facilityId, status, dispatchedAt], map: "AmbDisp_org_fac_stat_idx")
@@ -3283,6 +3294,56 @@ model AssistanceApplication {
 
   @@unique([organizationId, facilityId, applicationNumber], map: "AssistApp_org_fac_num_key")
   @@index([organizationId, facilityId, status, createdAt], map: "AssistApp_org_fac_stat_idx")
+}
+
+// ===== Slice 16B-3: Emergency Pre-Arrival Transfer Coordination (around 108/112) =====
+
+enum EmergencyTransferStatus {
+  REQUESTED
+  IN_TRANSIT
+  RECEIVED_ACKNOWLEDGED
+  ARRIVED
+  CANCELLED
+}
+
+model EmergencyTransfer {
+  id                         String                  @id @default(cuid())
+  organizationId             String
+  facilityId                 String
+  receivingFacilityId        String?
+  patientId                  String
+  ambulanceDispatchId        String?
+  transferNumber             String
+  idempotencyKey             String
+  requestHash                String                  @db.VarChar(64)
+  destinationLabel           String
+  emsReferenceCode           String?
+  etaMinutes                 Int?
+  bedReady                   Boolean                 @default(false)
+  specialistReady            Boolean                 @default(false)
+  stabilizationChecklistJson Json
+  clinicalHandoffSummary     String
+  status                     EmergencyTransferStatus @default(REQUESTED)
+  version                    Int                     @default(1)
+  requestedById              String
+  acknowledgedById           String?
+  acknowledgedAt             DateTime?
+  acknowledgementNote        String?
+  arrivedAt                  DateTime?
+  createdAt                  DateTime                @default(now())
+  updatedAt                  DateTime                @updatedAt
+
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility          Facility           @relation("TransferSendingFacility", fields: [facilityId], references: [id], onDelete: Restrict)
+  receivingFacility Facility?          @relation("TransferReceivingFacility", fields: [receivingFacilityId], references: [id], onDelete: SetNull)
+  patient           Patient            @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  ambulanceDispatch AmbulanceDispatch? @relation(fields: [ambulanceDispatchId], references: [id], onDelete: SetNull)
+  requestedBy       User               @relation("TransferRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  acknowledgedBy    User?              @relation("TransferAcker", fields: [acknowledgedById], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, facilityId, transferNumber], map: "EmergTrans_org_fac_num_key")
+  @@unique([organizationId, facilityId, idempotencyKey], map: "EmergTrans_org_fac_idem_key")
+  @@index([organizationId, facilityId, status, createdAt], map: "EmergTrans_org_fac_stat_idx")
 }
 
 model MedicationReconciliation {

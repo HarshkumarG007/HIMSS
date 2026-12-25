@@ -40,6 +40,7 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   DietaryAssessment: ["INSERT", "SELECT"],
   Discharge: ["INSERT", "SELECT"],
   Doctor: ["INSERT", "SELECT", "UPDATE"],
+  EmergencyTransfer: ["INSERT", "SELECT", "UPDATE"],
   Facility: ["INSERT", "SELECT", "UPDATE"],
   FacilityMembership: ["INSERT", "SELECT", "UPDATE"],
   FieldDraftSubmission: ["INSERT", "SELECT", "UPDATE"],

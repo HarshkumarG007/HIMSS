@@ -218,6 +218,9 @@ import * as schemeScreenRoute from "@/app/api/affordability/scheme-screen/route"
 import * as billingAssistanceRoute from "@/app/api/billing/assistance/route";
 import * as billingAssistanceTransitionRoute from "@/app/api/billing/assistance/[id]/transition/route";
 import * as pharmacyAffordabilityRoute from "@/app/api/pharmacy/affordability/route";
+import * as opsEmergencyTransfersRoute from "@/app/api/ops/emergency-transfers/route";
+import * as opsEmergencyTransferStatusRoute from "@/app/api/ops/emergency-transfers/[id]/status/route";
+import * as operationsActionBoardRoute from "@/app/api/operations/action-board/route";
 import * as pharmacyPoRoute from "@/app/api/pharmacy/purchase-orders/route";
 import * as pharmacyPoReceiveRoute from "@/app/api/pharmacy/purchase-orders/[id]/receive/route";
 import * as pharmacyDispensesRoute from "@/app/api/pharmacy/dispenses/route";
@@ -524,6 +527,10 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "billing/assistance/route.ts", method: "POST", access: "affordability:manage", call: () => billingAssistanceRoute.POST(makeReq("/api/billing/assistance", "POST", {})) },
   { file: "billing/assistance/[id]/transition/route.ts", method: "POST", access: "affordability:manage", call: () => billingAssistanceTransitionRoute.POST(makeReq("/api/billing/assistance/test_id/transition", "POST", {}), idCtx()) },
   { file: "pharmacy/affordability/route.ts", method: "GET", access: "pharmacy:read", call: () => pharmacyAffordabilityRoute.GET(makeReq("/api/pharmacy/affordability?q=para", "GET")) },
+  { file: "ops/emergency-transfers/route.ts", method: "GET", access: "emergency:transfer_manage", call: () => opsEmergencyTransfersRoute.GET() },
+  { file: "ops/emergency-transfers/route.ts", method: "POST", access: "emergency:transfer_manage", call: () => opsEmergencyTransfersRoute.POST(makeReq("/api/ops/emergency-transfers", "POST", {})) },
+  { file: "ops/emergency-transfers/[id]/status/route.ts", method: "POST", access: "emergency:transfer_manage", call: () => opsEmergencyTransferStatusRoute.POST(makeReq("/api/ops/emergency-transfers/test_id/status", "POST", {}), idCtx()) },
+  { file: "operations/action-board/route.ts", method: "GET", access: "reports:read", call: () => operationsActionBoardRoute.GET() },
 ];
 
 const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
@@ -699,6 +706,9 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "billing/assistance/route.ts": billingAssistanceRoute,
   "billing/assistance/[id]/transition/route.ts": billingAssistanceTransitionRoute,
   "pharmacy/affordability/route.ts": pharmacyAffordabilityRoute,
+  "ops/emergency-transfers/route.ts": opsEmergencyTransfersRoute,
+  "ops/emergency-transfers/[id]/status/route.ts": opsEmergencyTransferStatusRoute,
+  "operations/action-board/route.ts": operationsActionBoardRoute,
 };
 
 function collectRouteFiles(dir: string): string[] {
@@ -819,7 +829,7 @@ const ROLE_ACTORS: Record<UserRole, AuthenticatedUser> = {
   },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (242 HTTP handlers × Unauth / 8 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (246 HTTP handlers × Unauth / 8 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -846,7 +856,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (242 HTTP handlers ×
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(242);
+    expect(matrixPairs).toHaveLength(246);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",

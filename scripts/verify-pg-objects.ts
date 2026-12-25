@@ -185,6 +185,7 @@ const REQUIRED_RLS_TABLES = [
   "ClinicalAlertEvent",
   "TreatmentCostEstimate",
   "AssistanceApplication",
+  "EmergencyTransfer",
 ] as const;
 
 const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [

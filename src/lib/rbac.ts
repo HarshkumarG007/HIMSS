@@ -81,7 +81,8 @@ export type Permission =
   | "abdm:consent_manage"
   | "clinical:alerts_manage"
   | "continuity:manage"
-  | "affordability:manage";
+  | "affordability:manage"
+  | "emergency:transfer_manage";
 
 export const ALL_USER_ROLES = [
   "ADMIN",
@@ -175,6 +176,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "followups:manage",
     "abdm:consent_manage",
     "affordability:manage",
+    "emergency:transfer_manage",
   ],
   RECEPTION: [
     "dashboard:read",
@@ -204,6 +206,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "ai:ops_assist",
     "followups:manage",
     "affordability:manage",
+    "emergency:transfer_manage",
   ],
   DOCTOR: [
     "dashboard:read",
@@ -248,6 +251,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "abdm:consent_manage",
     "clinical:alerts_manage",
     "continuity:manage",
+    "emergency:transfer_manage",
   ],
   NURSE: [
     "dashboard:read",
@@ -272,6 +276,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "followups:manage",
     "clinical:alerts_manage",
     "continuity:manage",
+    "emergency:transfer_manage",
   ],
   PHARMACIST: [
     "dashboard:read",

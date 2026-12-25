@@ -71,9 +71,11 @@ const HIC_MIGRATIONS = [
   "20270118000000_slice16a_safety_continuity",
   "20270119000000_slice16a_hardening",
   "20270120000000_slice16b_affordability",
+  "20270121000000_slice16b_emergency_ops",
 ];
 
 const SLICE_6_TO_10_ROLLBACKS = [
+  "prisma/sql/rollback-slice16b-emergency-ops.sql",
   "prisma/sql/rollback-slice16b-affordability.sql",
   "prisma/sql/rollback-slice16a-hardening.sql",
   "prisma/sql/rollback-slice16a-safety-continuity.sql",
@@ -365,11 +367,11 @@ async function runHicRoundTripDrill(adminUrl: string, base: URL) {
       if (forcedRlsAfter !== 41) {
         throw new Error(`Expected 41 remaining forced-RLS tables post-HIC rollback, got ${forcedRlsAfter}`);
       }
-      if (ledgerAfter.rows[0].n !== 48) {
-        throw new Error(`Expected SQL rollback to leave _prisma_migrations intact (48), got ${ledgerAfter.rows[0].n}`);
+      if (ledgerAfter.rows[0].n !== 49) {
+        throw new Error(`Expected SQL rollback to leave _prisma_migrations intact (49), got ${ledgerAfter.rows[0].n}`);
       }
       await assertHimsAppHardened(owner, "post-HIC-rollback");
-      console.log(`  PASS post-rollback: 0 Slice4-16B1/HIC tables/cols/enums, 41 forced-RLS intact, ledger unchanged (48)`);
+      console.log(`  PASS post-rollback: 0 Slice4-16B2/HIC tables/cols/enums, 41 forced-RLS intact, ledger unchanged (49)`);
 
       // 1d. Reconcile disposable ledger rows & prove clean forward reapply.
       await owner.query(
@@ -386,7 +388,7 @@ async function runHicRoundTripDrill(adminUrl: string, base: URL) {
     runCmd("npm", ["run", "verify:privileges"], { DATABASE_URL: dbUrl });
     runCmd("npm", ["run", "verify:invariants"], { DATABASE_URL: dbUrl });
     runCmd("npm", ["run", "verify:credentials"], { DATABASE_URL: dbUrl });
-    console.log("  PASS forward reapply: 48 migrations + all 4 verifiers GREEN");
+    console.log("  PASS forward reapply: 49 migrations + all 4 verifiers GREEN");
   } finally {
     await dropDb(adminUrl, dbName);
   }

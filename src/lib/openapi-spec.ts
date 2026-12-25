@@ -58,6 +58,9 @@ export function buildOpenApiSpec() {
       "/api/billing/assistance": { get: { summary: "List assistance applications" }, post: { summary: "Create assistance application (separate requested/approved/disbursed)" } },
       "/api/billing/assistance/{id}/transition": { post: { summary: "Optimistic-CAS status/disbursement transition (enforces disbursed <= approved <= requested)" } },
       "/api/pharmacy/affordability": { get: { summary: "Generic-ingredient stock & MRP provenance finder (never auto-substitutes)" } },
+      "/api/ops/emergency-transfers": { get: { summary: "List emergency pre-arrival transfers (emergency:transfer_manage)" }, post: { summary: "Create idempotent pre-arrival handoff (around 108/112)" } },
+      "/api/ops/emergency-transfers/{id}/status": { post: { summary: "Optimistic-CAS transfer transition & receiving-facility acknowledgement" } },
+      "/api/operations/action-board": { get: { summary: "Zero-PHI Proactive Action Board with source, uncertainty & human owner (reports:read)" } },
       "/api/audit-logs/export": { get: { summary: "Ed25519-verifiable audit log export with legal-notice header (audit:read)" } },
     },
   };

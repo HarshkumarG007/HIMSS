@@ -17,6 +17,36 @@ import { PLACEHOLDER_CONTACT_EMAIL, REALITY_LAST_REVIEWED } from "./demo-enforce
 
 export const CAPABILITY_DISCLOSURES: readonly CapabilityDisclosure[] = [
   {
+    id: "cap-slice16b-emergency-ops",
+    name: "Emergency Pre-Arrival Transfer, Bed Turnaround & Proactive Action Board (Slice 16B-3/4, Migration #49)",
+    domain: "Operations & Emergency Coordination",
+    status: "implemented",
+    secondaryStatuses: ["simulated", "not_verified"],
+    actualBehavior:
+      "Tracks EmergencyTransfer handoffs (idempotencyKey + requestHash unique index, version CAS, DB lifecycle trigger blocking terminal edits/reopens, receiving-facility membership check when internal receivingFacilityId is set, MHCA text exclusion); records Bed cleaning turnaround timestamps (lastDirtyAt, cleaningStartedAt, lastCleanedAt, lastTurnaroundMinutes) inside updateBedStatus with AuditLog latency; exposes zero-PHI Proactive Action Board where every card cites data source, observation timestamp, confidence band, uncertainty note, recommended human action, and owner department.",
+    limitations: [
+      "Pre-arrival transfer coordination does NOT dispatch real ambulances or replace India 108/112 emergency services.",
+      "Action Board thresholds (e.g., <=10 batch units) are transparent heuristics, not calibrated hospital forecasts.",
+    ],
+    potentialConsequences: [
+      "Expecting an ambulance or emergency response solely from this prototype can delay urgent medical care.",
+    ],
+    safeguards: [
+      "DB CHECK EmergTrans_ack_gate requires acknowledger, timestamp, and >=5-char note for RECEIVED_ACKNOWLEDGED/ARRIVED.",
+      "Cross-organization receivingFacilityId values are rejected; MHCA notes blocked from handoff summaries.",
+    ],
+    evidence: [
+      "tests/unit/slice16b-emergency-ops.test.ts",
+      "tests/pg/slice16b-emergency-ops.pg.test.ts",
+      "tests/integration/authz-matrix.test.ts (246 HTTP handlers x 8 roles)",
+    ],
+    explicitlyNotClaimed: ["108/112 EMS dispatch replacement", "Autonomous hospital operations control"],
+    externalDependencies: ["Authorized 108/112 EMS coordination MOU", "Real hospital baseline calibration"],
+    independentValidation: false,
+    lastVerified: REALITY_LAST_REVIEWED,
+    productionApproval: "not_approved",
+  },
+  {
     id: "cap-slice16b-affordability",
     name: "Affordability Engine, Assistance Workflow & Generic Finder (Slice 16B-1/16B-2, Migration #48)",
     domain: "Financial Access & Pharmacy",
@@ -816,6 +846,13 @@ export const RELEASE_BLOCKERS: readonly ReleaseBlockerRecord[] = [
 ];
 
 export const DISCLOSURE_CHANGELOG: readonly DisclosureChangelogEntry[] = [
+  {
+    version: "1.0.7",
+    date: REALITY_LAST_REVIEWED,
+    summary:
+      "Implemented Slice 16B-3 & 16B-4 (Migration #49: 93 models, 91 FORCE RLS, 30 triggers, 24 append-only): EmergencyTransfer pre-arrival handoff (idempotent, version CAS, receiving-facility authorization, DB lifecycle trigger, MHCA exclusion, around 108/112), Bed cleaning turnaround lifecycle timestamps & elapsed-minute audit, and zero-PHI Proactive Action Board (source, timestamp, confidence, uncertainty, human owner). authz-matrix expanded to 246 HTTP handlers x 8 roles.",
+    ref: "feat/reality-first-transparency",
+  },
   {
     version: "1.0.6",
     date: REALITY_LAST_REVIEWED,

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Ambulance, Droplets, Scissors } from "lucide-react";
+import { EmergencyTransferPanel } from "./EmergencyTransferPanel";
 
 interface OtRow { id: string; otRoom: string; procedureName: string; scheduledStart: string; scheduledEnd: string; status: string; whoChecklistPassed: boolean; patient: { uhid: string; fullName: string }; surgeon: { name: string }; }
 interface BloodRow { id: string; bagNumber: string; bloodGroup: string; component: string; expiryDate: string; status: string; }
@@ -171,6 +172,8 @@ export function HospitalOpsWorkspace({ canManage }: { canManage: boolean }) {
         )}
         <ul className="mt-3 space-y-1 text-xs">{ambDispatches.map((d) => <li key={d.id}><strong>{d.dispatchNumber}</strong> · {d.ambulance.vehicleNumber} → {d.destination} ({d.reason}) [{d.status}]</li>)}</ul>
       </section>
+
+      <EmergencyTransferPanel patients={patients} />
     </div>
   );
 }

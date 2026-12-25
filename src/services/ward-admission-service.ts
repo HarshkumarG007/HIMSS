@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma, type AdmissionStatus, type BedStatus, type BedType, type WardType } from "@/generated/prisma/client";
 import { withTenantRead, withTenantTransaction } from "@/lib/prisma";
 import { lockBedForUpdate, lockBedNowait, lockPatientForShare } from "@/lib/db-locks";
+import { computeBedTurnaroundUpdate } from "@/lib/emergency-ops";
 import { conflict, forbidden, notFound, unprocessable } from "@/lib/errors";
 import { getDefaultTaxRateBps } from "@/lib/rates";
 import { assertPermission, type AuthenticatedUser } from "@/lib/rbac";
@@ -138,9 +139,20 @@ export async function updateBedStatus(
       );
     }
 
+    const turnaround = computeBedTurnaroundUpdate(bed.status, nextStatus, {
+      lastDirtyAt: bed.lastDirtyAt,
+      cleaningStartedAt: bed.cleaningStartedAt,
+    });
+
     const updated = await tx.bed.update({
       where: { id: bedId },
-      data: { status: nextStatus },
+      data: {
+        status: nextStatus,
+        ...(turnaround.lastDirtyAt !== undefined ? { lastDirtyAt: turnaround.lastDirtyAt } : {}),
+        ...(turnaround.cleaningStartedAt !== undefined ? { cleaningStartedAt: turnaround.cleaningStartedAt } : {}),
+        ...(turnaround.lastCleanedAt !== undefined ? { lastCleanedAt: turnaround.lastCleanedAt } : {}),
+        ...(turnaround.lastTurnaroundMinutes !== undefined ? { lastTurnaroundMinutes: turnaround.lastTurnaroundMinutes } : {}),
+      },
     });
 
     if (actorUserId && bed.status !== nextStatus) {
@@ -156,6 +168,9 @@ export async function updateBedStatus(
             bedNumber: bed.bedNumber,
             previousStatus: bed.status,
             newStatus: nextStatus,
+            ...(turnaround.elapsedMinutesComputed !== null
+              ? { elapsedTurnaroundMinutes: turnaround.elapsedMinutesComputed }
+              : {}),
           },
         },
       });

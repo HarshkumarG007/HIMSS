@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { ActionBoardPanel } from "./ActionBoardPanel";
 
 interface OutboxRow { id: string; adapter: string; eventType: string; status: string; retryCount: number; lastError: string | null; }
 interface CodeRow { system: string; code: string; display: string; category: string; }
@@ -8,9 +9,11 @@ interface CodeRow { system: string; code: string; display: string; category: str
 export function ObservabilityWorkspace({
   canMetrics,
   canOutbox,
+  canActionBoard,
 }: {
   canMetrics: boolean;
   canOutbox: boolean;
+  canActionBoard: boolean;
 }) {
   const [metricsText, setMetricsText] = useState("");
   const [outbox, setOutbox] = useState<OutboxRow[]>([]);
@@ -53,9 +56,11 @@ export function ObservabilityWorkspace({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">Telemetry, Interop Outbox, OpenAPI &amp; Code Lookup</h1>
-        <p className="text-sm text-slate-600">Zero-cost in-process observability, dead-letter gateway queue (DEMO_NOOP in preview), OpenAPI 3.1 summary, and starter ICD/LOINC/INN lookup.</p>
+        <h1 className="text-2xl font-bold text-slate-900">Telemetry, Action Board, Interop Outbox &amp; Code Lookup</h1>
+        <p className="text-sm text-slate-600">Zero-cost in-process observability, proactive zero-PHI action board, dead-letter gateway queue (DEMO_NOOP in preview), OpenAPI 3.1 summary, and starter ICD/LOINC/INN lookup.</p>
       </div>
+
+      {canActionBoard && <ActionBoardPanel />}
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="text-base font-semibold">Starter Clinical Code Lookup (Zero-Cost Subset)</h2>

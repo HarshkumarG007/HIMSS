@@ -116,7 +116,8 @@ BEGIN
     "MedicationReconciliation",
     "PatientReportedOutcome",
     "TreatmentCostEstimate",
-    "AssistanceApplication"
+    "AssistanceApplication",
+    "EmergencyTransfer"
   TO "hims_app"';
 
   -- 2) hims_app: Read + Insert + Update + Delete strictly on pre-discharge line items & rate-limit buckets
@@ -167,6 +168,9 @@ BEGIN
   END IF;
   IF to_regprocedure('public.enforce_clinical_alert_lifecycle()') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.enforce_clinical_alert_lifecycle() FROM PUBLIC, "hims_app", "hims_audit_reader"';
+  END IF;
+  IF to_regprocedure('public.enforce_emergency_transfer_lifecycle()') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.enforce_emergency_transfer_lifecycle() FROM PUBLIC, "hims_app", "hims_audit_reader"';
   END IF;
 
   -- _prisma_migrations & AuditChainState remain completely inaccessible (0 grants) to both runtime & audit_reader

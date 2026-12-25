@@ -12,6 +12,7 @@ export default async function ObservabilityPage() {
     <ObservabilityWorkspace
       canMetrics={hasPermission(user.role, "audit:read")}
       canOutbox={hasPermission(user.role, "outbox:manage")}
+      canActionBoard={hasPermission(user.role, "reports:read")}
     />
   );
 }
