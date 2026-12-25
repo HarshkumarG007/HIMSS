@@ -41,8 +41,15 @@ async function withTenant<T>(
 
 describe("Slice 16A Hardening (#47) — Real PostgreSQL 18 Triggers, Idempotency, CAS & RLS", () => {
   beforeAll(async () => {
-    appPrisma = createPgPrismaClient(roleUrl("hims_app", "hims_app_ci_pass"), { max: 2 });
-    auditReaderPrisma = createPgPrismaClient(roleUrl("hims_audit_reader", "hims_audit_reader_ci_pass"), { max: 1 });
+    const explicitAppUrl = process.env.PG_APP_TEST_DATABASE_URL;
+    const explicitReaderUrl = process.env.PG_AUDIT_READER_TEST_DATABASE_URL;
+    const appPw = process.env.PG_LOCAL_APP_PASSWORD || "hims_app_ci_pass";
+    const audPw = process.env.PG_LOCAL_AUDIT_PASSWORD || "hims_audit_ci_pass";
+    appPrisma = createPgPrismaClient(explicitAppUrl || roleUrl("hims_app", appPw), { max: 2 });
+    auditReaderPrisma = createPgPrismaClient(
+      explicitReaderUrl || roleUrl("hims_audit_reader", audPw),
+      { max: 1 }
+    );
 
     await ownerPrisma.organization.createMany({
       data: [
