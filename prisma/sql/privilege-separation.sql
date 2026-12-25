@@ -114,7 +114,9 @@ BEGIN
     "AbdmConsentRecord",
     "ClinicalAlert",
     "MedicationReconciliation",
-    "PatientReportedOutcome"
+    "PatientReportedOutcome",
+    "TreatmentCostEstimate",
+    "AssistanceApplication"
   TO "hims_app"';
 
   -- 2) hims_app: Read + Insert + Update + Delete strictly on pre-discharge line items & rate-limit buckets

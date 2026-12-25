@@ -385,6 +385,8 @@ model Organization {
   medReconciliations   MedicationReconciliation[]
   patientOutcomes      PatientReportedOutcome[]
   clinicalAlertEvents  ClinicalAlertEvent[]
+  costEstimates        TreatmentCostEstimate[]
+  assistanceApps       AssistanceApplication[]
 }
 
 model Facility {
@@ -480,6 +482,8 @@ model Facility {
   medReconciliations   MedicationReconciliation[]
   patientOutcomes      PatientReportedOutcome[]
   clinicalAlertEvents  ClinicalAlertEvent[]
+  costEstimates        TreatmentCostEstimate[]
+  assistanceApps       AssistanceApplication[]
 
   @@unique([organizationId, code])
   @@index([organizationId, active])
@@ -621,6 +625,9 @@ model User {
   signedMedRecs              MedicationReconciliation[] @relation("MedRecSigner")
   recordedOutcomes           PatientReportedOutcome[]  @relation("OutcomeRecorder")
   alertEventsAuthored        ClinicalAlertEvent[]      @relation("ClinicalAlertEventActor")
+  createdCostEstimates       TreatmentCostEstimate[]   @relation("CostEstimateCreator")
+  createdAssistanceApps      AssistanceApplication[]   @relation("AssistanceCreator")
+  updatedAssistanceApps      AssistanceApplication[]   @relation("AssistanceReviewer")
   enteredLabResults          LabResult[]               @relation("LabResultAuthor")
   createdTariffs             TariffItem[]              @relation("TariffCreator")
   createdClaims              InsuranceClaim[]          @relation("ClaimCreator")
@@ -743,6 +750,8 @@ model Patient {
   clinicalAlerts  ClinicalAlert[]
   medRecs         MedicationReconciliation[]
   outcomes        PatientReportedOutcome[]
+  costEstimates   TreatmentCostEstimate[]
+  assistanceApps  AssistanceApplication[]
 
   @@unique([organizationId, uhid])
   @@index([organizationId, facilityId, createdAt(sort: Desc)])
@@ -3194,6 +3203,86 @@ model ClinicalAlertEvent {
   actor        User          @relation("ClinicalAlertEventActor", fields: [actorUserId], references: [id], onDelete: Restrict)
 
   @@index([organizationId, facilityId, alertId, createdAt], map: "ClinAlertEvt_org_fac_alert_idx")
+}
+
+// ===== Slice 16B-1: Treatment Cost Estimator, Informational Scheme Screening & Assistance Applications =====
+
+enum SchemeVerificationStatus {
+  EXTERNAL_VERIFICATION_REQUIRED
+  OFFICIAL_VERIFIED_EXTERNAL
+  OFFICIAL_REJECTED_EXTERNAL
+  NOT_APPLICABLE
+}
+
+enum AssistanceStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_SOCIAL_REVIEW
+  EXTERNAL_VERIFICATION_PENDING
+  APPROVED
+  PARTIALLY_DISBURSED
+  DISBURSED
+  REJECTED
+}
+
+model TreatmentCostEstimate {
+  id                      String   @id @default(cuid())
+  organizationId          String
+  facilityId              String
+  patientId               String
+  estimateNumber          String
+  title                   String
+  tariffAssumptionVersion String
+  tariffSourceNote        String
+  lineItemsJson           Json
+  estimatedSubtotalPaise  Int
+  estimatedGstPaise       Int
+  estimatedTotalPaise     Int
+  createdById             String
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  createdBy    User         @relation("CostEstimateCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, facilityId, estimateNumber], map: "CostEst_org_fac_num_key")
+  @@index([organizationId, facilityId, patientId, createdAt], map: "CostEst_org_fac_pat_dt_idx")
+}
+
+model AssistanceApplication {
+  id                          String                   @id @default(cuid())
+  organizationId              String
+  facilityId                  String
+  patientId                   String
+  applicationNumber           String
+  schemeName                  String
+  schemeVerificationStatus    SchemeVerificationStatus @default(EXTERNAL_VERIFICATION_REQUIRED)
+  screeningSource             String
+  screeningTimestamp          DateTime                 @default(now())
+  schemeVerifiedByExternalRef String?
+  status                      AssistanceStatus         @default(DRAFT)
+  estimatedPaise              Int                      @default(0)
+  requestedPaise              Int
+  approvedPaise               Int                      @default(0)
+  disbursedPaise              Int                      @default(0)
+  version                     Int                      @default(1)
+  reviewNotes                 String?
+  createdById                 String
+  reviewedById                String?
+  reviewedAt                  DateTime?
+  createdAt                   DateTime                 @default(now())
+  updatedAt                   DateTime                 @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  facility     Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  createdBy    User         @relation("AssistanceCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  reviewedBy   User?        @relation("AssistanceReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, facilityId, applicationNumber], map: "AssistApp_org_fac_num_key")
+  @@index([organizationId, facilityId, status, createdAt], map: "AssistApp_org_fac_stat_idx")
 }
 
 model MedicationReconciliation {

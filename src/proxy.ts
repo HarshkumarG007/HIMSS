@@ -34,6 +34,7 @@ const PROTECTED_PREFIXES = [
   "/ai-studio",
   "/follow-ups",
   "/continuity",
+  "/affordability",
 ];
 
 // `/queue` is the protected Staff Queue Command Center, whereas `/queue/[code]` is the public zero-PII tracker.

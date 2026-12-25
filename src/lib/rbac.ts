@@ -80,7 +80,8 @@ export type Permission =
   | "followups:manage"
   | "abdm:consent_manage"
   | "clinical:alerts_manage"
-  | "continuity:manage";
+  | "continuity:manage"
+  | "affordability:manage";
 
 export const ALL_USER_ROLES = [
   "ADMIN",
@@ -173,6 +174,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "ai:ops_assist",
     "followups:manage",
     "abdm:consent_manage",
+    "affordability:manage",
   ],
   RECEPTION: [
     "dashboard:read",
@@ -201,6 +203,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "hic:group_manage",
     "ai:ops_assist",
     "followups:manage",
+    "affordability:manage",
   ],
   DOCTOR: [
     "dashboard:read",
@@ -304,6 +307,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "payments:record",
     "reports:read",
     "ai:ops_assist",
+    "affordability:manage",
   ],
   // PRIVACY_OFFICER strictly governs audit logs, DPDP request tracking & break-glass oversight.
   // NEVER grant standing clinical-record, patient-chart, billing, or MentalHealthNote read rights.

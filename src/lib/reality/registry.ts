@@ -17,6 +17,38 @@ import { PLACEHOLDER_CONTACT_EMAIL, REALITY_LAST_REVIEWED } from "./demo-enforce
 
 export const CAPABILITY_DISCLOSURES: readonly CapabilityDisclosure[] = [
   {
+    id: "cap-slice16b-affordability",
+    name: "Affordability Engine, Assistance Workflow & Generic Finder (Slice 16B-1/16B-2, Migration #48)",
+    domain: "Financial Access & Pharmacy",
+    status: "implemented",
+    secondaryStatuses: ["simulated", "not_verified"],
+    actualBehavior:
+      "Creates versioned integer-paise TreatmentCostEstimate records with tariff assumption source/version; runs informational scheme pre-screening always returning EXTERNAL_VERIFICATION_REQUIRED (official check at beneficiary.nha.gov.in); tracks AssistanceApplication keeping estimated, requested, approved, and disbursed paise strictly separate via DB CHECKs + optimistic version CAS; searches hospital pharmacy stock by generic ingredient with MRP provenance and stock freshness (never auto-substitutes).",
+    limitations: [
+      "Zero live NHA PM-JAY / State Health Agency API verification.",
+      "Hospital tariff estimates are illustrative assumptions — NOT binding quotes or GST tax invoices.",
+      "Generic finder covers active in-hospital inventory only (no external participating pharmacy network yet).",
+    ],
+    potentialConsequences: [
+      "Treating informational screening as guaranteed subsidy approval or binding cost quote can cause financial hardship or disputes.",
+    ],
+    safeguards: [
+      "DB CHECK Assist_money_bounds enforces disbursedPaise <= approvedPaise <= requestedPaise.",
+      "DB CHECK Assist_official_ref_gate requires external reference (>=5 chars) for official verification states.",
+      "Zero floating-point currency math; zero auto-substitution of prescribed medicines.",
+    ],
+    evidence: [
+      "tests/unit/slice16b-affordability.test.ts",
+      "tests/pg/slice16b-affordability.pg.test.ts",
+      "tests/integration/authz-matrix.test.ts (242 HTTP handlers x 8 roles)",
+    ],
+    explicitlyNotClaimed: ["PM-JAY eligibility confirmation", "Binding treatment quotes", "External pharmacy network"],
+    externalDependencies: ["NHA PM-JAY API & SHA empanelment", "Participating pharmacy DPAs"],
+    independentValidation: false,
+    lastVerified: REALITY_LAST_REVIEWED,
+    productionApproval: "not_approved",
+  },
+  {
     id: "cap-slice16a-safety-continuity",
     name: "Persistent Clinical Alerts, Medication Reconciliation & Post-Discharge Continuity (Slice 16A, Migration #46)",
     domain: "Clinical Safety & Continuity",
@@ -784,6 +816,13 @@ export const RELEASE_BLOCKERS: readonly ReleaseBlockerRecord[] = [
 ];
 
 export const DISCLOSURE_CHANGELOG: readonly DisclosureChangelogEntry[] = [
+  {
+    version: "1.0.6",
+    date: REALITY_LAST_REVIEWED,
+    summary:
+      "Implemented Slice 16B-1 & 16B-2 (Migration #48: 2 forced-RLS tables -> 90 total, 92 models): versioned integer-paise TreatmentCostEstimate, AssistanceApplication separating estimated/requested/approved/disbursed paise with EXTERNAL_VERIFICATION_REQUIRED scheme screening & external-ref DB gate, Generic Medicine Affordability Finder (MRP provenance + freshness, never auto-substitutes), /affordability workspace, 32-item 5-language staff nav. authz-matrix expanded to 242 HTTP handlers x 8 roles.",
+    ref: "feat/reality-first-transparency",
+  },
   {
     version: "1.0.5",
     date: REALITY_LAST_REVIEWED,

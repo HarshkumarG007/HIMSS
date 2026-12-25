@@ -53,6 +53,11 @@ export function buildOpenApiSpec() {
       "/api/patients/{id}/med-reconciliation": { get: { summary: "List patient medication reconciliations" }, post: { summary: "Create/sign medication reconciliation" } },
       "/api/continuity/outcomes": { get: { summary: "List post-discharge PRO check-ins (continuity:manage)" }, post: { summary: "Record PRO check-in with automatic red-flag ClinicalAlert creation" } },
       "/api/continuity/scorecard": { get: { summary: "Patient Never Gets Lost continuity scorecard (excludes MH notes)" } },
+      "/api/billing/estimate": { get: { summary: "List versioned treatment cost estimates" }, post: { summary: "Create integer-paise treatment cost estimate" } },
+      "/api/affordability/scheme-screen": { post: { summary: "Informational scheme pre-screen (always EXTERNAL_VERIFICATION_REQUIRED)" } },
+      "/api/billing/assistance": { get: { summary: "List assistance applications" }, post: { summary: "Create assistance application (separate requested/approved/disbursed)" } },
+      "/api/billing/assistance/{id}/transition": { post: { summary: "Optimistic-CAS status/disbursement transition (enforces disbursed <= approved <= requested)" } },
+      "/api/pharmacy/affordability": { get: { summary: "Generic-ingredient stock & MRP provenance finder (never auto-substitutes)" } },
       "/api/audit-logs/export": { get: { summary: "Ed25519-verifiable audit log export with legal-notice header (audit:read)" } },
     },
   };

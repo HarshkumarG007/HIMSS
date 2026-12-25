@@ -106,6 +106,8 @@ const REQUIRED_RLS_TABLES = [
   "MedicationReconciliation",
   "PatientReportedOutcome",
   "ClinicalAlertEvent",
+  "TreatmentCostEstimate",
+  "AssistanceApplication",
 ] as const;
 
 const APPEND_ONLY_TRIGGERS = [

@@ -107,6 +107,7 @@ describe("Slice 3 — Granular UserRole & PRIVACY_OFFICER Isolation", () => {
       "followups:manage",
       "clinical:alerts_manage",
       "continuity:manage",
+      "affordability:manage",
     ] as const;
 
     for (const perm of forbiddenForPrivacyOfficer) {

@@ -183,6 +183,8 @@ const REQUIRED_RLS_TABLES = [
   "MedicationReconciliation",
   "PatientReportedOutcome",
   "ClinicalAlertEvent",
+  "TreatmentCostEstimate",
+  "AssistanceApplication",
 ] as const;
 
 const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [

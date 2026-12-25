@@ -154,7 +154,7 @@ export const CONTEXTUAL_WARNINGS: readonly ContextualWarningSpec[] = [
   {
     id: "billing-finance",
     surface: "Billing, Tariffs, TPA Claims, Cash Drawer & Reports",
-    matchPrefixes: ["/billing", "/reports"],
+    matchPrefixes: ["/billing", "/reports", "/affordability"],
     level: "L2_CAUTION",
     title: "Simulated Financial Ledger — Not Valid Tax Invoices or Live Payments",
     shortBanner:
