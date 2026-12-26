@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { requirePermission } from "@/lib/auth";
+import { assertHospitalFeatureEnabled } from "@/lib/platform-security/runtime-gate";
 import { handleApiError, ok } from "@/lib/api-response";
 import { withTenantRead } from "@/lib/prisma";
 import { requireTenantContext } from "@/lib/tenant";
@@ -14,6 +15,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
   try {
     const user = await requirePermission("patients:read");
+    await assertHospitalFeatureEnabled("patient_family_companion", { organizationId: user.organizationId, actorRole: user.role });
     const patientId = request.nextUrl.searchParams.get("patientId")?.trim();
     if (!patientId) throw badRequest("patientId query parameter is required");
     const tenant = requireTenantContext(user);

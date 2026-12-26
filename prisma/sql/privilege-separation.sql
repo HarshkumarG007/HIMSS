@@ -315,6 +315,94 @@ BEGIN
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.invalidate_user_auth_artifacts(text,boolean,boolean,boolean) TO "hims_app"';
   END IF;
 
+  -- TASK 002.1: Strict DB-role separation between hospital `hims_app` and platform `hims_platform`.
+  -- `hims_app` holds EXECUTE strictly on read-only evaluate_platform_feature_gate(text) (ZERO Platform* table grants!).
+  -- `hims_platform` holds ZERO hospital/clinical/patient/User/AuditLog grants and ONLY non-clinical Platform* grants.
+  IF to_regprocedure('public.evaluate_platform_feature_gate(text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.evaluate_platform_feature_gate(text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.evaluate_platform_feature_gate(text) TO "hims_app"';
+  END IF;
+
+  DECLARE
+    v_plat_sig text;
+    v_plat_sigs text[] := ARRAY[
+      'public.guard_platform_audit_chain_state()',
+      'public.platform_audit_seal_chain()',
+      'public.enforce_platform_approval_lifecycle()',
+      'public.is_active_platform_principal(text)',
+      'public.is_platform_owner(text)',
+      'public.lookup_platform_owner_by_email(text)',
+      'public.read_platform_session_by_hash(text)',
+      'public.record_platform_anonymous_audit(text,text,text,text,"PlatformAuditOutcome",text,jsonb)',
+      'public.record_platform_owner_auth_failure(text,integer,integer)',
+      'public.create_platform_mfa_challenge(text,text,text,text,timestamp)',
+      'public.reserve_platform_mfa_challenge_attempt(text)',
+      'public.consume_platform_mfa_challenge_totp(text,bigint)',
+      'public.consume_platform_mfa_challenge_recovery(text,text)',
+      'public.reserve_platform_passkey_challenge(text)',
+      'public.consume_platform_passkey_login(text,text,bigint)',
+      'public.platform_owner_verify_step_up_totp(text,text,bigint)'
+    ];
+  BEGIN
+    FOREACH v_plat_sig IN ARRAY v_plat_sigs LOOP
+      IF to_regprocedure(v_plat_sig) IS NOT NULL THEN
+        EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, "hims_app", "hims_audit_reader"', v_plat_sig);
+      END IF;
+    END LOOP;
+  END;
+
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hims_platform') THEN
+    IF EXISTS (
+      SELECT 1 FROM pg_roles
+      WHERE rolname = 'hims_platform'
+        AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls OR rolreplication OR NOT rolcanlogin)
+    ) THEN
+      RAISE EXCEPTION 'Role "hims_platform" holds unexpected elevated cluster flags or lacks LOGIN';
+    END IF;
+    EXECUTE 'REVOKE ALL ON SCHEMA public FROM "hims_platform"';
+    EXECUTE 'REVOKE ALL ON ALL TABLES IN SCHEMA public FROM "hims_platform"';
+    EXECUTE 'REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM "hims_platform"';
+    EXECUTE 'REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM "hims_platform"';
+    EXECUTE format('GRANT CONNECT ON DATABASE %I TO "hims_platform"', current_database());
+    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON TABLES FROM "hims_platform"', v_owner);
+    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON SEQUENCES FROM "hims_platform"', v_owner);
+    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM "hims_platform"', v_owner);
+    EXECUTE 'GRANT USAGE ON SCHEMA public TO "hims_platform"';
+
+    IF to_regclass('public."PlatformOwner"') IS NOT NULL THEN
+      EXECUTE 'GRANT SELECT, INSERT, UPDATE ON "PlatformOwner", "PlatformSession", "PlatformFeaturePolicy", "PlatformGlobalLockdown", "PlatformApprovalRequest" TO "hims_platform"';
+      EXECUTE 'GRANT SELECT, INSERT ON "PlatformAuditEvent" TO "hims_platform"';
+      IF to_regclass('public."PlatformAuditEvent_seq_seq"') IS NOT NULL THEN
+        EXECUTE 'GRANT USAGE, SELECT ON SEQUENCE public."PlatformAuditEvent_seq_seq" TO "hims_platform"';
+      END IF;
+      DECLARE
+        v_pexec text;
+        v_pexecs text[] := ARRAY[
+          'public.is_active_platform_principal(text)',
+          'public.is_platform_owner(text)',
+          'public.lookup_platform_owner_by_email(text)',
+          'public.read_platform_session_by_hash(text)',
+          'public.evaluate_platform_feature_gate(text)',
+          'public.record_platform_anonymous_audit(text,text,text,text,"PlatformAuditOutcome",text,jsonb)',
+          'public.record_platform_owner_auth_failure(text,integer,integer)',
+          'public.create_platform_mfa_challenge(text,text,text,text,timestamp)',
+          'public.reserve_platform_mfa_challenge_attempt(text)',
+          'public.consume_platform_mfa_challenge_totp(text,bigint)',
+          'public.consume_platform_mfa_challenge_recovery(text,text)',
+          'public.reserve_platform_passkey_challenge(text)',
+          'public.consume_platform_passkey_login(text,text,bigint)',
+          'public.platform_owner_verify_step_up_totp(text,text,bigint)'
+        ];
+      BEGIN
+        FOREACH v_pexec IN ARRAY v_pexecs LOOP
+          IF to_regprocedure(v_pexec) IS NOT NULL THEN
+            EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO "hims_platform"', v_pexec);
+          END IF;
+        END LOOP;
+      END;
+    END IF;
+  END IF;
+
   -- 5) hims_audit_reader: Read-only SELECT strictly on AuditLog & AuditExport (0 PII/PHI/credential tables, 0 sequences, 0 mutations)
   EXECUTE 'GRANT SELECT ON "AuditLog", "AuditExport" TO "hims_audit_reader"';
 END $$;

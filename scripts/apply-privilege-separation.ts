@@ -26,6 +26,7 @@ async function ensureLocalRolesIfRequested(prisma: PrismaClient, databaseUrl: st
 
   const appPassword = process.env.PG_LOCAL_APP_PASSWORD || "hims_app_ci_pass";
   const auditPassword = process.env.PG_LOCAL_AUDIT_PASSWORD || "hims_audit_ci_pass";
+  const platformPassword = process.env.PG_LOCAL_PLATFORM_PASSWORD || "hims_platform_ci_pass";
 
   await prisma.$executeRawUnsafe(`
     DO $$
@@ -35,6 +36,9 @@ async function ensureLocalRolesIfRequested(prisma: PrismaClient, databaseUrl: st
       END IF;
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hims_audit_reader') THEN
         EXECUTE format('CREATE ROLE "hims_audit_reader" LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION', '${auditPassword.replace(/'/g, "''")}');
+      END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hims_platform') THEN
+        EXECUTE format('CREATE ROLE "hims_platform" LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION', '${platformPassword.replace(/'/g, "''")}');
       END IF;
     END $$;
   `);

@@ -103,10 +103,29 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   UserMfaRecoveryCode: [],
   MfaChallenge: [],
   PasswordResetToken: [],
+  PlatformApprovalRequest: [],
+  PlatformAuditChainState: [],
+  PlatformAuditEvent: [],
+  PlatformFeaturePolicy: [],
+  PlatformGlobalLockdown: [],
+  PlatformMfaChallenge: [],
+  PlatformOwner: [],
+  PlatformSession: [],
   WaitlistEntry: ["INSERT", "SELECT", "UPDATE"],
   Ward: ["INSERT", "SELECT", "UPDATE"],
   WellnessAssessment: ["INSERT", "SELECT"],
   _prisma_migrations: [],
+};
+
+const EXPECTED_PLATFORM_GRANTS: Record<string, string[]> = {
+  PlatformApprovalRequest: ["INSERT", "SELECT", "UPDATE"],
+  PlatformAuditChainState: [],
+  PlatformAuditEvent: ["INSERT", "SELECT"],
+  PlatformFeaturePolicy: ["INSERT", "SELECT", "UPDATE"],
+  PlatformGlobalLockdown: ["INSERT", "SELECT", "UPDATE"],
+  PlatformMfaChallenge: [],
+  PlatformOwner: ["INSERT", "SELECT", "UPDATE"],
+  PlatformSession: ["INSERT", "SELECT", "UPDATE"],
 };
 
 const EXPECTED_AUDIT_READER_GRANTS: Record<string, string[]> = {
@@ -138,19 +157,20 @@ async function main() {
             rolcreaterole: boolean;
             rolcreatedb: boolean;
             rolbypassrls: boolean;
+            rolreplication: boolean;
             rolcanlogin: boolean;
           }>
         >`
-          SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolcanlogin
+          SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolreplication, rolcanlogin
           FROM pg_roles
-          WHERE rolname IN ('hims_app', 'hims_audit_reader')
+          WHERE rolname IN ('hims_app', 'hims_audit_reader', 'hims_platform')
         `,
         prisma.$queryRaw<Array<{ role_name: string; member_name: string }>>`
           SELECT r.rolname AS role_name, m.rolname AS member_name
           FROM pg_auth_members a
           JOIN pg_roles r ON r.oid = a.roleid
           JOIN pg_roles m ON m.oid = a.member
-          WHERE m.rolname IN ('hims_app', 'hims_audit_reader')
+          WHERE m.rolname IN ('hims_app', 'hims_audit_reader', 'hims_platform')
         `,
         prisma.$queryRaw<Array<{ table_name: string; privilege_type: string }>>`
           SELECT table_name, privilege_type
@@ -178,6 +198,7 @@ async function main() {
               'resolve_kiosk_device',
               'resolve_queue_token_by_code',
               'resolve_shared_record_grant_by_hash',
+              'evaluate_platform_feature_gate',
               'resolve_active_facility_by_code',
               'list_active_facility_contexts',
               'user_has_other_org_membership',
@@ -227,14 +248,18 @@ async function main() {
           SELECT grantee, table_name, privilege_type
           FROM information_schema.role_table_grants
           WHERE table_schema = 'public'
-            AND grantee IN ('hims_app', 'hims_audit_reader')
+            AND grantee IN ('hims_app', 'hims_audit_reader', 'hims_platform')
           ORDER BY grantee, table_name, privilege_type
         `,
         prisma.$queryRaw<Array<{ role_name: string; objtype: string; acl: string }>>`
           SELECT defaclrole::regrole::text AS role_name, defaclobjtype::text AS objtype, defaclacl::text AS acl
           FROM pg_default_acl
           WHERE defaclnamespace = 'public'::regnamespace
-            AND (defaclacl::text LIKE '%hims_app=%' OR defaclacl::text LIKE '%hims_audit_reader=%')
+            AND (
+              defaclacl::text LIKE '%hims_app=%'
+              OR defaclacl::text LIKE '%hims_audit_reader=%'
+              OR defaclacl::text LIKE '%hims_platform=%'
+            )
         `,
         prisma.$queryRaw<Array<{ prosrc: string }>>`
           SELECT p.prosrc
@@ -252,6 +277,9 @@ async function main() {
             app_update: boolean;
             reader_usage: boolean;
             reader_select: boolean;
+            plat_usage: boolean;
+            plat_select: boolean;
+            plat_update: boolean;
           }>
         >`
           SELECT
@@ -262,11 +290,15 @@ async function main() {
             has_sequence_privilege('hims_app', format('%I.%I', schemaname, sequencename), 'SELECT') AS app_select,
             has_sequence_privilege('hims_app', format('%I.%I', schemaname, sequencename), 'UPDATE') AS app_update,
             has_sequence_privilege('hims_audit_reader', format('%I.%I', schemaname, sequencename), 'USAGE') AS reader_usage,
-            has_sequence_privilege('hims_audit_reader', format('%I.%I', schemaname, sequencename), 'SELECT') AS reader_select
+            has_sequence_privilege('hims_audit_reader', format('%I.%I', schemaname, sequencename), 'SELECT') AS reader_select,
+            has_sequence_privilege('hims_platform', format('%I.%I', schemaname, sequencename), 'USAGE') AS plat_usage,
+            has_sequence_privilege('hims_platform', format('%I.%I', schemaname, sequencename), 'SELECT') AS plat_select,
+            has_sequence_privilege('hims_platform', format('%I.%I', schemaname, sequencename), 'UPDATE') AS plat_update
           FROM pg_sequences
           WHERE schemaname = 'public'
             AND (
               sequencename = 'AuditLog_seq_seq'
+              OR sequencename = 'PlatformAuditEvent_seq_seq'
               OR sequencename LIKE 'uhid\\_%\\_seq' ESCAPE '\\'
               OR sequencename LIKE 'bill\\_%\\_seq' ESCAPE '\\'
             )
@@ -274,9 +306,9 @@ async function main() {
         `,
       ]);
 
-    assert(roles.length === 2, `Expected 2 restricted roles, found ${roles.length}`);
+    assert(roles.length >= 2 && roles.length <= 3, `Expected 2 or 3 restricted roles, found ${roles.length}`);
     for (const r of roles) {
-      assert(!r.rolsuper && !r.rolcreaterole && !r.rolcreatedb && !r.rolbypassrls && r.rolcanlogin, `Role ${r.rolname} has unsafe cluster flags`);
+      assert(!r.rolsuper && !r.rolcreaterole && !r.rolcreatedb && !r.rolbypassrls && !r.rolreplication && r.rolcanlogin, `Role ${r.rolname} has unsafe cluster flags`);
     }
 
     assert(memberships.length === 0, `Restricted roles must not inherit parent roles: ${JSON.stringify(memberships)}`);
@@ -291,6 +323,7 @@ async function main() {
       "create_mfa_challenge",
       "create_user_with_membership",
       "disable_user_mfa",
+      "evaluate_platform_feature_gate",
       "get_pending_mfa_secret",
       "get_user_mfa_secret_for_disable",
       "get_user_mfa_status",
@@ -316,7 +349,7 @@ async function main() {
     ].join(",");
     assert(
       appFuncs.map((f) => f.routine_name).join(",") === expectedAppFuncs,
-      `hims_app must hold EXECUTE on all 30 SECURITY DEFINER helpers, got ${JSON.stringify(appFuncs)}`
+      `hims_app must hold EXECUTE on exactly 31 SECURITY DEFINER helpers (incl. evaluate_platform_feature_gate ONLY), got ${JSON.stringify(appFuncs)}`
     );
     assert(readerFuncs.length === 0, `hims_audit_reader must hold zero function grants: ${JSON.stringify(readerFuncs)}`);
     assert(publicSchema.length === 1, "Failed reading schema privileges");
@@ -361,13 +394,79 @@ async function main() {
     assert(sequencePrivs.length >= 21, `Expected >= 21 runtime sequences (AuditLog_seq_seq + uhid/bill 2026..2035), found ${sequencePrivs.length}`);
     for (const seq of sequencePrivs) {
       assert(!seq.public_usage && !seq.public_update, `PUBLIC must not hold privileges on sequence ${seq.sequencename}`);
-      assert(seq.app_usage && seq.app_select, `hims_app must have USAGE + SELECT on sequence ${seq.sequencename}`);
-      assert(!seq.app_update, `hims_app must NOT have UPDATE (setval) on sequence ${seq.sequencename}`);
+      if (seq.sequencename === "PlatformAuditEvent_seq_seq") {
+        assert(!seq.app_usage && !seq.app_select && !seq.app_update, `hims_app must NOT access ${seq.sequencename}`);
+      } else {
+        assert(seq.app_usage && seq.app_select, `hims_app must have USAGE + SELECT on sequence ${seq.sequencename}`);
+        assert(!seq.app_update, `hims_app must NOT have UPDATE (setval) on sequence ${seq.sequencename}`);
+      }
       assert(!seq.reader_usage && !seq.reader_select, `hims_audit_reader must not access sequence ${seq.sequencename}`);
     }
 
+    const requirePlatformRole = process.argv.includes("--require-platform-role");
+    const hasPlatformRole = roles.some((r) => r.rolname === "hims_platform");
+    assert(!requirePlatformRole || hasPlatformRole, "Required role hims_platform is missing");
+    if (hasPlatformRole) {
+      for (const seq of sequencePrivs) {
+        if (seq.sequencename === "PlatformAuditEvent_seq_seq") {
+          assert(seq.plat_usage && seq.plat_select && !seq.plat_update, `hims_platform must have USAGE+SELECT (no UPDATE) on ${seq.sequencename}`);
+        } else {
+          assert(!seq.plat_usage && !seq.plat_select && !seq.plat_update, `hims_platform must NOT access hospital sequence ${seq.sequencename}`);
+        }
+      }
+      const platMap = actualByGrantee.get("hims_platform") ?? new Map<string, string[]>();
+      for (const [table, expected] of Object.entries(EXPECTED_PLATFORM_GRANTS)) {
+        const actual = [...(platMap.get(table) ?? [])].sort();
+        assert(
+          JSON.stringify(actual) === JSON.stringify(expected),
+          `hims_platform grant mismatch on "${table}": expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`
+        );
+      }
+      for (const table of platMap.keys()) {
+        assert(table in EXPECTED_PLATFORM_GRANTS, `Unexpected hospital/foreign table grant for hims_platform on "${table}"`);
+      }
+
+      const [platFuncs, platSchema] = await Promise.all([
+        prisma.$queryRaw<Array<{ routine_name: string }>>`
+          SELECT routine_name::text AS routine_name
+          FROM information_schema.routine_privileges
+          WHERE routine_schema = 'public' AND grantee = 'hims_platform'
+          ORDER BY routine_name
+        `,
+        prisma.$queryRaw<Array<{ plat_usage: boolean; plat_create: boolean }>>`
+          SELECT
+            has_schema_privilege('hims_platform', 'public', 'USAGE') AS plat_usage,
+            has_schema_privilege('hims_platform', 'public', 'CREATE') AS plat_create
+        `,
+      ]);
+      const expectedPlatFuncs = [
+        "consume_platform_mfa_challenge_recovery",
+        "consume_platform_mfa_challenge_totp",
+        "consume_platform_passkey_login",
+        "create_platform_mfa_challenge",
+        "evaluate_platform_feature_gate",
+        "is_active_platform_principal",
+        "is_platform_owner",
+        "lookup_platform_owner_by_email",
+        "platform_owner_verify_step_up_totp",
+        "read_platform_session_by_hash",
+        "record_platform_anonymous_audit",
+        "record_platform_owner_auth_failure",
+        "reserve_platform_mfa_challenge_attempt",
+        "reserve_platform_passkey_challenge",
+      ].join(",");
+      assert(
+        platFuncs.map((f) => f.routine_name).join(",") === expectedPlatFuncs,
+        `hims_platform must hold EXECUTE on exactly 14 platform RPCs, got ${JSON.stringify(platFuncs)}`
+      );
+      assert(
+        platSchema.length === 1 && platSchema[0].plat_usage && !platSchema[0].plat_create,
+        "hims_platform must have USAGE only (no CREATE) on schema public"
+      );
+    }
+
     console.log(
-      `PRIVILEGES OK: hims_app (33 operational/tenant tables; 17 append-only; 2 deletable; 6 zero-grant incl. auth/MFA, AuditChainState & _prisma_migrations; ${sequencePrivs.length} USAGE-only sequences; 29 SECURITY DEFINER helpers) & hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
+      `PRIVILEGES OK: hims_app (0 Platform* table grants; 31 SECURITY DEFINER helpers incl. evaluate_platform_feature_gate ONLY), hims_platform (${hasPlatformRole ? "6 non-clinical Platform* tables; 0 hospital grants" : "absent"}), and hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
     );
   } finally {
     await prisma.$disconnect();

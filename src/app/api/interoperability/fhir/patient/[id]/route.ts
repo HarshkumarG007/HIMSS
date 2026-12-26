@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { requirePermission } from "@/lib/auth";
+import { assertHospitalFeatureEnabled } from "@/lib/platform-security/runtime-gate";
 import { handleApiError } from "@/lib/api-response";
 import {
   FHIR_LEGAL_NOTICE_VALUE,
@@ -19,6 +20,7 @@ export async function GET(
 ) {
   try {
     const actor = await requirePermission("hic:fhir_export");
+    await assertHospitalFeatureEnabled("abdm_fhir_interoperability", { organizationId: actor.organizationId, actorRole: actor.role });
     const { id } = await context.params;
     if (!isValidTenantId(id)) {
       throw badRequest("Invalid patient identifier");
