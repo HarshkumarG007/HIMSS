@@ -99,3 +99,98 @@ export function computeAvgStayHours(
   const avg = hours.reduce((acc, v) => acc + v, 0) / hours.length;
   return Math.round(avg * 10) / 10;
 }
+
+/**
+ * OWASP-aligned CSV cell sanitizer preventing spreadsheet formula injection
+ * (`=`, `+`, `-`, `@`, `\t`, `\r`, optionally preceded by whitespace) with RFC 4180 quoting.
+ */
+export function neutralizeCsvCell(value: string | number | boolean | null | undefined): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? String(value) : "";
+  }
+  if (typeof value === "boolean") {
+    return value ? "true" : "false";
+  }
+  let text = value;
+  if (/^[\s]*[=+\-@\t\r]/.test(text)) {
+    text = `'${text}`;
+  }
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+export interface OperationsIntelligenceCsvInput {
+  windowDays: number;
+  generatedAt: string;
+  waitTime: WaitTimeStats;
+  appointments: {
+    total: number;
+    completed: number;
+    cancelled: number;
+    noShowTokens: number;
+    completionRatePct: number | null;
+    noShowRatePct: number | null;
+  };
+  beds: {
+    occupiedBeds: number;
+    totalBeds: number;
+    occupancyRatePct: number | null;
+  };
+  avgLengthOfStayHours: number | null;
+  receivablesAgingPaise: AgingBucketsPaise;
+  stalledReferralsCount: number;
+  doctorUtilization: ReadonlyArray<{
+    doctorId: string;
+    name: string;
+    department: string;
+    scheduledCount: number;
+    completedCount: number;
+    completionRatePct: number | null;
+  }>;
+}
+
+/** Formats zero-PHI tenant operational aggregates as a formula-safe UTF-8 CSV. */
+export function formatOperationsIntelligenceCsv(
+  data: OperationsIntelligenceCsvInput
+): string {
+  const rows: Array<Array<string | number | null>> = [
+    ["section", "metric", "value", "unit_or_notes"],
+    ["meta", "disclaimer", "HospitalOS DEMO - zero-PHI synthetic aggregates; unvalidated for financial/clinical decisions", "REALITY-FIRST"],
+    ["meta", "window_days", data.windowDays, "days"],
+    ["meta", "generated_at", data.generatedAt, "ISO-8601"],
+    ["wait_time", "sample_count", data.waitTime.sampleCount, "tokens"],
+    ["wait_time", "avg_minutes", data.waitTime.avgMinutes, "minutes"],
+    ["wait_time", "p90_minutes", data.waitTime.p90Minutes, "minutes"],
+    ["appointments", "total", data.appointments.total, "count"],
+    ["appointments", "completed", data.appointments.completed, "count"],
+    ["appointments", "cancelled", data.appointments.cancelled, "count"],
+    ["appointments", "no_show_tokens", data.appointments.noShowTokens, "count"],
+    ["appointments", "completion_rate_pct", data.appointments.completionRatePct, "percent"],
+    ["appointments", "no_show_rate_pct", data.appointments.noShowRatePct, "percent"],
+    ["beds", "occupied", data.beds.occupiedBeds, "beds"],
+    ["beds", "total", data.beds.totalBeds, "beds"],
+    ["beds", "occupancy_rate_pct", data.beds.occupancyRatePct, "percent"],
+    ["stays", "avg_length_of_stay_hours", data.avgLengthOfStayHours, "hours"],
+    ["referrals", "stalled_over_24h", data.stalledReferralsCount, "count"],
+    ["receivables_paise", "open_bill_count", data.receivablesAgingPaise.openBillCount, "bills"],
+    ["receivables_paise", "current_0_30", data.receivablesAgingPaise.current0To30Paise, "paise"],
+    ["receivables_paise", "days_31_60", data.receivablesAgingPaise.days31To60Paise, "paise"],
+    ["receivables_paise", "days_61_90", data.receivablesAgingPaise.days61To90Paise, "paise"],
+    ["receivables_paise", "over_90_days", data.receivablesAgingPaise.over90DaysPaise, "paise"],
+    ["receivables_paise", "total_outstanding", data.receivablesAgingPaise.totalOutstandingPaise, "paise"],
+  ];
+
+  for (const d of data.doctorUtilization) {
+    rows.push([
+      "doctor_utilization",
+      `${d.name} (${d.department})`,
+      d.completionRatePct,
+      `${d.completedCount}/${d.scheduledCount} completed`,
+    ]);
+  }
+
+  return `${rows.map((row) => row.map((cell) => neutralizeCsvCell(cell)).join(",")).join("\r\n")}\r\n`;
+}
