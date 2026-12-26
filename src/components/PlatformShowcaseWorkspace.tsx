@@ -228,8 +228,8 @@ export function PlatformShowcaseWorkspace() {
         ))}
       </div>
 
-      <section className="grid gap-4 lg:grid-cols-5">
-        <article className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 text-xs shadow-sm lg:col-span-2">
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+        <article className="min-w-0 space-y-3 break-words rounded-xl border border-slate-200 bg-white p-5 text-xs shadow-sm lg:col-span-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="rounded bg-slate-900 px-2 py-0.5 font-mono text-[10px] font-bold text-white">
               {activeModule.gapId}
@@ -262,9 +262,9 @@ export function PlatformShowcaseWorkspace() {
           </div>
         </article>
 
-        <article className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-3">
+        <article className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+            <h3 className="flex min-w-0 flex-wrap items-center gap-1.5 [overflow-wrap:anywhere] text-sm font-semibold text-slate-900">
               <ShieldCheck className="h-4 w-4 text-teal-700" aria-hidden="true" />
               Interactive Deterministic Engine ({activeModule.stageLabel})
             </h3>
@@ -292,9 +292,11 @@ export function PlatformShowcaseWorkspace() {
 
           {activeKey === "lis" && (
             <div className="space-y-2 text-xs">
-              <label className="block font-medium text-slate-700">
+              <label htmlFor="hl7-oru-input" className="block font-medium text-slate-700">
                 Synthetic HL7 v2 ORU^R01 Message (Read-Only Preview Parser)
                 <textarea
+                  id="hl7-oru-input"
+                  name="hl7Message"
                   value={hl7Draft}
                   onChange={(e) => setHl7Draft(e.target.value)}
                   rows={5}
@@ -360,7 +362,7 @@ export function PlatformShowcaseWorkspace() {
             </div>
           )}
 
-          <pre className="max-h-96 overflow-auto rounded-xl border border-slate-200 bg-slate-950 p-4 text-[11px] text-emerald-200">
+          <pre className="max-h-96 w-full min-w-0 max-w-full overflow-auto rounded-xl border border-slate-200 bg-slate-950 p-4 text-[11px] text-emerald-200">
             {simResult
               ? JSON.stringify(simResult, null, 2)
               : "// Click a preset or Run Simulation to execute the deterministic pitch engine."}

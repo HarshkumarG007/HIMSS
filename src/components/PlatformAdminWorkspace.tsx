@@ -648,6 +648,9 @@ export function PlatformAdminWorkspace() {
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <input
+              id="plat-step-up-totp"
+              name="stepUpCode"
+              aria-label="Step-up 6-digit TOTP code"
               value={stepUpCode}
               onChange={(e) => setStepUpCode(e.target.value)}
               placeholder="6-digit TOTP"
@@ -659,6 +662,9 @@ export function PlatformAdminWorkspace() {
             </button>
           </div>
           <input
+            id="plat-change-reason"
+            name="reason"
+            aria-label="Mandatory change justification"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder="Mandatory change justification (>=5 chars)"
@@ -786,6 +792,8 @@ export function PlatformAdminWorkspace() {
               </p>
               <div className="grid gap-2 sm:grid-cols-2">
                 <select
+                  id="plat-approval-action-type"
+                  name="actionType"
                   value={reqActionType}
                   onChange={(e) =>
                     setReqActionType(
@@ -806,6 +814,8 @@ export function PlatformAdminWorkspace() {
                 </select>
                 {reqActionType !== "RELEASE_GLOBAL_LOCKDOWN" && (
                   <select
+                    id="plat-approval-feature-key"
+                    name="targetFeatureKey"
                     value={reqFeatureKey}
                     onChange={(e) => setReqFeatureKey(e.target.value)}
                     aria-label="Target feature key"
@@ -822,6 +832,9 @@ export function PlatformAdminWorkspace() {
               {(reqActionType === "ASSIGN_CLINICAL_APPROVAL_REF" ||
                 reqActionType === "ASSIGN_REGULATORY_APPROVAL_REF") && (
                 <input
+                  id="plat-approval-ref"
+                  name="approvalRef"
+                  aria-label="Signed external approval reference"
                   required
                   minLength={5}
                   value={reqApprovalRef}
@@ -833,6 +846,9 @@ export function PlatformAdminWorkspace() {
               {reqActionType === "RELEASE_GATE_ENABLE_PROD" && (
                 <div className="grid gap-2 sm:grid-cols-3">
                   <input
+                    id="plat-approval-allowed-orgs"
+                    name="allowedOrgIds"
+                    aria-label="Allowed organization IDs"
                     required
                     value={reqAllowedOrgs}
                     onChange={(e) => setReqAllowedOrgs(e.target.value)}
@@ -840,6 +856,9 @@ export function PlatformAdminWorkspace() {
                     className="rounded border border-slate-300 bg-white px-2 py-1.5"
                   />
                   <input
+                    id="plat-approval-allowed-roles"
+                    name="allowedRoles"
+                    aria-label="Allowed roles"
                     required
                     value={reqAllowedRoles}
                     onChange={(e) => setReqAllowedRoles(e.target.value)}
@@ -847,6 +866,9 @@ export function PlatformAdminWorkspace() {
                     className="rounded border border-slate-300 bg-white px-2 py-1.5"
                   />
                   <input
+                    id="plat-approval-expiry-days"
+                    name="reviewDays"
+                    aria-label="Review expiry days"
                     required
                     type="number"
                     min={1}
