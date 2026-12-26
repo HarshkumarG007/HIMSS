@@ -260,6 +260,37 @@ def run() -> None:
                 "Missing Referrer-Policy: no-referrer on shared-record redeem response",
             )
 
+            # 1c. Platform Control Plane & Owner-Only Pitch Showcase locked-state check
+            log("1c. Checking locked /platform-admin & /platform-admin/showcase across viewports...")
+            for p_route in ["/platform-admin", "/platform-admin/showcase"]:
+                for width, height in VIEWPORTS:
+                    page.set_viewport_size({"width": width, "height": height})
+                    presp = page.goto(f"{BASE_URL}{p_route}", wait_until="domcontentloaded")
+                    assert_true(presp is not None and presp.status == 200, f"Expected 200 for {p_route}")
+                    assert_true(
+                        "no-store" in (presp.headers.get("cache-control") or ""),
+                        f"Missing no-store header on {p_route}",
+                    )
+                    assert_true(
+                        (presp.headers.get("referrer-policy") or "") == "no-referrer",
+                        f"Missing no-referrer header on {p_route}",
+                    )
+                    assert_true(
+                        "noindex" in (presp.headers.get("x-robots-tag") or ""),
+                        f"Missing noindex header on {p_route}",
+                    )
+                    wait_settled(page)
+                    ov = page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
+                    assert_true(ov <= 1, f"[{p_route} @ {width}px] horizontal overflow +{ov}px")
+            sc_get = context.request.get(f"{BASE_URL}/api/platform/showcase", headers=api_headers())
+            assert_true(sc_get.status == 401, f"Expected 401 for unauth /api/platform/showcase, got {sc_get.status}")
+            sc_post = context.request.post(
+                f"{BASE_URL}/api/platform/showcase/emar",
+                headers=api_headers(),
+                data={},
+            )
+            assert_true(sc_post.status == 401, f"Expected 401 for unauth /api/platform/showcase/emar, got {sc_post.status}")
+
             # 2. ADMIN sweep across 13 routes + seed synthetic LabTest & CareConsent fixtures
             log("2. Signing in as ADMIN and sweeping 13 routes across 375/768/1280px...")
             sign_in(page, "admin@hims.demo", DEMO_ADMIN_PASSWORD)
