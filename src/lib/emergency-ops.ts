@@ -67,7 +67,17 @@ export interface ActionBoardItem {
   uncertaintyNote: string;
   recommendedHumanAction: string;
   ownerDepartment: string;
+  drillDownHref: string;
 }
+
+export const ACTION_BOARD_DRILL_DOWNS: Record<ActionBoardItem["category"], string> = {
+  CLINICAL_SAFETY: "/continuity",
+  EMERGENCY_TRANSFER: "/operations",
+  BED_TURNAROUND: "/wards",
+  CARE_CONTINUITY: "/follow-ups",
+  PHARMACY_SUPPLY: "/pharmacy",
+  DIAGNOSTICS: "/lab",
+};
 
 export interface ActionBoardCountsInput {
   criticalOpenAlerts: number;
@@ -104,6 +114,7 @@ export function buildProactiveActionBoard(input: ActionBoardCountsInput): {
       uncertaintyNote: "Exact row count; does not assess clinical severity beyond logged alert rules.",
       recommendedHumanAction: "Assign clinician owner and review/acknowledge with >=5-char clinical note immediately.",
       ownerDepartment: "Medical / Nursing Safety Lead",
+      drillDownHref: ACTION_BOARD_DRILL_DOWNS.CLINICAL_SAFETY,
     });
   }
 
@@ -120,6 +131,7 @@ export function buildProactiveActionBoard(input: ActionBoardCountsInput): {
       uncertaintyNote: "Coordination log only; does not reflect live ambulance GPS or 108/112 dispatch status.",
       recommendedHumanAction: "Confirm receiving bed/specialist readiness and record transfer acknowledgement.",
       ownerDepartment: "Emergency / Casualty Desk",
+      drillDownHref: ACTION_BOARD_DRILL_DOWNS.EMERGENCY_TRANSFER,
     });
   }
 
@@ -139,6 +151,7 @@ export function buildProactiveActionBoard(input: ActionBoardCountsInput): {
           : "No completed CLEANING -> AVAILABLE turnaround timestamps recorded yet.",
       recommendedHumanAction: "Prioritize housekeeping turnover on high-demand wards before updating status to AVAILABLE.",
       ownerDepartment: "Housekeeping / Ward Operations",
+      drillDownHref: ACTION_BOARD_DRILL_DOWNS.BED_TURNAROUND,
     });
   }
 
@@ -155,6 +168,7 @@ export function buildProactiveActionBoard(input: ActionBoardCountsInput): {
       uncertaintyNote: "Reflects referral record age; offline follow-ups not logged in system will appear open.",
       recommendedHumanAction: "Contact receiving specialty unit to schedule or close with audited reason.",
       ownerDepartment: "Care Coordination / Reception",
+      drillDownHref: ACTION_BOARD_DRILL_DOWNS.CARE_CONTINUITY,
     });
   }
 
@@ -171,6 +185,7 @@ export function buildProactiveActionBoard(input: ActionBoardCountsInput): {
       uncertaintyNote: "Live SMS/WhatsApp reminders are disabled (DEMO_NOOP) in prototype mode.",
       recommendedHumanAction: "Review overdue list for manual desk outreach and mark booked/completed.",
       ownerDepartment: "OPD Follow-Up Desk",
+      drillDownHref: ACTION_BOARD_DRILL_DOWNS.CARE_CONTINUITY,
     });
   }
 
@@ -187,6 +202,7 @@ export function buildProactiveActionBoard(input: ActionBoardCountsInput): {
       uncertaintyNote: "Fixed <=10-unit threshold does not account for drug-specific daily consumption rates; review days-of-cover forecast.",
       recommendedHumanAction: "Verify active stock and raise Purchase Order draft if reorder level is breached.",
       ownerDepartment: "Pharmacy & Stores",
+      drillDownHref: ACTION_BOARD_DRILL_DOWNS.PHARMACY_SUPPLY,
     });
   }
 
@@ -203,6 +219,7 @@ export function buildProactiveActionBoard(input: ActionBoardCountsInput): {
       uncertaintyNote: "Count includes routine and STAT orders; check /lab queue for priority stratification.",
       recommendedHumanAction: "Prioritize STAT/urgent accessions and verify resulting turnaround times.",
       ownerDepartment: "Laboratory (LIS)",
+      drillDownHref: ACTION_BOARD_DRILL_DOWNS.DIAGNOSTICS,
     });
   }
 

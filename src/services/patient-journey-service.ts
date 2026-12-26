@@ -4,26 +4,97 @@ import { assertPermission, isClinicalTextRedactedRole, type AuthenticatedUser } 
 import { requireTenantContext } from "@/lib/tenant";
 import { assertDoctorPatientCareRelationship } from "./clinical-safety-service";
 
+export const JOURNEY_STAGES = [
+  "REGISTRATION",
+  "ALLERGY",
+  "CONDITION",
+  "ACTIVE_MEDICATION",
+  "APPOINTMENT",
+  "QUEUE_TOKEN",
+  "VITALS",
+  "CONSULTATION",
+  "PHARMACY",
+  "LAB",
+  "DOCUMENT",
+  "ADMISSION",
+  "ICU_FLOWSHEET",
+  "IMMUNIZATION",
+  "FOLLOW_UP",
+  "BILLING",
+  "DISCHARGE",
+] as const;
+
+export type JourneyStage = (typeof JOURNEY_STAGES)[number];
+
 export interface JourneyEvent {
   id: string;
-  stage:
-    | "REGISTRATION"
-    | "APPOINTMENT"
-    | "QUEUE_TOKEN"
-    | "VITALS"
-    | "CONSULTATION"
-    | "PHARMACY"
-    | "LAB"
-    | "ADMISSION"
-    | "ICU_FLOWSHEET"
-    | "IMMUNIZATION"
-    | "FOLLOW_UP"
-    | "BILLING"
-    | "DISCHARGE";
+  stage: JourneyStage;
   occurredAt: string;
   title: string;
   status: string;
   summary: string;
+}
+
+export interface JourneyQueryOptions {
+  stages?: readonly JourneyStage[];
+  from?: Date;
+  to?: Date;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}
+
+const CLINICAL_REDACTED_STAGES: readonly JourneyStage[] = [
+  "ALLERGY",
+  "CONDITION",
+  "ACTIVE_MEDICATION",
+  "CONSULTATION",
+  "PHARMACY",
+  "DOCUMENT",
+  "ICU_FLOWSHEET",
+  "IMMUNIZATION",
+];
+
+/** Pure filter & pagination helper for unified timeline events (unit-testable). */
+export function filterAndPaginateJourneyEvents(
+  allEvents: readonly JourneyEvent[],
+  options?: JourneyQueryOptions
+): {
+  totalCount: number;
+  events: JourneyEvent[];
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+} {
+  const stageSet =
+    options?.stages && options.stages.length > 0 ? new Set<JourneyStage>(options.stages) : null;
+  const fromMs = options?.from && !Number.isNaN(options.from.getTime()) ? options.from.getTime() : null;
+  const toMs = options?.to && !Number.isNaN(options.to.getTime()) ? options.to.getTime() : null;
+  const query = options?.q?.trim().toLowerCase() ?? "";
+
+  const filtered = allEvents.filter((ev) => {
+    if (stageSet && !stageSet.has(ev.stage)) return false;
+    const ts = Date.parse(ev.occurredAt);
+    if (fromMs !== null && ts < fromMs) return false;
+    if (toMs !== null && ts > toMs) return false;
+    if (query) {
+      const hay = `${ev.stage} ${ev.title} ${ev.status} ${ev.summary}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+
+  const limit = Math.min(Math.max(1, Math.floor(options?.limit ?? 50)), 100);
+  const offset = Math.max(0, Math.floor(options?.offset ?? 0));
+  const slice = filtered.slice(offset, offset + limit);
+
+  return {
+    totalCount: filtered.length,
+    events: slice,
+    limit,
+    offset,
+    hasMore: offset + slice.length < filtered.length,
+  };
 }
 
 /**
@@ -32,7 +103,8 @@ export interface JourneyEvent {
  */
 export async function getPatientJourneyTimeline(
   patientId: string,
-  actor: AuthenticatedUser
+  actor: AuthenticatedUser,
+  options?: JourneyQueryOptions
 ) {
   const verified = assertPermission(actor, "patients:read");
   const tenant = requireTenantContext(verified);
@@ -49,18 +121,46 @@ export async function getPatientJourneyTimeline(
     if (!patient) throw notFound("Patient not found in active facility");
 
     const [
+      allergies,
+      conditions,
+      activeMeds,
       appointments,
       tokens,
       vitals,
       consultations,
       dispenses,
       labOrders,
+      documents,
       admissions,
       icuEntries,
       immunizations,
       followUps,
       bills,
     ] = await Promise.all([
+      redacted
+        ? Promise.resolve([])
+        : tx.patientAllergy.findMany({
+            where: { patientId },
+            orderBy: { createdAt: "desc" },
+            take: 25,
+            select: { id: true, substance: true, reaction: true, severity: true, status: true, createdAt: true },
+          }),
+      redacted
+        ? Promise.resolve([])
+        : tx.patientCondition.findMany({
+            where: { patientId },
+            orderBy: { createdAt: "desc" },
+            take: 25,
+            select: { id: true, displayName: true, code: true, codeSystem: true, status: true, onsetDate: true, createdAt: true },
+          }),
+      redacted
+        ? Promise.resolve([])
+        : tx.activeMedication.findMany({
+            where: { patientId },
+            orderBy: { startedAt: "desc" },
+            take: 25,
+            select: { id: true, medicationName: true, dosage: true, frequency: true, status: true, startedAt: true },
+          }),
       tx.appointment.findMany({
         where: { patientId },
         orderBy: { scheduledAt: "desc" },
@@ -101,6 +201,14 @@ export async function getPatientJourneyTimeline(
         take: 20,
         select: { id: true, accessionNumber: true, status: true, hasCriticalResult: true, createdAt: true, test: { select: { name: true } } },
       }),
+      redacted
+        ? Promise.resolve([])
+        : tx.patientDocument.findMany({
+            where: { patientId },
+            orderBy: { createdAt: "desc" },
+            take: 20,
+            select: { id: true, category: true, title: true, version: true, storageDriver: true, createdAt: true },
+          }),
       tx.admission.findMany({
         where: { patientId },
         orderBy: { admissionAt: "desc" },
@@ -156,6 +264,36 @@ export async function getPatientJourneyTimeline(
       },
     ];
 
+    for (const al of allergies) {
+      events.push({
+        id: `alg-${al.id}`,
+        stage: "ALLERGY",
+        occurredAt: al.createdAt.toISOString(),
+        title: `Allergy · ${al.substance}`,
+        status: al.status === "ACTIVE" ? al.severity : al.status,
+        summary: `Reaction: ${al.reaction}`,
+      });
+    }
+    for (const cond of conditions) {
+      events.push({
+        id: `cnd-${cond.id}`,
+        stage: "CONDITION",
+        occurredAt: (cond.onsetDate ?? cond.createdAt).toISOString(),
+        title: `Condition · ${cond.displayName}`,
+        status: cond.status,
+        summary: cond.code ? `${cond.codeSystem} ${cond.code}` : cond.codeSystem,
+      });
+    }
+    for (const med of activeMeds) {
+      events.push({
+        id: `med-${med.id}`,
+        stage: "ACTIVE_MEDICATION",
+        occurredAt: med.startedAt.toISOString(),
+        title: `Medication · ${med.medicationName}`,
+        status: med.status,
+        summary: `${med.dosage} · ${med.frequency}`,
+      });
+    }
     for (const a of appointments) {
       events.push({
         id: `appt-${a.id}`,
@@ -214,6 +352,16 @@ export async function getPatientJourneyTimeline(
         title: `Lab · ${l.test.name}`,
         status: l.hasCriticalResult ? "CRITICAL" : l.status,
         summary: `Accession ${l.accessionNumber}`,
+      });
+    }
+    for (const doc of documents) {
+      events.push({
+        id: `doc-${doc.id}`,
+        stage: "DOCUMENT",
+        occurredAt: doc.createdAt.toISOString(),
+        title: `Document · ${doc.title} (v${doc.version})`,
+        status: doc.category,
+        summary: `Storage: ${doc.storageDriver}`,
       });
     }
     for (const adm of admissions) {
@@ -279,12 +427,25 @@ export async function getPatientJourneyTimeline(
 
     events.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
 
+    const redactedCategories: JourneyStage[] = [
+      ...(redacted ? CLINICAL_REDACTED_STAGES : []),
+      ...(isDoctor ? (["BILLING"] as const) : []),
+    ];
+    const paged = filterAndPaginateJourneyEvents(events, options);
+    const availableStages = JOURNEY_STAGES.filter((s) => !redactedCategories.includes(s));
+
     return {
       patient: { id: patient.id, uhid: patient.uhid, fullName: patient.fullName },
       clinicalRedacted: redacted,
+      redactedCategories,
       mentalHealthNotesExcluded: true,
-      eventCount: events.length,
-      events,
+      availableStages,
+      totalCount: paged.totalCount,
+      eventCount: paged.events.length,
+      limit: paged.limit,
+      offset: paged.offset,
+      hasMore: paged.hasMore,
+      events: paged.events,
     };
   });
 }

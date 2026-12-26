@@ -17,6 +17,90 @@ import {
 export const ALLOWED_FIELD_DRAFT_KINDS = ["INTAKE_NOTE", "VITALS_DRAFT"] as const;
 export type AllowedFieldDraftKind = (typeof ALLOWED_FIELD_DRAFT_KINDS)[number];
 
+/** Maximum automatic retry attempts before requiring manual operator review. */
+export const MAX_AUTO_RETRY_ATTEMPTS = 6;
+const BASE_RETRY_BACKOFF_MS = 5_000;
+const MAX_RETRY_BACKOFF_MS = 5 * 60_000;
+
+/**
+ * Safety-critical workflows STRICTLY BLOCKED from offline writes under ADR-033.
+ * Never queue these in IndexedDB — require live authoritative PostgreSQL 18 transactions.
+ */
+export const BLOCKED_OFFLINE_WORKFLOWS = [
+  "Medication prescribing, dispensing & eMAR ADMINISTERED entries",
+  "Bed allocation, transfer & discharge finality",
+  "Billing, payments, refunds & idempotency ledgers",
+  "MentalHealthNote (MHCA 2017) clinical records",
+  "Critical lab result acknowledgement & recall overrides",
+] as const;
+
+export interface VaultHealthSummary {
+  pendingCount: number;
+  retryingCount: number;
+  exhaustedCount: number;
+  oldestPendingIso: string | null;
+  nextRetryAtIso: string | null;
+  maxAttemptsReached: boolean;
+}
+
+/**
+ * Deterministic capped exponential backoff (5s -> 10s -> 20s -> ... -> 5m cap).
+ * Returns 0 when no failed attempts have occurred yet.
+ */
+export function computeRetryBackoffMs(attempts: number): number {
+  if (!Number.isFinite(attempts) || attempts <= 0) return 0;
+  const clamped = Math.min(Math.floor(attempts) - 1, 10);
+  return Math.min(BASE_RETRY_BACKOFF_MS * 2 ** clamped, MAX_RETRY_BACKOFF_MS);
+}
+
+/** Pure health summary derived strictly from metadata (zero plaintext / PHI). */
+export function summarizeVaultHealth(
+  records: ReadonlyArray<Pick<EncryptedVaultRecord, "createdAtIso" | "attempts">>,
+  nowMs: number = Date.now()
+): VaultHealthSummary {
+  if (records.length === 0) {
+    return {
+      pendingCount: 0,
+      retryingCount: 0,
+      exhaustedCount: 0,
+      oldestPendingIso: null,
+      nextRetryAtIso: null,
+      maxAttemptsReached: false,
+    };
+  }
+
+  let retryingCount = 0;
+  let exhaustedCount = 0;
+  let oldestPendingIso: string | null = null;
+  let soonestDelayMs: number | null = null;
+
+  for (const r of records) {
+    if (!oldestPendingIso || r.createdAtIso.localeCompare(oldestPendingIso) < 0) {
+      oldestPendingIso = r.createdAtIso;
+    }
+    if (r.attempts > 0) {
+      retryingCount += 1;
+      if (r.attempts >= MAX_AUTO_RETRY_ATTEMPTS) {
+        exhaustedCount += 1;
+      } else {
+        const delay = computeRetryBackoffMs(r.attempts);
+        if (soonestDelayMs === null || delay < soonestDelayMs) {
+          soonestDelayMs = delay;
+        }
+      }
+    }
+  }
+
+  return {
+    pendingCount: records.length,
+    retryingCount,
+    exhaustedCount,
+    oldestPendingIso,
+    nextRetryAtIso: soonestDelayMs !== null ? new Date(nowMs + soonestDelayMs).toISOString() : null,
+    maxAttemptsReached: exhaustedCount > 0,
+  };
+}
+
 const DB_NAME = "hospitalos_demo_field_vault_v1";
 const STORE_NAME = "encrypted_drafts";
 const DB_VERSION = 1;

@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import { AlertOctagon, Info, ShieldAlert } from "lucide-react";
+import { AlertOctagon, ArrowUpRight, Info, ShieldAlert } from "lucide-react";
 import { apiFetch } from "@/lib/client-api";
 import { StatusBadge } from "./StatusBadge";
 
@@ -17,6 +18,7 @@ interface ActionItem {
   uncertaintyNote: string;
   recommendedHumanAction: string;
   ownerDepartment: string;
+  drillDownHref?: string;
 }
 
 export function ActionBoardPanel() {
@@ -46,7 +48,7 @@ export function ActionBoardPanel() {
           Proactive Hospital Action Board ({totalActionable} actionable · Zero-PHI)
         </h2>
         <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
-          Source + Uncertainty + Human Owner
+          Source + Uncertainty + Human Owner · No Autonomous Writes
         </span>
       </div>
       {disclaimer && <p className="mt-1 text-xs text-slate-500">{disclaimer}</p>}
@@ -73,7 +75,18 @@ export function ActionBoardPanel() {
               <p className="mt-1 text-slate-600"><strong>Owner:</strong> {item.ownerDepartment} · <strong>Confidence:</strong> {item.confidenceBand}</p>
               <p className="mt-0.5 text-slate-500"><strong>Source:</strong> {item.dataSource}</p>
               <p className="mt-0.5 text-slate-500"><strong>Uncertainty:</strong> {item.uncertaintyNote}</p>
-              <p className="mt-0.5 font-mono text-[10px] text-slate-400">Observed: {item.observedAt}</p>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="font-mono text-[10px] text-slate-400">Observed: {item.observedAt}</p>
+                {item.drillDownHref && (
+                  <Link
+                    href={item.drillDownHref}
+                    className="inline-flex items-center gap-1 rounded border border-teal-700 px-2 py-0.5 text-[11px] font-medium text-teal-800 hover:bg-teal-50"
+                  >
+                    Open Workspace
+                    <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                  </Link>
+                )}
+              </div>
             </article>
           ))}
         </div>
