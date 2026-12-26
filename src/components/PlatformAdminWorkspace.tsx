@@ -89,6 +89,17 @@ export function PlatformAdminWorkspace() {
   const [recoveryCode, setRecoveryCode] = useState("");
   const [stepUpCode, setStepUpCode] = useState("");
   const [reason, setReason] = useState("Controlled governance review action");
+  const [reqActionType, setReqActionType] = useState<
+    | "RELEASE_GLOBAL_LOCKDOWN"
+    | "ASSIGN_CLINICAL_APPROVAL_REF"
+    | "ASSIGN_REGULATORY_APPROVAL_REF"
+    | "RELEASE_GATE_ENABLE_PROD"
+  >("ASSIGN_CLINICAL_APPROVAL_REF");
+  const [reqFeatureKey, setReqFeatureKey] = useState("digital_nursing_emar");
+  const [reqApprovalRef, setReqApprovalRef] = useState("");
+  const [reqAllowedOrgs, setReqAllowedOrgs] = useState("");
+  const [reqAllowedRoles, setReqAllowedRoles] = useState("DOCTOR,NURSE");
+  const [reqExpiryDays, setReqExpiryDays] = useState("30");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -300,6 +311,61 @@ export function PlatformAdminWorkspace() {
       return;
     }
     setNotice("Session revoked.");
+    await loadOverview();
+  }
+
+  async function submitDualApprovalRequest(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    let body: Record<string, unknown>;
+    if (reqActionType === "RELEASE_GLOBAL_LOCKDOWN") {
+      body = { actionType: reqActionType, payloadJson: {}, reason, expiresInHours: 24 };
+    } else if (
+      reqActionType === "ASSIGN_CLINICAL_APPROVAL_REF" ||
+      reqActionType === "ASSIGN_REGULATORY_APPROVAL_REF"
+    ) {
+      body = {
+        actionType: reqActionType,
+        targetFeatureKey: reqFeatureKey,
+        payloadJson: { approvalRef: reqApprovalRef.trim() },
+        reason,
+        expiresInHours: 24,
+      };
+    } else {
+      const days = Math.max(1, Math.min(90, Number(reqExpiryDays) || 30));
+      const allowedOrgIds = reqAllowedOrgs
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const allowedRoles = reqAllowedRoles
+        .split(",")
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean);
+      body = {
+        actionType: reqActionType,
+        targetFeatureKey: reqFeatureKey,
+        payloadJson: {
+          reviewExpiresAt: new Date(Date.now() + days * 86_400_000).toISOString(),
+          allowedOrgIds,
+          allowedRoles,
+        },
+        reason,
+        expiresInHours: 24,
+      };
+    }
+    const res = await fetch("/api/platform/approvals", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError(json?.error?.message ?? "Failed to create dual-approval request.");
+      return;
+    }
+    setNotice(`Dual-approval request created (${reqActionType}) — awaiting PLATFORM_SECURITY_APPROVER.`);
+    setReqApprovalRef("");
     await loadOverview();
   }
 
@@ -710,6 +776,96 @@ export function PlatformAdminWorkspace() {
           <h2 className="mb-2 text-sm font-bold text-slate-900">
             Dual-Approval Queue (Requester ≠ Approver Enforced in PostgreSQL)
           </h2>
+          {overview.principal.role === "PLATFORM_OWNER" && (
+            <form
+              onSubmit={(e) => void submitDualApprovalRequest(e)}
+              className="mb-3 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs"
+            >
+              <p className="font-semibold text-slate-800">
+                Request Privileged Change (Requires Independent PLATFORM_SECURITY_APPROVER)
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <select
+                  value={reqActionType}
+                  onChange={(e) =>
+                    setReqActionType(
+                      e.target.value as
+                        | "RELEASE_GLOBAL_LOCKDOWN"
+                        | "ASSIGN_CLINICAL_APPROVAL_REF"
+                        | "ASSIGN_REGULATORY_APPROVAL_REF"
+                        | "RELEASE_GATE_ENABLE_PROD"
+                    )
+                  }
+                  aria-label="Approval action type"
+                  className="rounded border border-slate-300 bg-white px-2 py-1.5"
+                >
+                  <option value="ASSIGN_CLINICAL_APPROVAL_REF">ASSIGN_CLINICAL_APPROVAL_REF</option>
+                  <option value="ASSIGN_REGULATORY_APPROVAL_REF">ASSIGN_REGULATORY_APPROVAL_REF</option>
+                  <option value="RELEASE_GATE_ENABLE_PROD">RELEASE_GATE_ENABLE_PROD</option>
+                  <option value="RELEASE_GLOBAL_LOCKDOWN">RELEASE_GLOBAL_LOCKDOWN</option>
+                </select>
+                {reqActionType !== "RELEASE_GLOBAL_LOCKDOWN" && (
+                  <select
+                    value={reqFeatureKey}
+                    onChange={(e) => setReqFeatureKey(e.target.value)}
+                    aria-label="Target feature key"
+                    className="rounded border border-slate-300 bg-white px-2 py-1.5"
+                  >
+                    {overview.features.map((feat) => (
+                      <option key={feat.featureKey} value={feat.featureKey}>
+                        {feat.featureKey}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              {(reqActionType === "ASSIGN_CLINICAL_APPROVAL_REF" ||
+                reqActionType === "ASSIGN_REGULATORY_APPROVAL_REF") && (
+                <input
+                  required
+                  minLength={5}
+                  value={reqApprovalRef}
+                  onChange={(e) => setReqApprovalRef(e.target.value)}
+                  placeholder="Signed external approval ref (e.g. CH-SIGN-2026-001)"
+                  className="w-full rounded border border-slate-300 bg-white px-2 py-1.5"
+                />
+              )}
+              {reqActionType === "RELEASE_GATE_ENABLE_PROD" && (
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <input
+                    required
+                    value={reqAllowedOrgs}
+                    onChange={(e) => setReqAllowedOrgs(e.target.value)}
+                    placeholder="Allowed orgIds (comma-sep)"
+                    className="rounded border border-slate-300 bg-white px-2 py-1.5"
+                  />
+                  <input
+                    required
+                    value={reqAllowedRoles}
+                    onChange={(e) => setReqAllowedRoles(e.target.value)}
+                    placeholder="Roles (e.g. DOCTOR,NURSE)"
+                    className="rounded border border-slate-300 bg-white px-2 py-1.5"
+                  />
+                  <input
+                    required
+                    type="number"
+                    min={1}
+                    max={90}
+                    value={reqExpiryDays}
+                    onChange={(e) => setReqExpiryDays(e.target.value)}
+                    placeholder="Review days (1-90)"
+                    className="rounded border border-slate-300 bg-white px-2 py-1.5"
+                  />
+                </div>
+              )}
+              <button
+                type="submit"
+                className="rounded bg-slate-900 px-3 py-1.5 font-semibold text-white hover:bg-slate-800"
+              >
+                Submit Dual-Approval Request
+              </button>
+            </form>
+          )}
           <div className="overflow-x-auto">
             <table className="min-w-full text-left text-xs">
               <thead className="border-b border-slate-200 text-slate-600">
