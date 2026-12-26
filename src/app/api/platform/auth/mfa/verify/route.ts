@@ -23,7 +23,10 @@ export async function POST(request: NextRequest) {
       ip,
     });
     await setPlatformSessionCookie(result.jwt, request);
-    return ok({ principal: result.principal });
+    return ok({
+      principal: result.principal,
+      usedRecoveryCode: result.usedRecoveryCode,
+    });
   } catch (error) {
     return handleApiError(error);
   }

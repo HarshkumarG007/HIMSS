@@ -8,6 +8,8 @@ import {
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
+  platformPrisma: PrismaClient | undefined;
+  platformPrismaUrl: string | undefined;
 };
 
 export const prisma =
@@ -85,9 +87,34 @@ export async function withMentalHealthTransaction<T>(
 }
 
 /**
+ * Returns the dedicated non-clinical `hims_platform` PrismaClient bound to `PLATFORM_DATABASE_URL`.
+ * Fails closed in production if `PLATFORM_DATABASE_URL` is absent so platform queries never reuse
+ * the hospital `hims_app` connection pool.
+ */
+export function getPlatformPrisma(): PrismaClient {
+  const dedicatedUrl = process.env.PLATFORM_DATABASE_URL?.trim();
+  if (dedicatedUrl) {
+    if (!globalForPrisma.platformPrisma || globalForPrisma.platformPrismaUrl !== dedicatedUrl) {
+      globalForPrisma.platformPrisma = createPgPrismaClient(dedicatedUrl, {
+        log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
+      });
+      globalForPrisma.platformPrismaUrl = dedicatedUrl;
+    }
+    return globalForPrisma.platformPrisma;
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "PLATFORM_DB_MISCONFIGURED: PLATFORM_DATABASE_URL must be configured in production for the isolated platform control plane."
+    );
+  }
+  return prisma;
+}
+
+/**
  * Isolated transaction helper strictly for the non-clinical Platform Owner Control Plane.
- * Sets `app.platform_principal_id` and explicitly clears ALL hospital tenant GUCs (`''`),
- * guaranteeing PostgreSQL RLS returns 0 rows on every hospital/patient/clinical table.
+ * Uses the dedicated `hims_platform` client (`PLATFORM_DATABASE_URL`) when configured,
+ * sets `app.platform_principal_id`, and explicitly clears ALL hospital tenant GUCs (`''`).
  */
 export async function withPlatformTransaction<T>(
   principalId: string,
@@ -97,7 +124,7 @@ export async function withPlatformTransaction<T>(
     throw new Error("Valid platform principal identifier is required.");
   }
   const cleanId = principalId.trim();
-  return prisma.$transaction(
+  return getPlatformPrisma().$transaction(
     async (tx) => {
       await tx.$queryRaw`
         SELECT

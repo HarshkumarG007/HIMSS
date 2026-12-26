@@ -3667,11 +3667,36 @@ model PlatformOwner {
   updatedAt             DateTime                @updatedAt
 
   sessions              PlatformSession[]
+  mfaChallenges         PlatformMfaChallenge[]
   updatedPolicies       PlatformFeaturePolicy[]   @relation("PlatformPolicyUpdater")
   requestedApprovals    PlatformApprovalRequest[] @relation("PlatformApprovalRequester")
   decidedApprovals      PlatformApprovalRequest[] @relation("PlatformApprovalApprover")
   auditEvents           PlatformAuditEvent[]
   lockdownActivations   PlatformGlobalLockdown[]
+}
+
+model PlatformMfaChallenge {
+  id          String    @id @default(cuid())
+  tokenHash   String    @unique @db.VarChar(64)
+  principalId String
+  purpose     String    @db.VarChar(32)
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  consumedAt  DateTime?
+  expiresAt   DateTime
+  createdAt   DateTime  @default(now())
+
+  principal PlatformOwner @relation(fields: [principalId], references: [id], onDelete: Restrict)
+
+  @@index([principalId, expiresAt], map: "PlatMfaChal_principal_exp_idx")
+}
+
+model PlatformAuditChainState {
+  id           Int      @id @default(1)
+  lastSeq      BigInt   @default(0)
+  highWaterSeq BigInt   @default(0)
+  lastHash     String   @db.VarChar(64)
+  updatedAt    DateTime @updatedAt
 }
 
 model PlatformSession {
@@ -3761,6 +3786,7 @@ model PlatformAuditEvent {
   detailsJson Json                 @default("{}")
   prevHash    String               @db.VarChar(64)
   recordHash  String               @db.VarChar(64)
+  hashVersion Int                  @default(1)
   createdAt   DateTime             @default(now())
 
   principal PlatformOwner? @relation(fields: [principalId], references: [id], onDelete: SetNull)

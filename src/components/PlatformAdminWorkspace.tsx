@@ -175,7 +175,65 @@ export function PlatformAdminWorkspace() {
     setChallengeToken(null);
     setMfaCode("");
     setRecoveryCode("");
-    setNotice("Platform owner session established (30-minute max TTL).");
+    setNotice(
+      json?.data?.usedRecoveryCode
+        ? "Signed in via single-use recovery code. Prior sessions revoked; verify live TOTP step-up before privileged changes."
+        : "Platform owner session established (30-minute max TTL)."
+    );
+    await loadOverview();
+  }
+
+  async function requestLockdownReleaseApproval() {
+    setError(null);
+    setNotice(null);
+    const res = await fetch("/api/platform/approvals", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        actionType: "RELEASE_GLOBAL_LOCKDOWN",
+        payloadJson: {},
+        reason,
+        expiresInHours: 12,
+      }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      setError(json?.error?.message ?? "Failed to create approval request.");
+      return;
+    }
+    setNotice("Created dual-approval request to lift global lockdown (awaits PLATFORM_SECURITY_APPROVER).");
+    await loadOverview();
+  }
+
+  async function decideApproval(id: string, decision: "APPROVED" | "REJECTED") {
+    setError(null);
+    setNotice(null);
+    const res = await fetch(`/api/platform/approvals/${id}/decide`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision, decisionNote: reason }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      setError(json?.error?.message ?? "Approval decision denied.");
+      return;
+    }
+    setNotice(`Approval request marked ${decision}.`);
+    await loadOverview();
+  }
+
+  async function executeApproval(id: string) {
+    setError(null);
+    setNotice(null);
+    const res = await fetch(`/api/platform/approvals/${id}/execute`, {
+      method: "POST",
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      setError(json?.error?.message ?? "Approval execution denied.");
+      return;
+    }
+    setNotice(`Executed dual-approved action (${json?.data?.actionType ?? "OK"}).`);
     await loadOverview();
   }
 
@@ -460,6 +518,15 @@ export function PlatformAdminWorkspace() {
               <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" />
               Activate Global Lockdown
             </button>
+            {overview.lockdown.active && overview.principal.role === "PLATFORM_OWNER" && (
+              <button
+                type="button"
+                onClick={() => void requestLockdownReleaseApproval()}
+                className="inline-flex items-center gap-1 rounded border border-red-400 bg-white px-3 py-1.5 text-xs font-semibold text-red-900"
+              >
+                Request Release Approval
+              </button>
+            )}
           </div>
         </div>
       </section>
@@ -553,13 +620,14 @@ export function PlatformAdminWorkspace() {
                   <th className="py-1.5 pr-2">Action</th>
                   <th className="pr-2">Target</th>
                   <th className="pr-2">Status</th>
-                  <th>Requester</th>
+                  <th className="pr-2">Requester</th>
+                  <th>Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {overview.approvals.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="py-3 text-slate-500">
+                    <td colSpan={5} className="py-3 text-slate-500">
                       No pending privileged change requests.
                     </td>
                   </tr>
@@ -569,7 +637,39 @@ export function PlatformAdminWorkspace() {
                       <td className="py-1.5 pr-2 font-mono">{a.actionType}</td>
                       <td className="pr-2">{a.targetFeatureKey ?? "GLOBAL"}</td>
                       <td className="pr-2 font-semibold">{a.status}</td>
-                      <td>{a.requester.displayName}</td>
+                      <td className="pr-2">{a.requester.displayName}</td>
+                      <td className="whitespace-nowrap py-1">
+                        {a.status === "PENDING" &&
+                          overview.principal.role === "PLATFORM_SECURITY_APPROVER" &&
+                          a.requester.id !== overview.principal.id && (
+                            <div className="flex gap-1">
+                              <button
+                                type="button"
+                                onClick={() => void decideApproval(a.id, "APPROVED")}
+                                className="rounded bg-emerald-700 px-2 py-0.5 text-[11px] font-semibold text-white"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void decideApproval(a.id, "REJECTED")}
+                                className="rounded border border-red-300 px-2 py-0.5 text-[11px] text-red-700"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          )}
+                        {a.status === "APPROVED" &&
+                          overview.principal.role === "PLATFORM_OWNER" && (
+                            <button
+                              type="button"
+                              onClick={() => void executeApproval(a.id)}
+                              className="rounded bg-slate-900 px-2 py-0.5 text-[11px] font-semibold text-white"
+                            >
+                              Execute
+                            </button>
+                          )}
+                      </td>
                     </tr>
                   ))
                 )}

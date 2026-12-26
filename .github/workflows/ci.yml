@@ -77,6 +77,9 @@ jobs:
       PG_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/himss_ci
       PG_APP_TEST_DATABASE_URL: postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci
       PG_AUDIT_READER_TEST_DATABASE_URL: postgresql://hims_audit_reader:hims_audit_ci_pass@localhost:5432/himss_ci
+      PG_PLATFORM_TEST_DATABASE_URL: postgresql://hims_platform:hims_platform_ci_pass@localhost:5432/himss_ci
+      PLATFORM_DATABASE_URL: postgresql://hims_platform:hims_platform_ci_pass@localhost:5432/himss_ci
+      PLATFORM_SESSION_SECRET: ci-only-platform-jwt-secret-distinct-at-least-32-chars
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -245,13 +248,15 @@ jobs:
           npx prisma migrate deploy
           npx tsx scripts/apply-privilege-separation.ts --create-local-roles
           npx prisma db seed
+          # CI ephemeral synthetic demo DB ONLY: explicitly enable demo feature flags (migration seeds all 17 as false).
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'UPDATE "PlatformFeaturePolicy" SET "demoEnabled" = true;'
 
       - name: Build production Next.js app
         run: npm run build
 
       - name: Run Playwright browser E2E, responsive (375/768/1280) & WCAG suite against hims_app
         run: |
-          DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PHONE_HASH_SECRET="ci-only-phone-hmac-secret-at-least-32-chars" OTP_HASH_SECRET="ci-only-otp-hmac-secret-at-least-32-chars" MFA_ENCRYPTION_KEY="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" MFA_HMAC_KEY="11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff" APP_ORIGIN="http://127.0.0.1:3100" TRUSTED_IP_HEADER="x-real-ip" COOKIE_SECURE="false" ALLOW_DEMO_PASSWORD_RESET="true" NEXT_PUBLIC_ENABLE_DEMO_LOGIN="true" DEMO_BLOCK_EXTERNAL_INTEGRATIONS="true" DEMO_ADMIN_PASSWORD="CiOnly-Admin-Fixture-987!" DEMO_RECEPTION_PASSWORD="CiOnly-Reception-Fixture-987!" DEMO_DOCTOR_PASSWORD="CiOnly-Doctor-Fixture-987!" nohup npx next start -H 127.0.0.1 -p 3100 > /tmp/next-browser-e2e.log 2>&1 &
+          DATABASE_URL="postgresql://hims_app:hims_app_ci_pass@localhost:5432/himss_ci" PLATFORM_DATABASE_URL="postgresql://hims_platform:hims_platform_ci_pass@localhost:5432/himss_ci" PLATFORM_SESSION_SECRET="ci-only-platform-jwt-secret-distinct-at-least-32-chars" HOSPITALOS_GOVERNANCE_ENV="demo" PHONE_HASH_SECRET="ci-only-phone-hmac-secret-at-least-32-chars" OTP_HASH_SECRET="ci-only-otp-hmac-secret-at-least-32-chars" MFA_ENCRYPTION_KEY="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" MFA_HMAC_KEY="11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff" APP_ORIGIN="http://127.0.0.1:3100" TRUSTED_IP_HEADER="x-real-ip" COOKIE_SECURE="false" ALLOW_DEMO_PASSWORD_RESET="true" NEXT_PUBLIC_ENABLE_DEMO_LOGIN="true" DEMO_BLOCK_EXTERNAL_INTEGRATIONS="true" DEMO_ADMIN_PASSWORD="CiOnly-Admin-Fixture-987!" DEMO_RECEPTION_PASSWORD="CiOnly-Reception-Fixture-987!" DEMO_DOCTOR_PASSWORD="CiOnly-Doctor-Fixture-987!" nohup npx next start -H 127.0.0.1 -p 3100 > /tmp/next-browser-e2e.log 2>&1 &
           NEXT_PID=$!
           trap "kill $NEXT_PID || true" EXIT
           for i in $(seq 1 40); do

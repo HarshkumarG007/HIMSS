@@ -82,7 +82,7 @@ describe("OpenAPI 3.1 complete route parity", () => {
     }
   });
 
-  it("keeps static docs/openapi.yaml synced with buildOpenApiSpec() (194 paths, zero stale title)", () => {
+  it("keeps static docs/openapi.yaml synced with buildOpenApiSpec() (195 paths, zero stale title)", () => {
     const yamlPath = path.join(process.cwd(), "docs", "openapi.yaml");
     const yamlText = fs.readFileSync(yamlPath, "utf8");
     const spec = buildOpenApiSpec();

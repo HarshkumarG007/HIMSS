@@ -351,9 +351,38 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "PatDoc_sha256_hex",
   "PatDoc_mime_allowlist",
   "PatDoc_title_len",
-  "PlatAppr_no_self_approval",
+  "PlatOwner_email_lower",
+  "PlatOwner_sess_ver_pos",
+  "PlatOwner_fail_nonneg",
+  "PlatOwner_recovery_arr",
+  "PlatOwner_passkey_arr",
+  "PlatMfaChal_purpose_valid",
+  "PlatMfaChal_hash_hex",
+  "PlatMfaChal_attempts_bounds",
+  "PlatMfaChal_exp_after_created",
+  "PlatSess_hash_hex",
+  "PlatSess_exp_after_created",
+  "PlatFeat_key_format",
+  "PlatFeat_version_pos",
+  "PlatFeat_orgs_arr",
+  "PlatFeat_roles_arr",
   "PlatFeat_prod_requires_gate",
+  "PlatFeat_pilot_requires_clear_kill",
   "PlatLock_singleton",
+  "PlatLock_version_pos",
+  "PlatLock_reason_when_active",
+  "PlatAppr_action_valid",
+  "PlatAppr_no_self_approval",
+  "PlatAppr_decided_fields",
+  "PlatAppr_executed_fields",
+  "PlatAppr_reason_len",
+  "PlatAppr_exp_after_created",
+  "PlatAuditChain_singleton",
+  "PlatAuditChain_hwm_ge_last",
+  "PlatAuditChain_hash_hex",
+  "PlatAudit_prev_hex",
+  "PlatAudit_hash_hex",
+  "PlatAudit_hash_version_valid",
 ] as const;
 
 const REQUIRED_SEQUENCES = [
@@ -378,10 +407,21 @@ const REQUIRED_FUNCTIONS = [
   "resolve_kiosk_device",
   "resolve_queue_token_by_code",
   "resolve_shared_record_grant_by_hash",
+  "guard_platform_audit_chain_state",
+  "platform_audit_seal_chain",
+  "enforce_platform_approval_lifecycle",
+  "is_active_platform_principal",
+  "is_platform_owner",
   "lookup_platform_owner_by_email",
   "read_platform_session_by_hash",
   "evaluate_platform_feature_gate",
   "record_platform_anonymous_audit",
+  "record_platform_owner_auth_failure",
+  "create_platform_mfa_challenge",
+  "reserve_platform_mfa_challenge_attempt",
+  "consume_platform_mfa_challenge_totp",
+  "consume_platform_mfa_challenge_recovery",
+  "platform_owner_verify_step_up_totp",
   "resolve_active_facility_by_code",
   "list_active_facility_contexts",
   "user_has_other_org_membership",
@@ -434,6 +474,9 @@ const REQUIRED_APPEND_ONLY_TRIGGERS = [
   "ClinicalAlertEvent:trg_clinicalalertevent_immutable",
   "ClinicalIncident:trg_clinicalincident_immutable",
   "PlatformAuditEvent:trg_platform_audit_event_immutable",
+  "PlatformAuditEvent:trg_platform_audit_event_seal_chain",
+  "PlatformAuditChainState:trg_platform_audit_chain_state_guard",
+  "PlatformApprovalRequest:trg_platform_approval_lifecycle",
 ] as const;
 
 const APPEND_ONLY_TABLES = [
@@ -518,10 +561,21 @@ async function main() {
           'resolve_kiosk_device',
           'resolve_queue_token_by_code',
           'resolve_shared_record_grant_by_hash',
+          'guard_platform_audit_chain_state',
+          'platform_audit_seal_chain',
+          'enforce_platform_approval_lifecycle',
+          'is_active_platform_principal',
+          'is_platform_owner',
           'lookup_platform_owner_by_email',
           'read_platform_session_by_hash',
           'evaluate_platform_feature_gate',
           'record_platform_anonymous_audit',
+          'record_platform_owner_auth_failure',
+          'create_platform_mfa_challenge',
+          'reserve_platform_mfa_challenge_attempt',
+          'consume_platform_mfa_challenge_totp',
+          'consume_platform_mfa_challenge_recovery',
+          'platform_owner_verify_step_up_totp',
           'resolve_active_facility_by_code',
           'list_active_facility_contexts',
           'user_has_other_org_membership',
@@ -590,7 +644,12 @@ async function main() {
   }
 
   const helperMap = new Map(seqHelpers.map((r) => [r.proname, r]));
-  const triggerOnlyInvokerFns = new Set(["guard_audit_chain_state", "prevent_append_only_mutation"]);
+  const triggerOnlyInvokerFns = new Set([
+    "guard_audit_chain_state",
+    "prevent_append_only_mutation",
+    "guard_platform_audit_chain_state",
+    "enforce_platform_approval_lifecycle",
+  ]);
   for (const fnName of REQUIRED_FUNCTIONS) {
     const fn = helperMap.get(fnName);
     if (!fn) {
@@ -639,6 +698,19 @@ async function main() {
     }
     if ((policiesByTable.get(tbl) ?? 0) < 1) {
       throw new Error(`RLS VIOLATION on "${tbl}": zero policies in pg_policies`);
+    }
+  }
+
+  const ZERO_POLICY_RPC_ONLY_RLS_TABLES = ["PlatformMfaChallenge", "PlatformAuditChainState"] as const;
+  for (const tbl of ZERO_POLICY_RPC_ONLY_RLS_TABLES) {
+    const row = rlsTableMap.get(tbl);
+    if (!row || !row.relrowsecurity || !row.relforcerowsecurity) {
+      throw new Error(
+        `RLS VIOLATION on "${tbl}": relrowsecurity=${row?.relrowsecurity ?? "missing"}, relforcerowsecurity=${row?.relforcerowsecurity ?? "missing"}`
+      );
+    }
+    if ((policiesByTable.get(tbl) ?? 0) !== 0) {
+      throw new Error(`RLS VIOLATION on "${tbl}": expected 0 policies (RPC/trigger-only), got ${policiesByTable.get(tbl)}`);
     }
   }
 
@@ -725,7 +797,7 @@ async function main() {
     SELECT table_name::text AS table_name, privilege_type::text AS privilege_type
     FROM information_schema.role_table_grants
     WHERE table_schema = 'public'
-      AND grantee = 'hims_app'
+      AND grantee IN ('hims_app', 'hims_platform')
       AND table_name = ANY(${[...APPEND_ONLY_TABLES]}::text[])
       AND privilege_type IN ('UPDATE', 'DELETE', 'TRUNCATE')
   `;

@@ -92,11 +92,8 @@ export function verifyPasskeyAssertion(params: {
   }
 
   const newSignCount = authDataBuf.readUInt32BE(33);
-  if (
-    params.credential.signCount > 0 &&
-    newSignCount > 0 &&
-    newSignCount <= params.credential.signCount
-  ) {
+  // WebAuthn Level 2 §7.2 step 21: if stored signCount > 0, reject ANY non-advancing counter (including 0!).
+  if (params.credential.signCount > 0 && newSignCount <= params.credential.signCount) {
     return {
       ok: false,
       newSignCount: params.credential.signCount,

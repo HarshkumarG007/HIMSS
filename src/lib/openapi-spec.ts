@@ -17,8 +17,8 @@ interface OpenApiRouteEntry {
 }
 
 /**
- * Exhaustive OpenAPI 3.1 route catalog covering all 194 non-catchall API routes
- * (266 HTTP operations). Guarded by tests/unit/openapi-spec.test.ts so it
+ * Exhaustive OpenAPI 3.1 route catalog covering all 195 non-catchall API routes
+ * (267 HTTP operations). Guarded by tests/unit/openapi-spec.test.ts so it
  * cannot silently drift from src/app/api route handlers.
  * Zero runtime filesystem access — safe for Vercel serverless and Docker.
  */
@@ -164,6 +164,7 @@ const ROUTE_CATALOG: readonly OpenApiRouteEntry[] = [
   { path: "/api/pharmacy/purchase-orders/{id}/receive", tag: "Pharmacy", params: ["id"], ops: [{ method: "post", summary: "Create / execute pharmacy purchase orders by id receive (pharmacy:manage)", auth: "session" }] },
   { path: "/api/platform/approvals", tag: "Platform Control Plane", ops: [{ method: "post", summary: "Create / execute platform approvals (PLATFORM_AUTH)", auth: "platform" }] },
   { path: "/api/platform/approvals/{id}/decide", tag: "Platform Control Plane", params: ["id"], ops: [{ method: "post", summary: "Create / execute platform approvals by id decide (PLATFORM_AUTH)", auth: "platform" }] },
+  { path: "/api/platform/approvals/{id}/execute", tag: "Platform Control Plane", params: ["id"], ops: [{ method: "post", summary: "Create / execute platform approvals by id execute (PLATFORM_OWNER)", auth: "platform" }] },
   { path: "/api/platform/auth/login", tag: "Platform Control Plane", ops: [{ method: "post", summary: "Create / execute platform auth login", auth: "public" }] },
   { path: "/api/platform/auth/logout", tag: "Platform Control Plane", ops: [{ method: "post", summary: "Create / execute platform auth logout", auth: "public" }] },
   { path: "/api/platform/auth/me", tag: "Platform Control Plane", ops: [{ method: "get", summary: "Read platform auth me (PLATFORM_AUTH)", auth: "platform" }] },
@@ -272,7 +273,7 @@ export function buildOpenApiSpec() {
     info: {
       title: `${APP_BRAND_NAME} REST API`,
       version: APP_VERSION,
-      description: `Unvalidated synthetic-data demonstration API covering all ${ROUTE_CATALOG.length} non-catchall routes (${266} HTTP operations). Unknown /api/* routes return JSON 404 via [...catchall]. ${NON_AFFILIATION_NOTICE}`,
+      description: `Unvalidated synthetic-data demonstration API covering all ${ROUTE_CATALOG.length} non-catchall routes (${267} HTTP operations). Unknown /api/* routes return JSON 404 via [...catchall]. ${NON_AFFILIATION_NOTICE}`,
       contact: {
         name: "Configure before public launch",
         email: PLACEHOLDER_CONTACT_EMAIL,

@@ -6,8 +6,8 @@ import { isPlatformFeatureKey, type PlatformFeatureKey } from "./catalog";
  *
  * Access is granted ONLY when ALL three independent controls pass:
  *   1. Technical Flag: global lockdown clear, kill switch clear, env flag enabled, review unexpired.
- *   2. Authorization: orgId & actorRole allowed (empty allow-list = unrestricted within enabled env).
- *   3. Release Authorization: in pilot/prod, releaseGateApproved + clinical/regulatory approval refs present.
+ *   2. Authorization: orgId & actorRole explicitly listed (empty allow-list = DENY-ALL; use "*" only explicitly).
+ *   3. Release Authorization: in pilot/prod, releaseGateApproved + clinical/regulatory approval refs + non-null review expiry required.
  *
  * Missing policy, unknown feature key, or malformed input ALWAYS denies access.
  */
@@ -144,13 +144,25 @@ export function evaluateFeatureAccess(input: FeatureAccessInput): FeatureAccessD
           ? p.pilotEnabled
           : p.prodEnabled;
   const killSwitchClear = !p.killSwitchActive;
-  const reviewNotExpired = !p.reviewExpiresAt || p.reviewExpiresAt.getTime() > now.getTime();
+  const reviewNotExpired =
+    input.env === "dev" || input.env === "demo"
+      ? !p.reviewExpiresAt || p.reviewExpiresAt.getTime() > now.getTime()
+      : Boolean(p.reviewExpiresAt && p.reviewExpiresAt.getTime() > now.getTime());
+  // Fail-closed allow-lists: empty array = DENY-ALL. Broad enablement requires explicit "*".
   const orgAllowed =
-    p.allowedOrgIds.length === 0 ||
-    (Boolean(input.organizationId) && p.allowedOrgIds.includes(input.organizationId!));
+    input.env === "dev" || input.env === "demo"
+      ? p.allowedOrgIds.length === 0 ||
+        p.allowedOrgIds.includes("*") ||
+        (Boolean(input.organizationId) && p.allowedOrgIds.includes(input.organizationId!))
+      : p.allowedOrgIds.includes("*") ||
+        (Boolean(input.organizationId) && p.allowedOrgIds.includes(input.organizationId!));
   const roleAllowed =
-    p.allowedRoles.length === 0 ||
-    (Boolean(input.actorRole) && p.allowedRoles.includes(input.actorRole!));
+    input.env === "dev" || input.env === "demo"
+      ? p.allowedRoles.length === 0 ||
+        p.allowedRoles.includes("*") ||
+        (Boolean(input.actorRole) && p.allowedRoles.includes(input.actorRole!))
+      : p.allowedRoles.includes("*") ||
+        (Boolean(input.actorRole) && p.allowedRoles.includes(input.actorRole!));
 
   const clinicalOk =
     !p.clinicalValidationRequired ||
@@ -161,9 +173,7 @@ export function evaluateFeatureAccess(input: FeatureAccessInput): FeatureAccessD
   const releaseGateSatisfied =
     input.env === "dev" ||
     input.env === "demo" ||
-    (input.env === "pilot"
-      ? clinicalOk
-      : p.releaseGateApproved && clinicalOk && regulatoryOk);
+    (p.releaseGateApproved && clinicalOk && regulatoryOk);
 
   const checks = {
     killSwitchClear,

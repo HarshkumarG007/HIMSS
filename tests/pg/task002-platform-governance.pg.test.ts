@@ -1,86 +1,65 @@
+import { randomBytes } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { createPgPrismaClient } from "@/lib/prisma-factory";
-import { assertSafePgTestDatabaseUrl, createTestPrismaClient } from "./pg-test-helper";
+import { hashPlatformToken } from "@/lib/platform-security/auth";
+import {
+  assertSafePgTestDatabaseUrl,
+  createTestPrismaClient,
+  runWithBarrier,
+} from "./pg-test-helper";
 
 assertSafePgTestDatabaseUrl();
 const ownerPrisma = createTestPrismaClient();
 const appUrl = process.env.PG_APP_TEST_DATABASE_URL;
-const appPrisma = appUrl ? createPgPrismaClient(appUrl) : null;
+const platformUrl = process.env.PG_PLATFORM_TEST_DATABASE_URL;
+const readerUrl = process.env.PG_AUDIT_READER_TEST_DATABASE_URL;
 
-async function execAsAppTenant<T>(
+const appPrisma = appUrl ? createPgPrismaClient(appUrl) : null;
+const platformPrisma = platformUrl ? createPgPrismaClient(platformUrl) : null;
+const readerPrisma = readerUrl ? createPgPrismaClient(readerUrl) : null;
+
+async function execAsRole<T>(
+  role: "hims_app" | "hims_platform" | "hims_audit_reader",
+  dedicated: ReturnType<typeof createPgPrismaClient> | null,
+  gucs: { org?: string; fac?: string; plat?: string },
   fn: (tx: Parameters<Parameters<typeof ownerPrisma.$transaction>[0]>[0]) => Promise<T>
 ): Promise<T> {
-  if (appPrisma) {
-    return appPrisma.$transaction(async (tx) => {
-      await tx.$queryRaw`
-        SELECT
-          set_config('app.current_org_id', 'org_default', true),
-          set_config('app.current_facility_id', 'fac_default', true),
-          set_config('app.current_user_id', 'u_admin', true),
-          set_config('app.platform_principal_id', '', true)
-      `;
-      return fn(tx);
-    });
-  }
-  return ownerPrisma.$transaction(async (tx) => {
-    await tx.$executeRawUnsafe('SET LOCAL ROLE "hims_app"');
+  const runner = async (tx: Parameters<Parameters<typeof ownerPrisma.$transaction>[0]>[0]) => {
     await tx.$queryRaw`
       SELECT
-        set_config('app.current_org_id', 'org_default', true),
-        set_config('app.current_facility_id', 'fac_default', true),
-        set_config('app.current_user_id', 'u_admin', true),
-        set_config('app.platform_principal_id', '', true)
+        set_config('app.current_org_id', ${gucs.org ?? ""}, true),
+        set_config('app.current_facility_id', ${gucs.fac ?? ""}, true),
+        set_config('app.current_user_id', '', true),
+        set_config('app.current_doctor_id', '', true),
+        set_config('app.platform_principal_id', ${gucs.plat ?? ""}, true)
     `;
     return fn(tx);
-  });
-}
-
-async function execAsAppPlatform<T>(
-  principalId: string,
-  fn: (tx: Parameters<Parameters<typeof ownerPrisma.$transaction>[0]>[0]) => Promise<T>
-): Promise<T> {
-  if (appPrisma) {
-    return appPrisma.$transaction(async (tx) => {
-      await tx.$queryRaw`
-        SELECT
-          set_config('app.platform_principal_id', ${principalId}, true),
-          set_config('app.current_org_id', '', true),
-          set_config('app.current_facility_id', '', true),
-          set_config('app.current_user_id', '', true),
-          set_config('app.current_doctor_id', '', true)
-      `;
-      return fn(tx);
-    });
+  };
+  if (dedicated) {
+    return dedicated.$transaction(runner);
   }
   return ownerPrisma.$transaction(async (tx) => {
-    await tx.$executeRawUnsafe('SET LOCAL ROLE "hims_app"');
-    await tx.$queryRaw`
-      SELECT
-        set_config('app.platform_principal_id', ${principalId}, true),
-        set_config('app.current_org_id', '', true),
-        set_config('app.current_facility_id', '', true),
-        set_config('app.current_user_id', '', true),
-        set_config('app.current_doctor_id', '', true)
-      `;
-      return fn(tx);
+    await tx.$executeRawUnsafe(`SET LOCAL ROLE "${role}"`);
+    return runner(tx);
   });
 }
 
-async function expectPgPermissionDenied(promise: Promise<unknown>) {
-  await expect(promise).rejects.toThrow(
-    /42501|permission denied|must be owner|append-only|immutable/i
-  );
+async function expectDenied(promise: Promise<unknown>) {
+  await expect(promise).rejects.toThrow(/42501|permission denied|must be owner|append-only|immutable/i);
 }
 
 afterAll(async () => {
   await Promise.all([
     ownerPrisma.$disconnect(),
     appPrisma ? appPrisma.$disconnect() : Promise.resolve(),
+    platformPrisma ? platformPrisma.$disconnect() : Promise.resolve(),
+    readerPrisma ? readerPrisma.$disconnect() : Promise.resolve(),
   ]);
 });
 
-describe("TASK 002 — Platform Owner Control Plane (Real PostgreSQL 18, hims_app NOBYPASSRLS)", () => {
-  it("isolates all 6 platform tables from hospital tenant GUCs and exposes all 17 default-denied feature policies", async () => {
+describe("TASK 002.1 — Hardened Platform Owner Control Plane (Real PG 18, Separate DB Roles)", () => {
+  it("enforces strict role isolation (hims_app != hims_platform != hims_audit_reader) and rejects fake principal IDs", async () => {
+    // All 8 platform tables have ENABLE + FORCE RLS
     const rlsRows = await ownerPrisma.$queryRaw<
       Array<{ relname: string; relrowsecurity: boolean; relforcerowsecurity: boolean }>
     >`
@@ -89,162 +68,241 @@ describe("TASK 002 — Platform Owner Control Plane (Real PostgreSQL 18, hims_ap
       JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = 'public'
         AND c.relname IN (
-          'PlatformOwner',
-          'PlatformSession',
-          'PlatformFeaturePolicy',
-          'PlatformGlobalLockdown',
-          'PlatformApprovalRequest',
-          'PlatformAuditEvent'
+          'PlatformOwner', 'PlatformMfaChallenge', 'PlatformSession',
+          'PlatformFeaturePolicy', 'PlatformGlobalLockdown', 'PlatformApprovalRequest',
+          'PlatformAuditChainState', 'PlatformAuditEvent'
         )
       ORDER BY c.relname
     `;
-    expect(rlsRows).toHaveLength(6);
+    expect(rlsRows).toHaveLength(8);
     for (const r of rlsRows) {
       expect(r.relrowsecurity, r.relname).toBe(true);
       expect(r.relforcerowsecurity, r.relname).toBe(true);
     }
 
-    // Hospital tenant transaction as hims_app MUST see 0 rows across PlatformFeaturePolicy & PlatformOwner
-    const hospitalView = await execAsAppTenant(async (tx) => {
-      const [policies, owners] = await Promise.all([
-        tx.platformFeaturePolicy.findMany(),
-        tx.platformOwner.findMany(),
-      ]);
-      return { policies: policies.length, owners: owners.length };
-    });
-    expect(hospitalView.policies).toBe(0);
-    expect(hospitalView.owners).toBe(0);
-
-    // Platform control plane transaction as hims_app sees all 17 deny-by-default innovation areas
-    // AND sees 0 rows in hospital Patient table!
-    const platView = await execAsAppPlatform("plat_pg_test_1", async (tx) => {
-      const [policies, patients] = await Promise.all([
-        tx.platformFeaturePolicy.findMany(),
-        tx.patient.findMany(),
-      ]);
-      return {
-        policyCount: policies.length,
-        anyProdEnabled: policies.some((p) => p.prodEnabled),
-        anyDemoEnabled: policies.some((p) => p.demoEnabled),
-        patients: patients.length,
-      };
-    });
-    expect(platView.policyCount).toBe(17);
-    expect(platView.anyProdEnabled).toBe(false);
-    expect(platView.anyDemoEnabled).toBe(false);
-    expect(platView.patients).toBe(0);
-  });
-
-  it("enforces prod release-gate CHECK, dual-approval CHECK, append-only audit immutability, and pinned SECURITY DEFINER RPCs", async () => {
-    // prodEnabled=true without releaseGateApproved MUST fail at PostgreSQL CHECK level
-    await expect(
-      execAsAppPlatform("plat_pg_test_2", (tx) =>
-        tx.platformFeaturePolicy.update({
-          where: { featureKey: "digital_nursing_emar" },
-          data: { prodEnabled: true },
-        })
-      )
-    ).rejects.toThrow();
-
-    // PlatformAuditEvent UPDATE / DELETE must be denied by both ACL & trigger
-    await expectPgPermissionDenied(
-      execAsAppPlatform("plat_pg_test_2", (tx) =>
-        tx.$executeRawUnsafe(`UPDATE "PlatformAuditEvent" SET "reason" = 'tamper'`)
-      )
-    );
-    await expectPgPermissionDenied(
-      execAsAppPlatform("plat_pg_test_2", (tx) =>
-        tx.$executeRawUnsafe(`DELETE FROM "PlatformAuditEvent"`)
-      )
-    );
-
-    // All 4 new SECURITY DEFINER RPCs pin search_path and block PUBLIC & hims_audit_reader
-    const rpcs = await ownerPrisma.$queryRaw<
-      Array<{
-        proname: string;
-        prosecdef: boolean;
-        proconfig: string[] | null;
-        pub_exec: boolean;
-        reader_exec: boolean;
-        app_exec: boolean;
-      }>
-    >`
-      SELECT
-        p.proname::text AS proname,
-        p.prosecdef,
-        p.proconfig,
-        has_function_privilege('public', p.oid, 'EXECUTE') AS pub_exec,
-        has_function_privilege('hims_audit_reader', p.oid, 'EXECUTE') AS reader_exec,
-        has_function_privilege('hims_app', p.oid, 'EXECUTE') AS app_exec
-      FROM pg_proc p
-      JOIN pg_namespace n ON n.oid = p.pronamespace
-      WHERE n.nspname = 'public'
-        AND p.proname IN (
-          'lookup_platform_owner_by_email',
-          'read_platform_session_by_hash',
-          'evaluate_platform_feature_gate',
-          'record_platform_anonymous_audit'
+    // P1-1: Hospital `hims_app` MUST be denied direct access to ALL Platform* tables
+    for (const tbl of ["PlatformOwner", "PlatformSession", "PlatformFeaturePolicy", "PlatformGlobalLockdown", "PlatformApprovalRequest", "PlatformAuditEvent", "PlatformMfaChallenge", "PlatformAuditChainState"]) {
+      await expectDenied(
+        execAsRole("hims_app", appPrisma, { org: "org_default", fac: "fac_default", plat: "fake_id" }, (tx) =>
+          tx.$queryRawUnsafe(`SELECT count(*) FROM "${tbl}"`)
         )
-      ORDER BY p.proname
-    `;
-    expect(rpcs).toHaveLength(4);
-    for (const r of rpcs) {
-      expect(r.prosecdef, r.proname).toBe(true);
-      expect(r.proconfig, r.proname).toContain("search_path=public, pg_temp");
-      expect(r.pub_exec, r.proname).toBe(false);
-      expect(r.reader_exec, r.proname).toBe(false);
-      expect(r.app_exec, r.proname).toBe(true);
+      );
     }
 
-    // Read-only gate RPC returns fail-closed snapshot for unapproved feature
-    const gate = await execAsAppTenant((tx) =>
-      tx.$queryRaw<
-        Array<{ feature_key: string; prod_enabled: boolean; release_gate_approved: boolean }>
-      >`SELECT feature_key, prod_enabled, release_gate_approved FROM public.evaluate_platform_feature_gate('digital_nursing_emar')`
+    // Hospital `hims_app` CAN call read-only evaluate_platform_feature_gate
+    const gate = await execAsRole("hims_app", appPrisma, { org: "org_default", fac: "fac_default" }, (tx) =>
+      tx.$queryRaw<Array<{ feature_key: string; demo_enabled: boolean; prod_enabled: boolean }>>`
+        SELECT feature_key, demo_enabled, prod_enabled FROM public.evaluate_platform_feature_gate('digital_nursing_emar')
+      `
     );
     expect(gate).toHaveLength(1);
+    expect(gate[0]?.demo_enabled).toBe(false);
     expect(gate[0]?.prod_enabled).toBe(false);
-    expect(gate[0]?.release_gate_approved).toBe(false);
 
-    // Dual-approval CHECK (PlatAppr_no_self_approval) MUST block self-approval in PostgreSQL
-    const testOwnerId = `plat_selfcheck_${Date.now()}`;
-    await ownerPrisma.platformOwner.create({
-      data: {
-        id: testOwnerId,
-        email: `${testOwnerId}@example.invalid`,
-        displayName: "PG Check Probe",
-        passwordHash: "scrypt$probe$never_used",
-        role: "PLATFORM_OWNER",
-      },
+    // P1-1: `hims_platform` MUST be denied ALL hospital tables (zero patient-data backdoor at DB role level!)
+    for (const htbl of ["Patient", "Consultation", "MentalHealthNote", "Bill", "User", "AuditLog"]) {
+      await expectDenied(
+        execAsRole("hims_platform", platformPrisma, { org: "org_default", fac: "fac_default" }, (tx) =>
+          tx.$queryRawUnsafe(`SELECT count(*) FROM "${htbl}"`)
+        )
+      );
+    }
+
+    // `hims_platform` has ZERO direct access to RPC/trigger-only tables
+    for (const ztbl of ["PlatformMfaChallenge", "PlatformAuditChainState"]) {
+      await expectDenied(
+        execAsRole("hims_platform", platformPrisma, {}, (tx) =>
+          tx.$queryRawUnsafe(`SELECT count(*) FROM "${ztbl}"`)
+        )
+      );
+    }
+
+    // `hims_audit_reader` denied ALL Platform* tables
+    await expectDenied(
+      execAsRole("hims_audit_reader", readerPrisma, {}, (tx) =>
+        tx.$queryRawUnsafe(`SELECT count(*) FROM "PlatformAuditEvent"`)
+      )
+    );
+
+    // P1-1: Wildcard fake principal ID MUST see 0 rows even under `hims_platform`!
+    const fakeView = await execAsRole("hims_platform", platformPrisma, { plat: "plat_fake_never_exists" }, (tx) =>
+      tx.platformFeaturePolicy.findMany()
+    );
+    expect(fakeView).toHaveLength(0);
+  });
+
+  it("enforces MFA challenge caps, atomic recovery-code single-use, approval lifecycle, and unbroken concurrent audit chain", async () => {
+    const suffix = randomBytes(4).toString("hex");
+    const ownerId = `plat_ow_${suffix}`;
+    const approverId = `plat_ap_${suffix}`;
+    const recHash1 = hashPlatformToken(`rc1_${suffix}`);
+    const recHash2 = hashPlatformToken(`rc2_${suffix}`);
+
+    await ownerPrisma.platformOwner.createMany({
+      data: [
+        {
+          id: ownerId,
+          email: `${ownerId}@example.invalid`,
+          displayName: "PG Owner",
+          passwordHash: "scrypt$probe$never_used",
+          role: "PLATFORM_OWNER",
+          mfaEnrolledAt: new Date(),
+          totpSecretEnc: "v2:dummy",
+          recoveryCodesJson: [
+            { hash: recHash1, usedAt: null },
+            { hash: recHash2, usedAt: null },
+          ],
+        },
+        {
+          id: approverId,
+          email: `${approverId}@example.invalid`,
+          displayName: "PG Approver",
+          passwordHash: "scrypt$probe$never_used",
+          role: "PLATFORM_SECURITY_APPROVER",
+          mfaEnrolledAt: new Date(),
+          totpSecretEnc: "v2:dummy",
+        },
+      ],
     });
+
     try {
+      // Real ACTIVE PlatformOwner sees all 17 deny-by-default policies
+      const policies = await execAsRole("hims_platform", platformPrisma, { plat: ownerId }, (tx) =>
+        tx.platformFeaturePolicy.findMany()
+      );
+      expect(policies).toHaveLength(17);
+      expect(policies.every((p) => !p.demoEnabled && !p.pilotEnabled && !p.prodEnabled)).toBe(true);
+
+      // P1-2 & P1-4: Concurrent recovery-code replay -> strictly ONE succeeds!
+      const chalHashA = hashPlatformToken(`chal_a_${suffix}`);
+      const chalHashB = hashPlatformToken(`chal_b_${suffix}`);
+      const exp = new Date(Date.now() + 300_000);
+      await execAsRole("hims_platform", platformPrisma, {}, async (tx) => {
+        await tx.$queryRaw`SELECT public.create_platform_mfa_challenge(${`pmc_a_${suffix}`}, ${chalHashA}, ${ownerId}, 'LOGIN', ${exp}::timestamp)`;
+        await tx.$queryRaw`SELECT public.create_platform_mfa_challenge(${`pmc_b_${suffix}`}, ${chalHashB}, ${ownerId}, 'LOGIN', ${exp}::timestamp)`;
+      });
+      const recRace = await runWithBarrier([
+        () =>
+          execAsRole("hims_platform", platformPrisma, {}, (tx) =>
+            tx.$queryRaw<Array<{ ok: boolean }>>`SELECT ok FROM public.consume_platform_mfa_challenge_recovery(${chalHashA}, ${recHash1})`
+          ),
+        () =>
+          execAsRole("hims_platform", platformPrisma, {}, (tx) =>
+            tx.$queryRaw<Array<{ ok: boolean }>>`SELECT ok FROM public.consume_platform_mfa_challenge_recovery(${chalHashB}, ${recHash1})`
+          ),
+      ]);
+      const recWins = recRace.filter(
+        (r) => r.status === "fulfilled" && r.value[0]?.ok === true
+      );
+      expect(recWins).toHaveLength(1);
+
+      // P1-2: Challenge attempt cap strictly stops at maxAttempts=5
+      const chalCapHash = hashPlatformToken(`chal_cap_${suffix}`);
+      await execAsRole("hims_platform", platformPrisma, {}, (tx) =>
+        tx.$queryRaw`SELECT public.create_platform_mfa_challenge(${`pmc_c_${suffix}`}, ${chalCapHash}, ${ownerId}, 'LOGIN', ${exp}::timestamp)`
+      );
+      const statuses: string[] = [];
+      for (let i = 0; i < 6; i += 1) {
+        const rows = await execAsRole("hims_platform", platformPrisma, {}, (tx) =>
+          tx.$queryRaw<Array<{ status: string }>>`SELECT status FROM public.reserve_platform_mfa_challenge_attempt(${chalCapHash})`
+        );
+        statuses.push(rows[0]?.status ?? "NONE");
+      }
+      expect(statuses.slice(0, 5)).toEqual(["OK", "OK", "OK", "OK", "OK"]);
+      expect(statuses[5]).toBe("EXHAUSTED");
+
+      // P1-5: Concurrent PlatformAuditEvent inserts produce strictly unbroken SHA-256 chain (zero forks!)
+      await runWithBarrier(
+        Array.from({ length: 6 }, (_, i) => () =>
+          execAsRole("hims_platform", platformPrisma, { plat: ownerId }, (tx) =>
+            tx.platformAuditEvent.create({
+              data: {
+                id: `pa_conc_${suffix}_${i}`,
+                principalId: ownerId,
+                action: `CONC_AUDIT_${i}`,
+                targetType: "PlatformFeaturePolicy",
+                targetId: "digital_nursing_emar",
+                outcome: "ALLOWED",
+                detailsJson: { idx: i },
+                prevHash: "0".repeat(64),
+                recordHash: "0".repeat(64),
+              },
+            })
+          )
+        )
+      );
+      const chain = await ownerPrisma.platformAuditEvent.findMany({
+        orderBy: { seq: "asc" },
+        select: { seq: true, prevHash: true, recordHash: true },
+      });
+      expect(chain.length).toBeGreaterThanOrEqual(6);
+      for (let i = 1; i < chain.length; i += 1) {
+        expect(chain[i].seq).toBe(chain[i - 1].seq + BigInt(1));
+        expect(chain[i].prevHash).toBe(chain[i - 1].recordHash);
+      }
+
+      // P1-6: Self-approval blocked by DB CHECK + decided lifecycle CHECK
       await expect(
-        execAsAppPlatform(testOwnerId, (tx) =>
+        execAsRole("hims_platform", platformPrisma, { plat: ownerId }, (tx) =>
           tx.platformApprovalRequest.create({
             data: {
-              id: `appr_self_${Date.now()}`,
-              actionType: "RELEASE_LOCKDOWN",
-              reason: "Self-approval rejection probe",
+              id: `appr_self_${suffix}`,
+              actionType: "RELEASE_GLOBAL_LOCKDOWN",
+              reason: "Self-approval probe",
               status: "APPROVED",
-              requesterPrincipalId: testOwnerId,
-              approverPrincipalId: testOwnerId,
-              expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+              requesterPrincipalId: ownerId,
+              approverPrincipalId: ownerId,
+              decidedAt: new Date(),
+              decisionNote: "Denied by DB",
+              expiresAt: new Date(Date.now() + 3_600_000),
             },
           })
         )
       ).rejects.toThrow(/PlatAppr_no_self_approval|check constraint/i);
 
-      // Lockdown CHECK (PlatLock_reason_when_active) MUST block active lockdown with blank reason
+      // P1-6 / P2-4: Pilot enable without releaseGateApproved blocked by DB CHECK
       await expect(
-        execAsAppPlatform(testOwnerId, (tx) =>
-          tx.platformGlobalLockdown.update({
-            where: { id: 1 },
-            data: { active: true, reason: "  " },
+        execAsRole("hims_platform", platformPrisma, { plat: ownerId }, (tx) =>
+          tx.platformFeaturePolicy.update({
+            where: { featureKey: "digital_nursing_emar" },
+            data: { pilotEnabled: true },
           })
         )
-      ).rejects.toThrow(/PlatLock_reason_when_active|check constraint/i);
+      ).rejects.toThrow(/PlatFeat_pilot_requires_clear_kill|check constraint/i);
+
+      // Append-only PlatformAuditEvent UPDATE/DELETE denied under hims_platform
+      await expectDenied(
+        execAsRole("hims_platform", platformPrisma, { plat: ownerId }, (tx) =>
+          tx.$executeRawUnsafe(`UPDATE "PlatformAuditEvent" SET "reason" = 'tamper'`)
+        )
+      );
+      await expectDenied(
+        execAsRole("hims_platform", platformPrisma, { plat: ownerId }, (tx) =>
+          tx.$executeRawUnsafe(`DELETE FROM "PlatformAuditEvent"`)
+        )
+      );
+
+      // Verify PlatformOwner counter reset after expired lockout (P2-9)
+      await ownerPrisma.platformOwner.update({
+        where: { id: ownerId },
+        data: { failedLoginCount: 5, lockedUntil: new Date(Date.now() - 60_000) },
+      });
+      const [failReset] = await execAsRole("hims_platform", platformPrisma, {}, (tx) =>
+        tx.$queryRaw<Array<{ failed_count: number; became_locked: boolean }>>`
+          SELECT failed_count, became_locked FROM public.record_platform_owner_auth_failure(${ownerId}, 5, 15)
+        `
+      );
+      expect(failReset?.failed_count).toBe(1);
+      expect(failReset?.became_locked).toBe(false);
     } finally {
-      await ownerPrisma.platformOwner.delete({ where: { id: testOwnerId } });
+      await ownerPrisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SET LOCAL hims.allow_audit_purge = 'on'`;
+        await tx.platformAuditEvent.deleteMany({ where: { principalId: ownerId } });
+        await tx.platformMfaChallenge.deleteMany({ where: { principalId: { in: [ownerId, approverId] } } });
+        await tx.platformSession.deleteMany({ where: { principalId: { in: [ownerId, approverId] } } });
+        await tx.platformApprovalRequest.deleteMany({ where: { requesterPrincipalId: { in: [ownerId, approverId] } } });
+        await tx.platformOwner.deleteMany({ where: { id: { in: [ownerId, approverId] } } });
+      });
     }
   });
 });

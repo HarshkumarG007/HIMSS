@@ -50,12 +50,26 @@ export interface AuthenticatedPlatformPrincipal {
   expiresAt: Date;
 }
 
+function isStrictSecurePlatformCookieMode(): boolean {
+  return (
+    process.env.COOKIE_SECURE === "true" ||
+    (process.env.NODE_ENV === "production" && process.env.COOKIE_SECURE !== "false")
+  );
+}
+
 function getPlatformSigningKey(): Uint8Array {
   const dedicated = process.env.PLATFORM_SESSION_SECRET?.trim();
+  const hospitalBase = process.env.AUTH_SECRET?.trim();
   if (dedicated) {
     if (dedicated.length < 32) {
       throw serviceUnavailable(
         "PLATFORM_SESSION_SECRET must be at least 32 characters.",
+        "PLATFORM_AUTH_MISCONFIGURED"
+      );
+    }
+    if (hospitalBase && dedicated === hospitalBase) {
+      throw serviceUnavailable(
+        "PLATFORM_SESSION_SECRET must be distinct from hospital AUTH_SECRET.",
         "PLATFORM_AUTH_MISCONFIGURED"
       );
     }
@@ -70,8 +84,14 @@ function getPlatformSigningKey(): Uint8Array {
     );
   }
 
-  const base = process.env.AUTH_SECRET?.trim();
-  if (!base || base.length < 32) {
+  if (process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "preview") {
+    throw serviceUnavailable(
+      "PLATFORM_SESSION_SECRET is required in production/preview and cannot fall back to hospital AUTH_SECRET.",
+      "PLATFORM_AUTH_MISCONFIGURED"
+    );
+  }
+
+  if (!hospitalBase || hospitalBase.length < 32) {
     throw serviceUnavailable(
       "Platform session signing secret is not configured.",
       "PLATFORM_AUTH_MISCONFIGURED"
@@ -80,7 +100,7 @@ function getPlatformSigningKey(): Uint8Array {
   return new Uint8Array(
     hkdfSync(
       "sha256",
-      Buffer.from(base, "utf8"),
+      Buffer.from(hospitalBase, "utf8"),
       Buffer.from("hos-platform-derived-salt-v1", "utf8"),
       Buffer.from("hos-platform-control-plane-hs256-never-hospital", "utf8"),
       32
@@ -162,12 +182,19 @@ export function readPlatformCookieFromHeader(
   cookieHeader: string | null | undefined
 ): string | null {
   if (!cookieHeader) return null;
-  for (const name of [PLATFORM_HOST_COOKIE_NAME, PLATFORM_COOKIE_NAME]) {
+  const names = isStrictSecurePlatformCookieMode()
+    ? [PLATFORM_HOST_COOKIE_NAME]
+    : [PLATFORM_HOST_COOKIE_NAME, PLATFORM_COOKIE_NAME];
+  for (const name of names) {
     for (const part of cookieHeader.split(";")) {
       const idx = part.indexOf("=");
       if (idx === -1) continue;
       if (part.slice(0, idx).trim() === name) {
-        return decodeURIComponent(part.slice(idx + 1).trim());
+        try {
+          return decodeURIComponent(part.slice(idx + 1).trim());
+        } catch {
+          return null;
+        }
       }
     }
   }
@@ -222,11 +249,13 @@ export function assertStepUpFresh(principal: AuthenticatedPlatformPrincipal): vo
 
 export async function readPlatformSessionTokenFromCookies(): Promise<string | null> {
   const store = await cookies();
-  return (
-    store.get(PLATFORM_HOST_COOKIE_NAME)?.value ??
-    store.get(PLATFORM_COOKIE_NAME)?.value ??
-    null
-  );
+  const hostVal = store.get(PLATFORM_HOST_COOKIE_NAME)?.value;
+  if (hostVal) return hostVal;
+  // In strict secure production mode, refuse unprefixed shadow cookies (prevents cookie tossing).
+  if (isStrictSecurePlatformCookieMode()) {
+    return null;
+  }
+  return store.get(PLATFORM_COOKIE_NAME)?.value ?? null;
 }
 
 export function assertPlatformSessionClaims(

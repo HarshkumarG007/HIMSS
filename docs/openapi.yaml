@@ -4,7 +4,7 @@ openapi: "3.1.0"
 info:
   title: "HospitalOS — DEMO REST API"
   version: "0.1.0-demo"
-  description: "Unvalidated synthetic-data demonstration API covering all 194 non-catchall routes (266 HTTP operations). Unknown /api/* routes return JSON 404 via [...catchall]. Independent software prototype. Not affiliated with, endorsed by, or certified by HIMSS or any other healthcare accreditation organization."
+  description: "Unvalidated synthetic-data demonstration API covering all 195 non-catchall routes (267 HTTP operations). Unknown /api/* routes return JSON 404 via [...catchall]. Independent software prototype. Not affiliated with, endorsed by, or certified by HIMSS or any other healthcare accreditation organization."
   contact:
     name: "Configure before public launch"
     email: "configure-before-public-launch@example.invalid"
@@ -4960,6 +4960,36 @@ paths:
       tags:
         - "Platform Control Plane"
       summary: "Create / execute platform approvals by id decide (PLATFORM_AUTH)"
+      security:
+        - platformCookie: []
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        200:
+          description: "OK (synthetic demonstration data; no-store)"
+        201:
+          description: "Created"
+        400:
+          description: "Validation error"
+        401:
+          description: "Authentication required"
+        403:
+          description: "Forbidden by RBAC or tenant isolation"
+        404:
+          description: "Not found"
+        409:
+          description: "Conflict / concurrency / state violation"
+        429:
+          description: "Rate limit exceeded"
+  "/api/platform/approvals/{id}/execute":
+    post:
+      tags:
+        - "Platform Control Plane"
+      summary: "Create / execute platform approvals by id execute (PLATFORM_OWNER)"
       security:
         - platformCookie: []
       parameters:
