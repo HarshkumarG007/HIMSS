@@ -1,5 +1,7 @@
 # Product Requirements Document (PRD) — Hospital Information Management System (HIMS)
 
+> **Historical MVP Baseline Banner (`2026-12-26`):** This document preserves the **original December 2026 MVP scope** (which deferred `NURSE`, `LAB`, and `PHARMACY` roles and external integrations). It does **not** describe the current repository state. For the authoritative snapshot (**`main` @ `5110c77` / `v0.6.0-tier2-prototype`** — `98` models, `51` migrations, `96` `FORCE RLS` tables, `40` services, `183` `route.ts` / `259` handlers × `8` roles, `REALITY FIRST v1.0.11`, Option D feature freeze active), read [README.md](../README.md), [KNOWN_LIMITATIONS.md](../KNOWN_LIMITATIONS.md), [RELEASE_READINESS.md](../RELEASE_READINESS.md), [HIMSS_3_AUDIT.md](HIMSS_3_AUDIT.md), and [CLINICAL_WORKFLOW_COVERAGE_MATRIX.md](clinical/CLINICAL_WORKFLOW_COVERAGE_MATRIX.md).
+
 ## 1. Project Overview
 - **Product Name:** HIMSS Portal (Hospital Information & Management System)
 - **Author:** Harsh Kumar Gupta ([HARSH-LAB](https://harsh-lab-one.vercel.app/) | [GitHub](https://github.com/HarshkumarG007/HIMSS))
