@@ -403,6 +403,14 @@ export async function beginPlatformOwnerLogin(emailRaw: string, password: string
         ${owner.id}, ${MAX_OWNER_FAILED_LOGINS}::integer, ${OWNER_LOCK_MINUTES}::integer
       )
     `;
+    if (fail?.became_locked) {
+      await withPlatformTransaction(owner.id, (tx) =>
+        tx.platformSession.updateMany({
+          where: { principalId: owner.id, revokedAt: null },
+          data: { revokedAt: new Date() },
+        })
+      ).catch(() => undefined);
+    }
     await recordAnonymousPlatformAudit({
       action: fail?.became_locked ? "PLATFORM_ACCOUNT_LOCKED" : "PLATFORM_LOGIN_FAILED",
       targetType: "PlatformOwner",
@@ -579,10 +587,11 @@ export async function completePlatformMfaLogin(input: {
 }
 
 /**
- * WebAuthn / Passkey Assertion Ceremony — Step 1 (enumeration-resistant).
- * Returns a real single-use DB-backed challenge when the account exists, is ACTIVE,
- * unlocked, and has >=1 stored SPKI passkey credential; otherwise returns a decoy
- * challenge with `allowCredentials: []` (zero account/passkey enumeration).
+ * WebAuthn / Passkey Assertion Ceremony — Step 1 (truly enumeration-resistant).
+ * Always returns `allowCredentials: []` (discoverable/resident credentials only) so callers
+ * can never enumerate account existence, enrolled credential IDs, or lockout state.
+ * Stores a SHA-256 hash of the challenge strictly when the account is ACTIVE, unlocked,
+ * and owns >=1 stored SPKI credential.
  */
 export async function beginPlatformPasskeyLogin(emailRaw: string, expectedRpId: string) {
   const email = emailRaw.trim().toLowerCase();
@@ -594,17 +603,17 @@ export async function beginPlatformPasskeyLogin(emailRaw: string, expectedRpId: 
   const storedCreds = Array.isArray(owner?.passkey_credential_json)
     ? (owner.passkey_credential_json as StoredPasskeyCredential[])
     : [];
-  const validCredIds = storedCreds
-    .filter((c) => c && typeof c.credentialId === "string" && typeof c.publicKeySpkiPem === "string")
-    .map((c) => c.credentialId);
+  const hasValidCred = storedCreds.some(
+    (c) => c && typeof c.credentialId === "string" && typeof c.publicKeySpkiPem === "string"
+  );
 
   const locked =
     Boolean(owner?.locked_until) && new Date(owner!.locked_until!).getTime() > Date.now();
-  if (!owner || owner.status !== "ACTIVE" || locked || validCredIds.length === 0) {
-    return createPasskeyChallenge(expectedRpId, []);
+  const options = createPasskeyChallenge(expectedRpId, []);
+  if (!owner || owner.status !== "ACTIVE" || locked || !hasValidCred) {
+    return options;
   }
 
-  const options = createPasskeyChallenge(expectedRpId, validCredIds);
   const challengeHash = hashPlatformToken(options.challenge);
   const challengeId = `pmc_pk_${randomBytes(12).toString("hex")}`;
   const expiresAt = new Date(Date.now() + MFA_CHALLENGE_TTL_MS);
@@ -747,7 +756,7 @@ export async function completePlatformPasskeyLogin(input: {
     SELECT * FROM public.consume_platform_passkey_login(
       ${tokenHash},
       ${input.credentialId},
-      ${verifyResult.newSignCount}::integer
+      ${BigInt(verifyResult.newSignCount)}::bigint
     )
   `;
   if (!consumed || !consumed.ok || !consumed.principal_id || !consumed.role || !consumed.email) {

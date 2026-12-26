@@ -459,22 +459,27 @@ describe("TASK 002.1 — Hardened Platform Owner Control Plane (Real PG 18, Sepa
         await tx.$executeRaw`SELECT public.create_platform_mfa_challenge(${`pmc_pb_${suffix}`}, ${pkB}, ${ownerId}, 'PASSKEY_LOGIN', ${exp}::timestamp)`;
         await tx.$executeRaw`SELECT public.create_platform_mfa_challenge(${`pmc_pw_${suffix}`}, ${pkWrong}, ${ownerId}, 'PASSKEY_LOGIN', ${exp}::timestamp)`;
       });
+      // Direct PG test of reserve_platform_passkey_challenge + uint32/bigint signCount (> 2^31)
+      const [reservedPk] = await execAsRole("hims_platform", platformPrisma, {}, (tx) =>
+        tx.$queryRaw<Array<{ status: string }>>`SELECT status FROM public.reserve_platform_passkey_challenge(${pkA})`
+      );
+      expect(reservedPk?.status).toBe("OK");
       const [zeroDowngrade] = await execAsRole("hims_platform", platformPrisma, {}, (tx) =>
-        tx.$queryRaw<Array<{ ok: boolean }>>`SELECT ok FROM public.consume_platform_passkey_login(${pk0}, ${`cred_${suffix}`}, 0)`
+        tx.$queryRaw<Array<{ ok: boolean }>>`SELECT ok FROM public.consume_platform_passkey_login(${pk0}, ${`cred_${suffix}`}, ${0n}::bigint)`
       );
       expect(zeroDowngrade?.ok).toBe(false);
       const [wrongOwnerCred] = await execAsRole("hims_platform", platformPrisma, {}, (tx) =>
-        tx.$queryRaw<Array<{ ok: boolean }>>`SELECT ok FROM public.consume_platform_passkey_login(${pkWrong}, 'cred_foreign_attacker', 11)`
+        tx.$queryRaw<Array<{ ok: boolean }>>`SELECT ok FROM public.consume_platform_passkey_login(${pkWrong}, 'cred_foreign_attacker', ${11n}::bigint)`
       );
       expect(wrongOwnerCred?.ok).toBe(false);
       const pkRace = await runWithBarrier([
         () =>
           execAsRole("hims_platform", platformPrisma, {}, (tx) =>
-            tx.$queryRaw<Array<{ ok: boolean }>>`SELECT ok FROM public.consume_platform_passkey_login(${pkA}, ${`cred_${suffix}`}, 11)`
+            tx.$queryRaw<Array<{ ok: boolean }>>`SELECT ok FROM public.consume_platform_passkey_login(${pkA}, ${`cred_${suffix}`}, ${3_000_000_000n}::bigint)`
           ),
         () =>
           execAsRole("hims_platform", platformPrisma, {}, (tx) =>
-            tx.$queryRaw<Array<{ ok: boolean }>>`SELECT ok FROM public.consume_platform_passkey_login(${pkB}, ${`cred_${suffix}`}, 11)`
+            tx.$queryRaw<Array<{ ok: boolean }>>`SELECT ok FROM public.consume_platform_passkey_login(${pkB}, ${`cred_${suffix}`}, ${3_000_000_000n}::bigint)`
           ),
       ]);
       expect(pkRace.filter((r) => r.status === "fulfilled" && r.value[0]?.ok === true)).toHaveLength(1);

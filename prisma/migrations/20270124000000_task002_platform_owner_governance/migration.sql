@@ -1047,7 +1047,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.consume_platform_passkey_login(
   p_token_hash text,
   p_credential_id text,
-  p_new_sign_count integer
+  p_new_sign_count bigint
 )
 RETURNS TABLE (
   ok boolean,
@@ -1068,6 +1068,11 @@ DECLARE
   v_cred_ok boolean := false;
   v_updated_creds jsonb;
 BEGIN
+  IF p_new_sign_count < 0 OR p_new_sign_count > 4294967295 THEN
+    RETURN QUERY SELECT false, 'INVALID_SIGN_COUNT'::text, NULL::text, NULL::text, NULL::text, NULL::"PlatformRole", 0;
+    RETURN;
+  END IF;
+
   SELECT * INTO v_ch FROM public."PlatformMfaChallenge" WHERE "tokenHash" = p_token_hash FOR UPDATE;
   IF NOT FOUND OR v_ch."purpose" <> 'PASSKEY_LOGIN' OR v_ch."consumedAt" IS NOT NULL OR v_ch."expiresAt" <= CURRENT_TIMESTAMP THEN
     RETURN QUERY SELECT false, 'CHALLENGE_INVALID'::text, NULL::text, NULL::text, NULL::text, NULL::"PlatformRole", 0;
@@ -1087,8 +1092,8 @@ BEGIN
     ) elem
     WHERE elem->>'credentialId' = p_credential_id
       AND (
-        COALESCE((elem->>'signCount')::integer, 0) = 0
-        OR p_new_sign_count > COALESCE((elem->>'signCount')::integer, 0)
+        COALESCE((elem->>'signCount')::bigint, 0) = 0
+        OR p_new_sign_count > COALESCE((elem->>'signCount')::bigint, 0)
       )
   ) INTO v_cred_ok;
 
@@ -1100,7 +1105,7 @@ BEGIN
   SELECT jsonb_agg(
     CASE
       WHEN elem->>'credentialId' = p_credential_id
-        THEN jsonb_set(elem, '{signCount}', to_jsonb(GREATEST(COALESCE((elem->>'signCount')::integer, 0), p_new_sign_count)))
+        THEN jsonb_set(elem, '{signCount}', to_jsonb(GREATEST(COALESCE((elem->>'signCount')::bigint, 0), p_new_sign_count)))
       ELSE elem
     END
   )
@@ -1135,7 +1140,7 @@ REVOKE ALL ON FUNCTION public.reserve_platform_mfa_challenge_attempt(text) FROM 
 REVOKE ALL ON FUNCTION public.consume_platform_mfa_challenge_totp(text, bigint) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.consume_platform_mfa_challenge_recovery(text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.reserve_platform_passkey_challenge(text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.consume_platform_passkey_login(text, text, integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.consume_platform_passkey_login(text, text, bigint) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.platform_owner_verify_step_up_totp(text, text, bigint) FROM PUBLIC;
 
 -- Strict role separation:
@@ -1166,7 +1171,7 @@ BEGIN
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.consume_platform_mfa_challenge_totp(text, bigint) TO "hims_platform"';
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.consume_platform_mfa_challenge_recovery(text, text) TO "hims_platform"';
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.reserve_platform_passkey_challenge(text) TO "hims_platform"';
-    EXECUTE 'GRANT EXECUTE ON FUNCTION public.consume_platform_passkey_login(text, text, integer) TO "hims_platform"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.consume_platform_passkey_login(text, text, bigint) TO "hims_platform"';
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.platform_owner_verify_step_up_totp(text, text, bigint) TO "hims_platform"';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hims_audit_reader') THEN

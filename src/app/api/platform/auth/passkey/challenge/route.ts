@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { AUTH_MAX_JSON_BYTES, handleApiError, ok, readJsonBody } from "@/lib/api-response";
+import { serviceUnavailable } from "@/lib/errors";
 import { enforceClientIpRateLimit, extractClientIp } from "@/lib/rate-limit";
 import { beginPlatformPasskeyLogin } from "@/services/platform-governance-service";
 import { platformPasskeyChallengeSchema } from "@/validators/platform-governance";
@@ -8,12 +9,17 @@ export const dynamic = "force-dynamic";
 
 function resolveExpectedRpId(request: NextRequest): string {
   const configured = process.env.APP_ORIGIN?.split(",")[0]?.trim();
+  const strict = process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "preview";
   if (configured) {
     try {
       return new URL(configured).hostname;
     } catch {
-      // Fallback below
+      if (strict) {
+        throw serviceUnavailable("APP_ORIGIN is malformed.", "PLATFORM_ORIGIN_MISCONFIGURED");
+      }
     }
+  } else if (strict) {
+    throw serviceUnavailable("APP_ORIGIN must be configured for WebAuthn passkey auth.", "PLATFORM_ORIGIN_MISCONFIGURED");
   }
   return request.nextUrl.hostname;
 }

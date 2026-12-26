@@ -63,7 +63,7 @@ DROP TABLE IF EXISTS "PlatformMfaChallenge";
 DROP TABLE IF EXISTS "PlatformOwner";
 
 DROP FUNCTION IF EXISTS public.platform_owner_verify_step_up_totp(text, text, bigint);
-DROP FUNCTION IF EXISTS public.consume_platform_passkey_login(text, text, integer);
+DROP FUNCTION IF EXISTS public.consume_platform_passkey_login(text, text, bigint);
 DROP FUNCTION IF EXISTS public.reserve_platform_passkey_challenge(text);
 DROP FUNCTION IF EXISTS public.consume_platform_mfa_challenge_recovery(text, text);
 DROP FUNCTION IF EXISTS public.consume_platform_mfa_challenge_totp(text, bigint);

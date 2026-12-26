@@ -157,10 +157,11 @@ async function main() {
             rolcreaterole: boolean;
             rolcreatedb: boolean;
             rolbypassrls: boolean;
+            rolreplication: boolean;
             rolcanlogin: boolean;
           }>
         >`
-          SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolcanlogin
+          SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolreplication, rolcanlogin
           FROM pg_roles
           WHERE rolname IN ('hims_app', 'hims_audit_reader', 'hims_platform')
         `,
@@ -307,7 +308,7 @@ async function main() {
 
     assert(roles.length >= 2 && roles.length <= 3, `Expected 2 or 3 restricted roles, found ${roles.length}`);
     for (const r of roles) {
-      assert(!r.rolsuper && !r.rolcreaterole && !r.rolcreatedb && !r.rolbypassrls && r.rolcanlogin, `Role ${r.rolname} has unsafe cluster flags`);
+      assert(!r.rolsuper && !r.rolcreaterole && !r.rolcreatedb && !r.rolbypassrls && !r.rolreplication && r.rolcanlogin, `Role ${r.rolname} has unsafe cluster flags`);
     }
 
     assert(memberships.length === 0, `Restricted roles must not inherit parent roles: ${JSON.stringify(memberships)}`);
