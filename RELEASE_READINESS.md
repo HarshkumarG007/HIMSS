@@ -4,7 +4,7 @@
 
 Passing automated CI (`5/5` jobs: `verify`, `pg-verify`, `browser-verify`, `onprem-docker-verify`, `tauri-rust-verify` · `77/77` Vitest / `336/336` tests · `34/34` real PG 18 suites / `140/140` tests) establishes **engineering verification only** — never clinical safety, legal compliance, or production approval.
 
-**Current Milestone Posture:** **M1** (Documentation truth synchronization + [Clinical Workflow Coverage Matrix](docs/clinical/CLINICAL_WORKFLOW_COVERAGE_MATRIX.md)) + **Option D Feature Freeze** active. Migration `#52` ([eMAR Candidate Spec](docs/clinical/EMAR_CANDIDATE_SPEC_PRE_M52.md)) is **gated and NOT authorized** until **M2** (Gate 6 + security/legal evidence) and **M3** (clinician-approved specification).
+**Current Milestone Posture:** **M1** (Documentation truth synchronization + [Clinical Workflow Coverage Matrix](docs/clinical/CLINICAL_WORKFLOW_COVERAGE_MATRIX.md)) + **Option D Feature Freeze** active. Migration `#52` is reserved for non-clinical TASK 002 platform governance (`20270124000000_task002_platform_owner_governance`, Draft PR `#18`, unapplied to live DBs). Clinical **Migration `#53+`** ([eMAR Candidate Spec](docs/clinical/EMAR_CANDIDATE_SPEC_PRE_M53.md)) is **gated and NOT authorized** until **M2** (Gate 6 + security/legal evidence) and **M3** (clinician-approved specification).
 
 | ID | Category | Requirement | Status |
 |---|---|---|---|

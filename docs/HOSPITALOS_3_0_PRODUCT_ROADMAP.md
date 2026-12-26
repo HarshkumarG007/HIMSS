@@ -4,7 +4,7 @@
 > **Baseline Snapshot:** `main` @ **`5110c778753ebadbe982eab94787a12aa214a53b`** (`v0.6.0-tier2-prototype`)  
 > **Budget Policy:** **₹0 incremental cloud spend** until a real hospital signs a pilot & funds production infrastructure.  
 > **Release Verdict:** **`FAIL / HARD RELEASE HOLD`** (`CH-01`–`CH-17` `UNVALIDATED`; `RB-01`–`RB-10` open; Neon `production` frozen at `16` migrations; `release/production` frozen at `06c03ca`).  
-> **Authoritative Companion Docs:** [CURRENT_STATE_AUDIT.md](CURRENT_STATE_AUDIT.md) · [CLINICAL_WORKFLOW_COVERAGE_MATRIX.md](clinical/CLINICAL_WORKFLOW_COVERAGE_MATRIX.md) · [EMAR_CANDIDATE_SPEC_PRE_M52.md](clinical/EMAR_CANDIDATE_SPEC_PRE_M52.md) · [KNOWN_LIMITATIONS.md](../KNOWN_LIMITATIONS.md) · [RELEASE_READINESS.md](../RELEASE_READINESS.md)
+> **Authoritative Companion Docs:** [CURRENT_STATE_AUDIT.md](CURRENT_STATE_AUDIT.md) · [CLINICAL_WORKFLOW_COVERAGE_MATRIX.md](clinical/CLINICAL_WORKFLOW_COVERAGE_MATRIX.md) · [EMAR_CANDIDATE_SPEC_PRE_M53.md](clinical/EMAR_CANDIDATE_SPEC_PRE_M53.md) · [KNOWN_LIMITATIONS.md](../KNOWN_LIMITATIONS.md) · [RELEASE_READINESS.md](../RELEASE_READINESS.md)
 
 ---
 
@@ -24,7 +24,7 @@ Already built and `5/5` CI-verified at `main` @ `5110c77` (`98` Prisma models, `
 
 | Gap ID | Capability | Current Baseline @ `5110c77` | Priority |
 | :--- | :--- | :--- | :---: |
-| `GAP-01` | Closed-loop **Digital Nursing & eMAR** (10-step verified administration, high-alert dual-witness auth, SBAR shift handover, Braden/Morse/wound/fluid I&O) | Only `NURSE` role + `IcuFlowsheetEntry` | **P0 (Candidate `#52`, gated on M2/M3)** |
+| `GAP-01` | Closed-loop **Digital Nursing & eMAR** (10-step verified administration, high-alert dual-witness auth, SBAR shift handover, Braden/Morse/wound/fluid I&O) | Only `NURSE` role + `IcuFlowsheetEntry` | **P0 (Candidate `#53+`, gated on M2/M3)** |
 | `GAP-02` | **LIS Sample Rejection/Recollection, Critical-Result SLA Escalation Queue & Lab Trend Charts** | `LabOrder` + v1→v2 `LabResult` + critical ack + Code 39 print barcode | P1 |
 | `GAP-03` | **Pharmacy Inter-Facility `StockTransfer`, Schedule H1/X Dual-Sign Register & Barcode Scan Dispense** | FEFO dispense + PO/GRN + recalls | P1 |
 | `GAP-04` | **Emergency ESI Color-Coded Triage Queue & Mass-Casualty / Disaster Mode** | `EmergencyTransfer` + ambulance dispatch | P2 |
@@ -57,7 +57,7 @@ Already built and `5/5` CI-verified at `main` @ `5110c77` (`98` Prisma models, `
 
 > **Rule:** Zero innovation enters implementation unless all six questions are reviewed with a real hospital stakeholder.
 
-### 5.1 Closed-Loop Digital Nursing & eMAR (`GAP-01`, Candidate `#52` — [Full Spec](clinical/EMAR_CANDIDATE_SPEC_PRE_M52.md))
+### 5.1 Closed-Loop Digital Nursing & eMAR (`GAP-01`, Candidate `#53+` — [Full Spec](clinical/EMAR_CANDIDATE_SPEC_PRE_M53.md))
 - **Which real hospital problem does it solve?** Unverified bedside medication delivery, wrong-patient/wrong-dose errors, silent omissions, and dropped instructions during shift changes.
 - **Who experiences that problem?** Ward nurses, attending doctors, inpatient pharmacists, and hospitalized patients.
 - **How is the problem solved today?** Paper MAR sheets, verbal shift handovers, and disconnected WhatsApp/sticky notes — hard to audit and prone to transcription errors.
@@ -138,13 +138,13 @@ Already built and `5/5` CI-verified at `main` @ `5110c77` (`98` Prisma models, `
 | **M1 (Current — PR `#17`)** | Documentation truth sync (`5110c77`), `CURRENT_STATE_AUDIT.md`, Coverage Matrix, gated eMAR spec, this roadmap | `5/5` CI GREEN on latest PR `#17` head + owner review + merge commit (`2` branches) |
 | **M2 — Clinical Validation** | Practicing doctors, nurses & pharmacists evaluate the `16` workflows and `CH-01`–`CH-17` on synthetic Preview (`himss2-dev` @ `51`) | Signed walkthrough dispositions (accept / remediate / hold) — zero fake sign-offs |
 | **M3 — Independent Assurance** | External VAPT scoping/execution, DPDP/CDSCO/MHCA/THOTA counsel review, `RB-05` contact replacement, buyer-funded India infra decision | Written counsel & VAPT findings + prioritized remediation plan |
-| **M4 — HospitalOS 3.0 Engineering Decisions** | Decide whether Migration `#52` (eMAR split into small PRs `A1`–`A6`) or `GAP-02`–`GAP-07` is justified by validated hospital demand | Explicit stakeholder authorization per migration (never bulk-built!) |
+| **M4 — HospitalOS 3.0 Engineering Decisions** | Decide whether Migration `#53+` (eMAR split into small PRs `A1`–`A6`) or `GAP-02`–`GAP-07` is justified by validated hospital demand *(Migration `#52` is reserved for non-clinical TASK 002 governance, Draft PR `#18`)* | Explicit stakeholder authorization per migration (never bulk-built!) |
 
 ---
 
-## 8. Explicit Migration Authorization Gate (Mandatory Before Migration `#52`+)
+## 8. Explicit Migration Authorization Gate (Migration `#52` = TASK 002 · `#53+` = Clinical eMAR Gated)
 
-No agent or engineer may create Migration `#52` (or any subsequent schema change) until **all** conditions below are explicitly recorded:
+Migrations `#1`–`#51` form the existing HospitalOS baseline (`himss2-dev`). **Migration `#52`** (`20270124000000_task002_platform_owner_governance`) is strictly non-clinical platform governance (Draft PR `#18`, unapplied to live DBs). No agent or engineer may create **Migration `#53+`** (eMAR or any subsequent clinical schema change) until **all** conditions below are explicitly recorded:
 1. **Validated User & Problem:** Named hospital/clinician confirms the gap (e.g., eMAR 10-step spec signed off in M3).
 2. **Hazard Analysis Updated:** Candidate clinical hazards (e.g., `CH-18`–`CH-22`) registered in `CLINICAL_HAZARD_REGISTER.md` with severity and proposed DB/app mitigations.
 3. **Small PR Plan:** Split into independently reviewable increments (e.g., `A1` schema → `A2` constraints/RLS → `A3` service → `A4` UI → `A5` workflow → `A6` PG 18 concurrency/security tests).

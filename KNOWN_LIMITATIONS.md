@@ -15,6 +15,6 @@
 | `LIM-09` | MEDIUM | Neon `production` frozen at `16` migrations (`himss2-dev` verified at **`51`** migrations, `96` `FORCE RLS`, narrow `resolve_shared_record_grant_by_hash` RPC, zero-compute backup branch preserved) | `MITIGATED_DEMO_ONLY` |
 | `LIM-10` | MEDIUM | Unsigned desktop/mobile installers; shell-only offline PWA + scoped ciphertext-only IndexedDB vault (`INTAKE_NOTE`/`VITALS_DRAFT` only — zero full offline clinical/billing sync) | `OPEN` |
 
-> **Active Feature Freeze (Option D — M1/M2):** No Migration `#52` (e.g., closed-loop Digital Nursing / eMAR) is authorized until Gate 6 clinician walkthroughs (`CH-01`–`CH-17`), security/VAPT planning, and legal review complete. See [EMAR_CANDIDATE_SPEC_PRE_M52.md](docs/clinical/EMAR_CANDIDATE_SPEC_PRE_M52.md).
+> **Active Feature Freeze (Option D — M1/M2):** Migration `#52` is reserved for non-clinical TASK 002 platform governance (`20270124000000_task002_platform_owner_governance`, Draft PR `#18`, unapplied to live DBs). No clinical **Migration `#53+`** (e.g., closed-loop Digital Nursing / eMAR) is authorized until Gate 6 clinician walkthroughs (`CH-01`–`CH-17`), security/VAPT planning, and legal review complete. See [EMAR_CANDIDATE_SPEC_PRE_M53.md](docs/clinical/EMAR_CANDIDATE_SPEC_PRE_M53.md).
 
 See `src/lib/reality/registry.ts` and `/known-limitations` for full consequences and mitigations.

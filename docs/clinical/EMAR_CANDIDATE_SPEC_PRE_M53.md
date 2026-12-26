@@ -1,7 +1,7 @@
-# Candidate Specification: Closed-Loop Digital Nursing & eMAR (Pre-Migration `#52`)
+# Candidate Specification: Closed-Loop Digital Nursing & eMAR (Pre-Migration `#53+`)
 
 > **STATUS: `PROPOSED / GATED — NOT AUTHORIZED FOR IMPLEMENTATION`**  
-> **Decision Basis:** M1 + Option D Feature Freeze (`main` @ `5110c77`, `2026-12-26 IST`). **Do NOT create Migration `#52`, Prisma models, or UI routes** until **M2** (Gate 6 clinician walkthroughs on `CH-01`–`CH-17` + security/legal review) and **M3** (practicing nurse/doctor/pharmacist sign-off on this specification) are explicitly complete.
+> **Decision Basis:** M1 + Option D Feature Freeze (`main` @ `5110c77`, `2026-12-26 IST`). Migration `#52` is reserved for the separate **non-clinical** TASK 002 Platform Owner Control Plane (`20270124000000_task002_platform_owner_governance`, Draft PR `#18`). **Do NOT create Migration `#53+` (eMAR), Prisma models, or UI routes** until **M2** (Gate 6 clinician walkthroughs on `CH-01`–`CH-17` + security/legal review) and **M3** (practicing nurse/doctor/pharmacist sign-off on this specification) are explicitly complete.
 
 ---
 
@@ -13,7 +13,7 @@ Right now, `HospitalOS — DEMO` bridges `PrescriptionItem` (doctor order) → `
 
 ---
 
-## 2. Mandatory 10-Step Closed-Loop Workflow (Required Before Migration `#52`)
+## 2. Mandatory 10-Step Closed-Loop Workflow (Required Before Migration `#53+`)
 
 | Step | Required Gate / Control | Data / DB Enforcement Concept | Failure / Block Behavior |
 | :---: | :--- | :--- | :--- |
@@ -31,11 +31,11 @@ Right now, `HospitalOS — DEMO` bridges `PrescriptionItem` (doctor order) → `
 ---
 
 ## 3. Companion Nursing Scope to Review in M3 (Not Sized Yet)
-Before finalizing Migration `#52`, clinicians must decide whether to ship **strictly closed-loop eMAR first** (recommended) or include:
+Before finalizing Migration `#53+`, clinicians must decide whether to ship **strictly closed-loop eMAR first** (recommended) or include:
 1. **SBAR `NursingShiftHandover`** (outgoing → incoming nurse acknowledgement, linked unresolved `ClinicalAlert`s and overdue meds).
 2. **`NursingAssessment`** (Braden pressure-injury score, Morse fall-risk score, wound/dressing progression, fluid intake/output balance — deterministic thresholds **only** with clinician-approved citation and explicit `UNVALIDATED` status until signed off).
 
-> **Deliberate Restraint:** Do NOT bundle AI dosing, automated drug titration, barcode hardware driver dependencies, or offline `ADMINISTERED` writes into Migration `#52`. Offline bedside medication administration carries severe duplicate-dose hazards and stays strictly prohibited under `ADR-033`.
+> **Deliberate Restraint:** Do NOT bundle AI dosing, automated drug titration, barcode hardware driver dependencies, or offline `ADMINISTERED` writes into Migration `#53+`. Offline bedside medication administration carries severe duplicate-dose hazards and stays strictly prohibited under `ADR-033`.
 
 ---
 
@@ -51,9 +51,9 @@ Before finalizing Migration `#52`, clinicians must decide whether to ship **stri
 
 ---
 
-## 5. M3 Exit Criteria (All Must Pass Before Opening Migration `#52`)
+## 5. M3 Exit Criteria (All Must Pass Before Opening Migration `#53+`)
 - [ ] Gate 6 walkthroughs completed or formally dispositioned for `CH-01`–`CH-17` (M2).
 - [ ] Practicing **nurse**, **physician**, and **pharmacist** review and approve Steps 1–10 above (plus exact high-alert medication list & overdue escalation SLA minutes).
 - [ ] Confirmation of whether Step 7 dual-witness uses second-user PIN/password/TOTP re-authentication (never a plain user-picker!).
 - [ ] Confirmation of exact `NursingAssessment` instruments and licensing (e.g., Braden/Morse licensing & local protocols).
-- [ ] Formal authorization to add Migration `#52` with full rollback SQL, `FORCE RLS`, `authz-matrix` × `8` roles, and concurrent double-dose real PostgreSQL 18 tests.
+- [ ] Formal authorization to add Migration `#53+` with full rollback SQL, `FORCE RLS`, `authz-matrix` × `8` roles, and concurrent double-dose real PostgreSQL 18 tests.

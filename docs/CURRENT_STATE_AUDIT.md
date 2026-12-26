@@ -187,7 +187,7 @@
 | Pillar / Breakthrough | Primary Status Buckets | Source Evidence (`5110c77`) | Exact Gap / Gate |
 | :--- | :--- | :--- | :--- |
 | **1. Clinical Safety Engine** | Implemented, clinically unvalidated · External integration pending · Human/legal/security gate pending | `PatientAllergy`, `PatientVital`, `ClinicalAlert`, `ClinicalAlertEvent`, `MedicationReconciliation`, `clinical-safety-service.ts`, `continuity-safety-service.ts` | Licensed DDI/dose-range DB; CDSCO MDSW (`RB-03`); `CH-02/06/07` sign-off (`RB-01`) |
-| **2. Digital Nursing & eMAR** | **Not implemented** (only `NURSE` role + `IcuFlowsheetEntry`) | `IcuFlowsheetEntry` only; see [EMAR_CANDIDATE_SPEC_PRE_M52.md](clinical/EMAR_CANDIDATE_SPEC_PRE_M52.md) | 10-step closed-loop eMAR, dual-witness, SBAR handover, Braden/fall/wound/I&O (gated on M3) |
+| **2. Digital Nursing & eMAR** | **Not implemented** (only `NURSE` role + `IcuFlowsheetEntry`) | `IcuFlowsheetEntry` only; see [EMAR_CANDIDATE_SPEC_PRE_M53.md](clinical/EMAR_CANDIDATE_SPEC_PRE_M53.md) | 10-step closed-loop eMAR, dual-witness, SBAR handover, Braden/fall/wound/I&O (Migration `#53+`, gated on M3; `#52` is TASK 002) |
 | **3. Pharmacy & Supply Chain** | Implemented, clinically unvalidated · Partially implemented | `MedicationCatalog`, `PharmacyBatch`, `PurchaseOrder`, `GoodsReceipt`, `PharmacyDispense`, `pharmacy-service.ts`, `affordability-service.ts` | Inter-facility `StockTransfer`, Schedule H1/X dual-sign, barcode scan dispense, partner network |
 | **4. Full LIS / Lab** | Implemented, clinically unvalidated · Partially implemented · External integration pending | `LabTestCatalog`, `LabOrder`, `LabResult`, `lab-service.ts`, `src/lib/barcode-code39.ts`, `/print/lab/[id]` | Sample rejection/recollection, critical-result SLA escalation queue, trend charts, analyzer HL7/ASTM |
 | **5. AI Documentation Copilot** | Implemented, clinically unvalidated · Partially implemented · Human/legal/security gate pending | `AiDraftReview`, `ai-assist-service.ts`, `/ai-studio` (air-gapped Ollama only) | Hindi/English local Whisper voice dictation; CDSCO MDSW review (`RB-03`) |
@@ -215,9 +215,9 @@
 | `docs/PRD.md` | No banner indicating historical MVP scope (misled external reviewers) | Historical MVP Baseline Banner pointing to `5110c77`, matrix & audit docs (original text preserved) |
 | `docs/clinical/CLINICAL_HAZARD_REGISTER.md` | `CH-07` stated *"zero LLM/CDS endpoints in src/"* | Reconciled with `5110c77` air-gapped `/ai-studio`, starter DDI, NEWS2-inspired EWS (still `UNVALIDATED`) |
 | `docs/clinical/CLINICAL_WORKFLOW_COVERAGE_MATRIX.md` | Did not exist | Created (`16` clinical workflows × `8` columns, `0/16` clinically validated) |
-| `docs/clinical/EMAR_CANDIDATE_SPEC_PRE_M52.md` | Did not exist | Created (`PROPOSED / GATED` 10-step eMAR spec + `CH-18`–`CH-22` + M3 exit criteria) |
+| `docs/clinical/EMAR_CANDIDATE_SPEC_PRE_M53.md` | Did not exist | Created (`PROPOSED / GATED` 10-step eMAR spec for Migration `#53+` + `CH-18`–`CH-22` + M3 exit criteria; `#52` reserved for TASK 002) |
 | `docs/CURRENT_STATE_AUDIT.md` | Did not exist | Created (Git-derived vs live `himss2-dev` provenance + RLS/RPC/pooling security verification) |
-| `docs/HOSPITALOS_3_0_PRODUCT_ROADMAP.md` | Did not exist | Created (controlling 8-section roadmap w/ 6-question innovation filter & Migration `#52` gate) |
+| `docs/HOSPITALOS_3_0_PRODUCT_ROADMAP.md` | Did not exist | Created (controlling 8-section roadmap w/ 6-question innovation filter & Migration `#53+` clinical eMAR gate; `#52` = TASK 002) |
 
 ---
 
