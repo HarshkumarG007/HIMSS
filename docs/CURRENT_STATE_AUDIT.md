@@ -34,7 +34,10 @@
 | Real PostgreSQL 18 Suites (`tests/pg/`) | **`34`** | Git-derived (`5110c77`) | CI `pg-verify` (`32/32 + 2/2 = 34`, `140` tests) |
 | Playwright E2E Python Scripts (`tests/e2e/`) | **`4`** | Git-derived (`5110c77`) | CI `browser-verify` |
 
-### Git Tags Preserved (`8`)
+### Git Ancestry & Tag Map (`8` Tags)
+- **Branch Order (oldest → newest on `main`):** `06c03ca` (`release/production` / `v0.1.0-rc.1`, frozen) → `...` → `bcbae48` (PR `#14` / `v0.5.0-tier1-prototype`) → `675acdc` (PR `#15` / `v0.6.0-tier2-prototype`, `335` Vitest tests) → **`5110c77`** (PR `#16` merge of `771c98e`, **current `main` HEAD**, `336` Vitest tests) → **this PR `#17` Draft branch** (docs-only).
+- **Note on `675acdc` vs `5110c77`:** `675acdc` is **Parent 1** (earlier) of `5110c77` (later), NOT newer than `5110c77`.
+
 - `v0.6.0-tier2-prototype -> 7683641`
 - `v0.5.0-tier1-prototype -> b521209`
 - `v0.4.0-engineering-baseline -> 09bf511`
@@ -57,6 +60,8 @@
 ---
 
 ## 3. Migration Inventory (`51` Migrations) & Rollback Scripts (`33`)
+
+> **Timestamp Prefix Note (`202701*`):** `23` migrations (`20270101000000_track3_mfa` → `20270123000000_slice17_shared_record_redeem_rpc`) use **synthetic sequential ordering prefixes** chosen for deterministic Prisma lexical sorting across stacked development slices — they are **not** future execution dates (audit date: `2026-12-26 IST`; actual execution timestamps live in `_prisma_migrations.finished_at`).
 
 | # | Migration Directory |
 | :---: | :--- |
@@ -166,6 +171,8 @@
 ## 6. Automated Test Inventory & CI Evidence
 
 - **CI Run on `main` @ `5110c77`:** [Run `51855942261`](https://github.com/HarshkumarG007/HIMSS/actions/runs/51855942261) — `verify` **success** (`1m 47s`, `77/77` Vitest / **`336/336`** tests) · `pg-verify` **success** (`2m 43s`, `32/32 + 2/2` = **`34` PG 18 suites / `140` tests**) · `browser-verify` **success** (`2m 18s`) · `onprem-docker-verify` **success** (`2m 42s`) · `tauri-rust-verify` **success** (`1m 43s`) · `pg-staging` skipped · `release` **REJECTED** (`production` stays frozen).
+- **Test-Count Reconciliation (`335` → `336`):** PR `#15` (`675acdc`) executed `77/77` files / `335/335` Vitest tests. PR `#16` (`771c98e` → `5110c77`) added `+1` test in `tests/unit/openapi-spec.test.ts` (`"keeps static docs/openapi.yaml synced with buildOpenApiSpec() (182 paths, zero stale title)"`), bringing the exact count at `5110c77` to **`336/336`**. *(Note: `README.md` badge written inside `771c98e` still prints `335` from the pre-PR-`#16` run — flagged for the next README refresh.)*
+- **Clinical Completeness Caveat:** `HospitalOS — DEMO` is **NOT** a complete clinical operating system — closed-loop bedside nursing / eMAR is **not implemented**, and `0/16` clinical workflows are validated by practicing clinicians.
 - **Unit Tests (`70`):** `accessibility.test.ts`, `api-response-alerts.test.ts`, `audit-allowlist.test.ts`, `audit-export-decoupling.test.ts`, `audit-export-service.test.ts`, `audit-export.test.ts`, `auth-cookies.test.ts`, `auth-validators.test.ts`, `barcode-code39.test.ts`, `batch-e1-regressions.test.ts`, `batch-e2-regressions.test.ts`, `batch-e3b.test.ts`, `batch-e3c.test.ts`, `clinical-safety.test.ts`, `db-safety.test.ts`, `document-integrity.test.ts`, `e3a1-isolation-demo.test.ts`, `fhir-mapper.test.ts`, `gate3-dto-pagination.test.ts`, `gate3-frontend-client.test.ts`, `hic-capabilities.test.ts`, `hic-safety.test.ts`, `middleware-trace-safety.test.ts`, `money-property.test.ts`, `money-uhid.test.ts`, `offline-draft-vault.test.ts`, `openapi-spec.test.ts`, `patient-access-i18n.test.ts`, `patient-access.test.ts`, `payment-idempotency.test.ts`, `payment-timeout-recovery.test.ts`, `perf-metrics.test.ts`, `phase17-3a-transactional.test.ts`, `phase17-3b-audit-v2.test.ts`, `phase17-3d-auth-providers.test.ts`, `prisma-factory.test.ts`, `pwa-offline-safety.test.ts`, `queue-policy.test.ts`, `rate-limit.test.ts`, `rbac-ist.test.ts`, `reality-first.test.ts`, `scheduling.test.ts`, `service-auth.test.ts`, `session-revocation.test.ts`, `shared-record-redeem.test.ts`, `slice10-ops-fhir.test.ts`, `slice15-ai-progression.test.ts`, `slice16a-hardening.test.ts`, `slice16a-safety-continuity.test.ts`, `slice16b-affordability.test.ts`, `slice16b-emergency-ops.test.ts`, `slice17-ecosystem.test.ts`, `slice2-print-documents.test.ts`, `slice3-rbac-roles.test.ts`, `slice4-ehr-documents.test.ts`, `slice5-intelligence.test.ts`, `slice6-pharmacy.test.ts`, `slice7-lab.test.ts`, `slice8-revenue-masters.test.ts`, `slice9-telemed-i18n.test.ts`, `slices11-14.test.ts`, `tenant.test.ts`, `timezone.test.ts`, `track3-6-regressions.test.ts`, `track3-facility-fetch.test.ts`, `track3-p3-regressions.test.ts`, `track3-password-reset.test.ts`, `track3-streaming-verifier.test.ts`, `track3-totp.test.ts`, `validators.test.ts`
 - **Integration Tests (`7`):** `authz-matrix.test.ts`, `concurrency-locks.test.ts`, `doctor-isolation.test.ts`, `hic-authz.test.ts`, `notifications-consent-route.test.ts`, `security-routes.test.ts`, `workflow-rbac.test.ts`
 - **Real PostgreSQL 18 Tests (`34`):** `audit-export.pg.test.ts`, `batch-e1-regressions.pg.test.ts`, `batch-e2-regressions.pg.test.ts`, `batch-e3b.pg.test.ts`, `batch1-correctness.pg.test.ts`, `e1-remediation.pg.test.ts`, `e3a1-invariants.pg.test.ts`, `gate2-concurrency.pg.test.ts`, `gate3-dto-pagination.pg.test.ts`, `hic-mental-health-rls.pg.test.ts`, `increment2.pg.test.ts`, `payment-idempotency.pg.test.ts`, `phase17-1-hardening.pg.test.ts`, `phase17-2-audit.pg.test.ts`, `phase17-3a-transactions.pg.test.ts`, `phase17-3b-audit-v2.pg.test.ts`, `phase17-3c-identity-auth.pg.test.ts`, `phase17-3d-otp-consent.pg.test.ts`, `privilege-separation.pg.test.ts`, `slice-a-scheduling.pg.test.ts`, `slice-b-queue.pg.test.ts`, `slice-d-patient-access.pg.test.ts`, `slice-e-clinical-safety.pg.test.ts`, `slice16a-hardening.pg.test.ts`, `slice16b-affordability.pg.test.ts`, `slice16b-emergency-ops.pg.test.ts`, `slice17-ecosystem.pg.test.ts`, `slice17-shared-record-redeem.pg.test.ts`, `slice3-privacy-officer-rls.pg.test.ts`, `slice4-ehr-documents-rls.pg.test.ts`, `tenant-rls.pg.test.ts`, `track3-6-auth-mfa.pg.test.ts`, `track3-mfa.pg.test.ts`, `track3-password-reset.pg.test.ts`
@@ -245,7 +252,8 @@ find tests/pg -name '*.pg.test.ts' | wc -l       # 34
 find tests/e2e -name '*.py' | wc -l              # 4
 # Live PG 18 catalog verification (run ONLY against isolated himss2-dev or CI postgres:18 — never prod)
 SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relforcerowsecurity; -- 96
-SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.prosecdef; -- 32
+SELECT c.relname, has_table_privilege('hims_app', c.oid, 'SELECT'), has_table_privilege('hims_audit_reader', c.oid, 'SELECT'), has_table_privilege('public', c.oid, 'SELECT') FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND NOT c.relforcerowsecurity ORDER BY 1; -- 3 system tables
+SELECT count(*)::int AS secdef, count(*) FILTER (WHERE 'search_path=public, pg_temp' = ANY(p.proconfig))::int AS pinned, count(*) FILTER (WHERE has_function_privilege('public', p.oid, 'EXECUTE'))::int AS pub_exec, count(*) FILTER (WHERE has_function_privilege('hims_audit_reader', p.oid, 'EXECUTE'))::int AS reader_exec FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.prosecdef; -- 32, 32, 0, 0
 # Verify OpenAPI 3.1 + YAML + RBAC matrix + Reality First invariants
 npx vitest run tests/unit/openapi-spec.test.ts tests/unit/reality-first.test.ts tests/integration/authz-matrix.test.ts
 ```
