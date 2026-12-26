@@ -1,55 +1,60 @@
 # CURRENT STATE AUDIT (`CURRENT_STATE_AUDIT.md`)
 
-> **Task:** `HIMSS TASK 001 — REPOSITORY TRUTH SYNCHRONIZATION`  
-> **Authoritative Baseline Commit:** `main` @ `5110c778753ebadbe982eab94787a12aa214a53b` (`v0.6.0-tier2-prototype`)  
-> **Generated On Branch:** `docs/m1-truth-sync-and-clinical-matrix` (docs-only branch; zero code, schema, test, or migration diffs vs `5110c77`)  
-> **Measurement Split:** Static file/schema/route/test counts are **Git-derived @ `5110c77`**. Live PostgreSQL catalog counts (`96/99` `FORCE RLS`, `33` triggers, role grants, `32/32` `SECURITY DEFINER` RPCs) were measured read-only against **isolated Neon branch `himss2-dev` (`br-lucky-queen-avvzdh6e`, `51` migrations) @ `2026-12-26 IST`** — zero connection strings, credentials, or PHI included.  
+> **Task:** `HIMSS TASK 001 — REPOSITORY TRUTH SYNCHRONIZATION (REFRESHED @ v0.8.1)`  
+> **Authoritative Baseline Commit:** `main` @ `f8a38c1f88084d52268f85e577eaddcb142fcab3` (`v0.8.1-owner-cli-and-approval-ui`)  
+> **Generated On Branch:** `docs/truth-sync-v081-f8a38c1` (docs-only refresh; zero code, schema, test, or migration diffs vs `f8a38c1`)  
+> **Measurement Split:** Static file/schema/route/test counts are **Git-derived @ `f8a38c1`**. Live PostgreSQL catalog counts (`102` `ENABLE+FORCE RLS` tables, `173` `CHECK` constraints, `22` sequences, `51` pinned DB functions, `32` triggers, `26` append-only grant checks, `hims_platform` 6-table/14-RPC least privilege) were verified via `verify:pg-objects` and `verify-privileges.ts --require-platform-role` against **isolated Neon branch `himss2-dev` (`br-lucky-queen-avvzdh6e`, `52` migrations) @ `2026-12-26 IST`** — zero connection strings, credentials, or PHI included.  
 > **Generated At:** `2026-12-26 IST` (programmatically extracted from repository source — zero hand-typed counts)  
-> **Production Release Verdict:** **`FAIL / HARD RELEASE HOLD`** (`RB-01`–`RB-10` open; `CH-01`–`CH-17` all `UNVALIDATED`)  
+> **Production Release Verdict:** **`FAIL / HARD RELEASE HOLD`** (`RB-01`–`RB-10` open; `CH-01`–`CH-17` + proposed `CH-18`–`CH-22` all `UNVALIDATED`)  
 > **Production Database:** Neon `production` (`br-snowy-mountain-avv99u0g`) — **UNTOUCHED at `16` migrations**  
-> **Isolated Dev Database:** Neon `himss2-dev` (`br-lucky-queen-avvzdh6e`) — **`51` migrations applied**  
-> **Live Production Branch:** `release/production` @ `06c03ca` (protected, Vercel Production Branch)  
+> **Isolated Dev Database:** Neon `himss2-dev` (`br-lucky-queen-avvzdh6e`) — **`52` migrations applied** (`17/17` `PlatformFeaturePolicy` flags `false`; backup `br-jolly-unit-avc5ugll`)  
+> **Live Production Branch:** `release/production` @ `06c03ca` (`0 ahead, 140 behind main`, protected Vercel Production Branch)  
 
 ---
 
 ## 1. Executive Verifiable Summary
 
-| Inventory Metric | Exact Count @ `5110c77` | Source Classification | Source Location |
+| Inventory Metric | Exact Count @ `f8a38c1` | Source Classification | Source Location |
 | :--- | :---: | :--- | :--- |
-| Prisma Models | **`98`** | Git-derived (`5110c77`) | `prisma/schema.prisma` |
-| Prisma Enums | **`87`** | Git-derived (`5110c77`) | `prisma/schema.prisma` |
-| `UserRole` Values | **`8`** | Git-derived (`5110c77`) | `prisma/schema.prisma` (`ADMIN, RECEPTION, DOCTOR, NURSE, PHARMACIST, LAB_TECH, BILLING_CLERK, PRIVACY_OFFICER`) |
-| RBAC Permission Keys | **`74`** | Git-derived (`5110c77`) | `src/lib/rbac.ts` |
-| SQL Migrations (`prisma/migrations/`) | **`51`** | Git-derived (`5110c77`) | `#1` `20261215000000_init` → `#51` `20270123000000_slice17_shared_record_redeem_rpc` |
-| `FORCE ROW LEVEL SECURITY` Tables | **`96` / `99`** | **Live DB Catalog** (`himss2-dev` / `br-lucky-queen-avvzdh6e`) | `pg_class.relforcerowsecurity` (`16` static `ALTER TABLE` + dynamic `DO $$` loops) |
-| Custom Triggers | **`33`** | **Live DB Catalog** (`himss2-dev` / `br-lucky-queen-avvzdh6e`) | `pg_trigger WHERE NOT tgisinternal` (`31` `CREATE TRIGGER` statements in Git) |
-| `SECURITY DEFINER` Functions (pinned `search_path`) | **`32 / 32`** | **Live DB Catalog** (`himss2-dev` / `br-lucky-queen-avvzdh6e`) | `pg_proc WHERE prosecdef` (`0` unpinned, `0` `PUBLIC`, `0` `hims_audit_reader` `EXECUTE`) |
-| Rollback SQL Scripts | **`33`** | Git-derived (`5110c77`) | `prisma/sql/rollback*.sql` |
-| Domain Services | **`40`** | Git-derived (`5110c77`) | `src/services/*.ts` |
-| Next.js `page.tsx` Routes | **`57`** | Git-derived (`5110c77`) | Dashboard: `39` · Auth: `3` · Print: `5` · Public/Other: `10` |
-| API `route.ts` Files | **`183`** | Git-derived (`5110c77`) | `182` non-catchall + `1` `[...catchall]` |
-| API HTTP Handler Exports | **`259`** | Git-derived (`5110c77`) | `254` non-catchall (`GET:107, POST:132, PUT:1, PATCH:16, DELETE:3`) |
-| Unit Test Files (`tests/unit/`) | **`70`** | Git-derived (`5110c77`) | Vitest |
-| Integration Test Files (`tests/integration/`) | **`7`** | Git-derived (`5110c77`) | Vitest (incl. `authz-matrix.test.ts` `259 × 8` roles) |
-| Real PostgreSQL 18 Suites (`tests/pg/`) | **`34`** | Git-derived (`5110c77`) | CI `pg-verify` (`32/32 + 2/2 = 34`, `140` tests) |
-| Playwright E2E Python Scripts (`tests/e2e/`) | **`4`** | Git-derived (`5110c77`) | CI `browser-verify` |
+| Prisma Models | **`106`** | Git-derived (`f8a38c1`) | `prisma/schema.prisma` (`+8` `Platform*` models since `5110c77`) |
+| Prisma Enums | **`91`** | Git-derived (`f8a38c1`) | `prisma/schema.prisma` (`+4` `Platform*` enums since `5110c77`) |
+| `UserRole` Values | **`8`** | Git-derived (`f8a38c1`) | `prisma/schema.prisma` (`ADMIN, RECEPTION, DOCTOR, NURSE, PHARMACIST, LAB_TECH, BILLING_CLERK, PRIVACY_OFFICER`) |
+| RBAC Permission Keys | **`74`** | Git-derived (`f8a38c1`) | `src/lib/rbac.ts` |
+| SQL Migrations (`prisma/migrations/`) | **`52`** | Git-derived (`f8a38c1`) | `#1` `20261215000000_init` → `#52` `20270124000000_task002_platform_owner_governance` |
+| `ENABLE+FORCE ROW LEVEL SECURITY` Tables | **`102`** | **Live DB Catalog** (`himss2-dev` / `br-lucky-queen-avvzdh6e`) | `verify:pg-objects` post-Migration `#52` |
+| Pinned DB Functions / Triggers | **`51` / `32`** | **Live DB Catalog** (`himss2-dev` / `br-lucky-queen-avvzdh6e`) | `verify:pg-objects` (`173` `CHECK` constraints, `22` sequences, `26` append-only checks) |
+| Runtime-Gated Hospital Route Files | **`38`** | Git-derived (`f8a38c1`) | `assertHospitalFeatureEnabled` (`10` documented safety-critical/care-continuity exemptions) |
+| Rollback SQL Scripts | **`34`** | Git-derived (`f8a38c1`) | `prisma/sql/rollback*.sql` (`+rollback-task002-platform-governance.sql`) |
+| Domain Services | **`41`** | Git-derived (`f8a38c1`) | `src/services/*.ts` (`+platform-governance-service.ts`) |
+| Next.js `page.tsx` Routes | **`59`** | Git-derived (`f8a38c1`) | Dashboard: `39` · Auth: `3` · Print: `5` · Public/Platform/Other: `12` |
+| API `route.ts` Files | **`200`** | Git-derived (`f8a38c1`) | `199` non-catchall + `1` `[...catchall]` |
+| API HTTP Handler Exports | **`271`** | Git-derived (`f8a38c1`) | Non-catchall (`GET:110, POST:142, PUT:0, PATCH:16, DELETE:3`); `276` pairs in `authz-matrix.test.ts` |
+| Unit Test Files (`tests/unit/`) | **`74`** | Git-derived (`f8a38c1`) | Vitest (`83` total files, **`361/361`** tests in `CI #108`) |
+| Integration Test Files (`tests/integration/`) | **`9`** | Git-derived (`f8a38c1`) | Vitest (incl. `authz-matrix.test.ts` `276 × 8` roles + `platform-showcase-auth.test.ts`) |
+| Real PostgreSQL 18 Suites (`tests/pg/`) | **`35`** | Git-derived (`f8a38c1`) | CI `pg-verify` (`33/33 + 2/2` = `35`, `134/134 + 8/8` tests) |
+| Playwright E2E Python Scripts (`tests/e2e/`) | **`4`** | Git-derived (`f8a38c1`) | CI `browser-verify` (incl. `/platform-admin` & `/platform-admin/showcase` checks) |
 
-### Git Ancestry & Tag Map (`8` Tags)
-- **Branch Order (oldest → newest on `main`):** `06c03ca` (`release/production` / `v0.1.0-rc.1`, frozen) → `...` → `bcbae48` (PR `#14` / `v0.5.0-tier1-prototype`) → `675acdc` (PR `#15` / `v0.6.0-tier2-prototype`, `335` Vitest tests) → **`5110c77`** (PR `#16` merge of `771c98e`, **current `main` HEAD**, `336` Vitest tests) → **this PR `#17` Draft branch** (docs-only).
-- **Note on `675acdc` vs `5110c77`:** `675acdc` is **Parent 1** (earlier) of `5110c77` (later), NOT newer than `5110c77`.
-
-- `v0.6.0-tier2-prototype -> 7683641`
-- `v0.5.0-tier1-prototype -> b521209`
-- `v0.4.0-engineering-baseline -> 09bf511`
-- `v0.3.0-engineering-baseline -> a5026fe`
-- `v0.2.0-rc.2 -> 0a2c384`
-- `archive/adr-032-hic-proposal -> f474d80`
-- `v0.2.0-phase17-rc.1 -> 11127dd`
-- `v0.1.0-rc.1 -> 083dea5`
+### Key Merge Chain & Recent Baseline Tags (`main` @ `f8a38c1`)
+- `5110c77` (`v0.6.0-tier2-prototype` era) → `229dbc8` (`PR #17`, M1 docs truth sync) → `5ddbdae` (`PR #18`, `v0.7.0-task002-1-control-plane`, Migration `#52` + `hims_platform`) → `9f72dd8` (`PR #19`, M3 zero-migration foundations) → `7cb6728` (`PR #20`, `v0.8.0-m3-foundations-and-showcase`, `PLATFORM_OWNER`-only `GAP-01`–`GAP-08` pitch sandbox) → **`f8a38c1`** (`PR #21`, **`v0.8.1-owner-cli-and-approval-ui`**, safe owner provisioning CLI + P2-10 approval UI + Platform E2E).
+- **CI Evidence on `main` @ `f8a38c1`:** `CI #108` (`51922002174`) — `5/5` verify jobs **PASS** (`verify` `2m 20s` / `83/83` / `361/361`, `pg-verify` `3m 2s`, `browser-verify` `2m 57s`, `onprem-docker-verify` `2m 26s`, `tauri-rust-verify` `1m 41s`; `pg-staging` skipped; `release` left waiting).
 
 ---
 
-## 2. Prisma Schema Inventory (`98` Models, `87` Enums)
+## 2. Recent Additions Since `5110c77` (`#52` & Zero-Migration Waves)
+
+- **Added Prisma Models (`+8`):** `PlatformOwner`, `PlatformMfaChallenge`, `PlatformAuditChainState`, `PlatformSession`, `PlatformFeaturePolicy`, `PlatformGlobalLockdown`, `PlatformApprovalRequest`, `PlatformAuditEvent`
+- **Added Prisma Enums (`+4`):** `PlatformRole`, `PlatformPrincipalStatus`, `PlatformApprovalStatus`, `PlatformAuditOutcome`
+- **Added Migration (`#52`):** `20270124000000_task002_platform_owner_governance` (+ `prisma/sql/rollback-task002-platform-governance.sql`; clinical **Migration `#53+` eMAR remains UNAUTHORIZED**).
+- **Added Pitch Showcase (`GAP-01`–`GAP-08`):** `/platform-admin/showcase` + `GET /api/platform/showcase` + `POST /api/platform/showcase/[key]` — strictly `PLATFORM_OWNER`-only, pure synthetic in-memory sandboxes (zero DB reads/writes, zero PHI, zero external calls).
+- **Added Operator Provisioning CLI:** `scripts/provision-platform-owner.ts` (+ `src/lib/platform-security/provision-helper.ts`), requiring `CONFIRM_NON_PRODUCTION_PLATFORM_OWNER=yes`, `--target-host`, and `--out-file` outside repo root.
+
+---
+
+## 3. Earlier Baseline Reference Snapshot (`5110c77` Detailed Catalog — Preserved for Audit Lineage)
+
+> Below retains the exhaustive `5110c77` table-by-table catalog (add the `8` `Platform*` models, `4` `Platform*` enums, Migration `#52`, `platform-governance-service.ts`, `/platform-admin` + `/platform-admin/showcase`, and `17` `api/platform/*` route files listed above for `f8a38c1` parity).
+
+### Historical Prisma Schema Inventory @ `5110c77` (`98` Models, `87` Enums)
 
 **Models (`98`):**  
 `Organization`, `Facility`, `Department`, `FacilityMembership`, `User`, `Doctor`, `Patient`, `Appointment`, `Consultation`, `PrescriptionItem`, `Ward`, `Bed`, `Admission`, `Bill`, `BillItem`, `Payment`, `Discharge`, `AuditLog`, `AuditChainState`, `AuditExport`, `LoginAttempt`, `Room`, `Resource`, `PriorityPolicy`, `ScheduleTemplate`, `ScheduleException`, `SlotInstance`, `QueueSession`, `KioskDevice`, `QueueToken`, `QueueEvent`, `PatientAllergy`, `PatientVital`, `ConsultationAmendment`, `PatientMergeLog`, `WaitlistEntry`, `NotificationDelivery`, `OtpChallenge`, `NotificationConsent`, `UserMfaFactor`, `UserMfaRecoveryCode`, `MfaChallenge`, `PasswordResetToken`, `PractitionerCredential`, `CareService`, `CareReferral`, `CareConsent`, `DietaryAssessment`, `CarePlan`, `CarePlanItem`, `PhysioYogaAssessment`, `GroupSession`, `GroupSessionAttendee`, `MentalHealthAccessGrant`, `MentalHealthNote`, `WellnessAssessment`, `CarePlanReview`, `PatientCondition`, `ActiveMedication`, `PatientDocument`, `MedicationCatalog`, `PharmacyBatch`, `PurchaseOrder`, `GoodsReceipt`, `PharmacyDispense`, `LabTestCatalog`, `LabOrder`, `LabResult`, `TariffItem`, `InsuranceClaim`, `CashDrawerShift`, `TeleconsultSession`, `OtBooking`, `BloodUnit`, `AmbulanceUnit`, `AmbulanceDispatch`, `IcuFlowsheetEntry`, `ImmunizationRecord`, `NotifiableDiseaseCase`, `FieldDraftSubmission`, `DataPrincipalRequest`, `BreakGlassRequest`, `IntegrationOutboxEvent`, `AiDraftReview`, `FollowUpReminder`, `AbdmConsentRecord`, `ClinicalAlert`, `ClinicalAlertEvent`, `TreatmentCostEstimate`, `AssistanceApplication`, `EmergencyTransfer`, `RuralClinicReferral`, `ClinicalIncident`, `SharedHealthRecordGrant`, `VoluntaryBloodDonor`, `OrganReferralLog`, `MedicationReconciliation`, `PatientReportedOutcome`
