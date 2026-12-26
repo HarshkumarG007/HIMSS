@@ -1,3 +1,4 @@
+import { serviceUnavailable } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
 import type { PlatformFeatureKey } from "./catalog";
 import {
@@ -41,26 +42,34 @@ export async function assertHospitalFeatureEnabled(
   ctx?: { organizationId?: string | null; actorRole?: string | null }
 ): Promise<void> {
   const env = resolveActiveGovernanceEnv();
-  const rows = await prisma.$queryRaw<GateRow[]>`
-    SELECT
-      feature_key,
-      clinical_validation_required,
-      regulatory_gate_required,
-      release_gate_approved,
-      dev_enabled,
-      demo_enabled,
-      pilot_enabled,
-      prod_enabled,
-      kill_switch_active,
-      allowed_org_ids_json,
-      allowed_roles_json,
-      review_expires_at,
-      clinical_approval_ref,
-      regulatory_approval_ref,
-      global_lockdown_active,
-      global_lockdown_reason
-    FROM public.evaluate_platform_feature_gate(${featureKey})
-  `;
+  let rows: GateRow[];
+  try {
+    rows = await prisma.$queryRaw<GateRow[]>`
+      SELECT
+        feature_key,
+        clinical_validation_required,
+        regulatory_gate_required,
+        release_gate_approved,
+        dev_enabled,
+        demo_enabled,
+        pilot_enabled,
+        prod_enabled,
+        kill_switch_active,
+        allowed_org_ids_json,
+        allowed_roles_json,
+        review_expires_at,
+        clinical_approval_ref,
+        regulatory_approval_ref,
+        global_lockdown_active,
+        global_lockdown_reason
+      FROM public.evaluate_platform_feature_gate(${featureKey})
+    `;
+  } catch {
+    throw serviceUnavailable(
+      "Feature governance gate unavailable (fail-closed).",
+      "FEATURE_GATE_UNAVAILABLE"
+    );
+  }
   const row = rows[0];
   if (!row || typeof row.feature_key !== "string") {
     assertFeatureDecisionAllowed(

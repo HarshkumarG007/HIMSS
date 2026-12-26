@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { requirePermission } from "@/lib/auth";
+import { assertHospitalFeatureEnabled } from "@/lib/platform-security/runtime-gate";
 import { created, handleApiError, ok, readJsonBody } from "@/lib/api-response";
 import { createOrganReferralSchema } from "@/validators/slice17-ecosystem";
 import { createOrganReferral, listOrganReferrals } from "@/services/slice17-ecosystem-service";
@@ -9,6 +10,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const actor = await requirePermission("coordination:registry_manage");
+    await assertHospitalFeatureEnabled("hospital_resource_exchange", { organizationId: actor.organizationId, actorRole: actor.role });
     return ok(await listOrganReferrals(actor));
   } catch (error) {
     return handleApiError(error);
@@ -18,6 +20,7 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   try {
     const actor = await requirePermission("coordination:registry_manage");
+    await assertHospitalFeatureEnabled("hospital_resource_exchange", { organizationId: actor.organizationId, actorRole: actor.role });
     const parsed = createOrganReferralSchema.parse(await readJsonBody(request));
     const res = await createOrganReferral(parsed, actor);
     return res.idempotentReplay ? ok(res) : created(res);

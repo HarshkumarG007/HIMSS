@@ -110,7 +110,7 @@ jobs:
       - name: Apply & verify PostgreSQL privilege separation roles + append-only export checks
         run: |
           npx tsx scripts/apply-privilege-separation.ts --create-local-roles
-          npm run verify:privileges
+          npx tsx scripts/verify-privileges.ts --require-platform-role
           npm run verify:pg-objects
 
       - name: Seed synthetic baseline data

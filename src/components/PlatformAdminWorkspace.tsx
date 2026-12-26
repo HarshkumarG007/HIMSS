@@ -302,6 +302,82 @@ export function PlatformAdminWorkspace() {
     await loadOverview();
   }
 
+  async function handlePasskeySignIn() {
+    setError(null);
+    setNotice(null);
+    if (!email.trim()) {
+      setError("Enter your platform principal email before using a passkey.");
+      return;
+    }
+    if (typeof window === "undefined" || !window.PublicKeyCredential || !navigator.credentials) {
+      setError("WebAuthn passkeys are not supported in this browser.");
+      return;
+    }
+    const b64UrlToBytes = (str: string) => {
+      const pad = "=".repeat((4 - (str.length % 4)) % 4);
+      const bin = atob((str + pad).replace(/-/g, "+").replace(/_/g, "/"));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    };
+    const bytesToB64Url = (buf: ArrayBuffer) => {
+      const bytes = new Uint8Array(buf);
+      let bin = "";
+      for (const b of bytes) bin += String.fromCharCode(b);
+      return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    };
+    try {
+      const chalRes = await fetch("/api/platform/auth/passkey/challenge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      const chalJson = await chalRes.json();
+      if (!chalRes.ok || !chalJson?.data?.options?.challenge) {
+        setError(chalJson?.error?.message ?? "Unable to start passkey authentication.");
+        return;
+      }
+      const opts = chalJson.data.options;
+      const credential = (await navigator.credentials.get({
+        publicKey: {
+          challenge: b64UrlToBytes(opts.challenge),
+          rpId: opts.rpId,
+          timeout: opts.timeout,
+          userVerification: opts.userVerification,
+          allowCredentials: (opts.allowCredentials ?? []).map((c: { id: string }) => ({
+            id: b64UrlToBytes(c.id),
+            type: "public-key" as const,
+          })),
+        },
+      })) as PublicKeyCredential | null;
+      if (!credential) {
+        setError("Passkey assertion cancelled.");
+        return;
+      }
+      const resp = credential.response as AuthenticatorAssertionResponse;
+      const verifyRes = await fetch("/api/platform/auth/passkey/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          credentialId: credential.id,
+          clientDataJSONB64Url: bytesToB64Url(resp.clientDataJSON),
+          authenticatorDataB64Url: bytesToB64Url(resp.authenticatorData),
+          signatureB64Url: bytesToB64Url(resp.signature),
+          deviceLabel: "WebAuthn Passkey Console",
+        }),
+      });
+      const verifyJson = await verifyRes.json();
+      if (!verifyRes.ok) {
+        setError(verifyJson?.error?.message ?? "Passkey verification failed.");
+        return;
+      }
+      setNotice("Platform owner passkey session established (30-minute max TTL).");
+      await loadOverview();
+    } catch {
+      setError("Passkey authentication was cancelled or unavailable.");
+    }
+  }
+
   async function logout() {
     await fetch("/api/platform/auth/logout", { method: "POST" });
     setOverview(null);
@@ -380,6 +456,18 @@ export function PlatformAdminWorkspace() {
                 <Lock className="h-4 w-4" aria-hidden="true" />
                 Continue to Mandatory MFA
               </button>
+              <button
+                type="button"
+                onClick={() => void handlePasskeySignIn()}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-600 bg-slate-900 px-4 py-2 text-sm font-semibold text-slate-100 hover:bg-slate-800"
+              >
+                <KeyRound className="h-4 w-4" aria-hidden="true" />
+                Sign in with Enrolled Passkey (WebAuthn)
+              </button>
+              <p className="pt-1 text-[11px] text-slate-400">
+                Trusted-device binding, optional CIDR IP allowlisting, and out-of-band recovery
+                approval are staged for <strong>TASK 002.2 (Not Active)</strong>.
+              </p>
             </form>
           ) : (
             <form onSubmit={(e) => void handleMfaVerify(e)} className="mt-5 space-y-3">

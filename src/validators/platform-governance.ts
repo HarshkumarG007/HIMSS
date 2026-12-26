@@ -40,6 +40,22 @@ export const platformStepUpSchema = z
   })
   .strict();
 
+export const platformPasskeyChallengeSchema = z
+  .object({
+    email: z.string().trim().email().max(200),
+  })
+  .strict();
+
+export const platformPasskeyVerifySchema = z
+  .object({
+    credentialId: z.string().trim().min(8).max(512),
+    clientDataJSONB64Url: z.string().trim().min(16).max(4096),
+    authenticatorDataB64Url: z.string().trim().min(48).max(4096),
+    signatureB64Url: z.string().trim().min(16).max(2048),
+    deviceLabel: z.string().trim().min(1).max(80).optional(),
+  })
+  .strict();
+
 export const updateFeaturePolicySchema = z
   .object({
     version: z.number().int().min(1),

@@ -10,6 +10,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
   try {
     const user = await requirePermission("lab:read");
+    await assertHospitalFeatureEnabled("lis_laboratory", { organizationId: user.organizationId, actorRole: user.role });
     const patientId = request.nextUrl.searchParams.get("patientId") ?? undefined;
     return ok(await listLabOrders(user, patientId));
   } catch (err) {

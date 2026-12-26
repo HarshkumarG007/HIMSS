@@ -50,7 +50,7 @@ CREATE TABLE "PlatformMfaChallenge" (
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "PlatformMfaChallenge_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "PlatformMfaChallenge_principalId_fkey" FOREIGN KEY ("principalId") REFERENCES "PlatformOwner"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT "PlatMfaChal_purpose_valid" CHECK ("purpose" IN ('LOGIN', 'STEP_UP')),
+  CONSTRAINT "PlatMfaChal_purpose_valid" CHECK ("purpose" IN ('LOGIN', 'STEP_UP', 'PASSKEY_LOGIN')),
   CONSTRAINT "PlatMfaChal_hash_hex" CHECK ("tokenHash" ~ '^[a-f0-9]{64}$'),
   CONSTRAINT "PlatMfaChal_attempts_bounds" CHECK ("attempts" >= 0 AND "maxAttempts" BETWEEN 1 AND 10 AND "attempts" <= "maxAttempts"),
   CONSTRAINT "PlatMfaChal_exp_after_created" CHECK ("expiresAt" > "createdAt")
@@ -429,9 +429,18 @@ BEGIN
   END LOOP;
 END $$;
 
-CREATE POLICY "plat_owner_scoped" ON "PlatformOwner"
-  USING (public.is_active_platform_principal(nullif(current_setting('app.platform_principal_id', true), '')))
-  WITH CHECK (public.is_active_platform_principal(nullif(current_setting('app.platform_principal_id', true), '')));
+CREATE POLICY "plat_owner_select" ON "PlatformOwner"
+  FOR SELECT
+  USING (public.is_active_platform_principal(nullif(current_setting('app.platform_principal_id', true), '')));
+
+CREATE POLICY "plat_owner_write" ON "PlatformOwner"
+  FOR UPDATE
+  USING (public.is_platform_owner(nullif(current_setting('app.platform_principal_id', true), '')))
+  WITH CHECK (public.is_platform_owner(nullif(current_setting('app.platform_principal_id', true), '')));
+
+CREATE POLICY "plat_owner_insert" ON "PlatformOwner"
+  FOR INSERT
+  WITH CHECK (public.is_platform_owner(nullif(current_setting('app.platform_principal_id', true), '')));
 
 CREATE POLICY "plat_session_scoped" ON "PlatformSession"
   USING (
@@ -449,13 +458,31 @@ CREATE POLICY "plat_session_scoped" ON "PlatformSession"
     )
   );
 
-CREATE POLICY "plat_feature_policy_scoped" ON "PlatformFeaturePolicy"
-  USING (public.is_active_platform_principal(nullif(current_setting('app.platform_principal_id', true), '')))
-  WITH CHECK (public.is_active_platform_principal(nullif(current_setting('app.platform_principal_id', true), '')));
+CREATE POLICY "plat_feature_policy_select" ON "PlatformFeaturePolicy"
+  FOR SELECT
+  USING (public.is_active_platform_principal(nullif(current_setting('app.platform_principal_id', true), '')));
 
-CREATE POLICY "plat_lockdown_scoped" ON "PlatformGlobalLockdown"
-  USING (public.is_active_platform_principal(nullif(current_setting('app.platform_principal_id', true), '')))
-  WITH CHECK (public.is_active_platform_principal(nullif(current_setting('app.platform_principal_id', true), '')));
+CREATE POLICY "plat_feature_policy_insert" ON "PlatformFeaturePolicy"
+  FOR INSERT
+  WITH CHECK (public.is_platform_owner(nullif(current_setting('app.platform_principal_id', true), '')));
+
+CREATE POLICY "plat_feature_policy_update" ON "PlatformFeaturePolicy"
+  FOR UPDATE
+  USING (public.is_platform_owner(nullif(current_setting('app.platform_principal_id', true), '')))
+  WITH CHECK (public.is_platform_owner(nullif(current_setting('app.platform_principal_id', true), '')));
+
+CREATE POLICY "plat_lockdown_select" ON "PlatformGlobalLockdown"
+  FOR SELECT
+  USING (public.is_active_platform_principal(nullif(current_setting('app.platform_principal_id', true), '')));
+
+CREATE POLICY "plat_lockdown_insert" ON "PlatformGlobalLockdown"
+  FOR INSERT
+  WITH CHECK (public.is_platform_owner(nullif(current_setting('app.platform_principal_id', true), '')));
+
+CREATE POLICY "plat_lockdown_update" ON "PlatformGlobalLockdown"
+  FOR UPDATE
+  USING (public.is_platform_owner(nullif(current_setting('app.platform_principal_id', true), '')))
+  WITH CHECK (public.is_platform_owner(nullif(current_setting('app.platform_principal_id', true), '')));
 
 CREATE POLICY "plat_approval_scoped" ON "PlatformApprovalRequest"
   USING (public.is_active_platform_principal(nullif(current_setting('app.platform_principal_id', true), '')))
@@ -934,6 +961,164 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.reserve_platform_passkey_challenge(p_token_hash text)
+RETURNS TABLE (
+  status text,
+  challenge_id text,
+  principal_id text,
+  owner_email text,
+  owner_display_name text,
+  owner_role "PlatformRole",
+  session_version integer,
+  passkey_credential_json jsonb,
+  locked_until timestamp(3),
+  attempts integer,
+  max_attempts integer
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_ch public."PlatformMfaChallenge"%ROWTYPE;
+  v_o public."PlatformOwner"%ROWTYPE;
+BEGIN
+  SELECT * INTO v_ch
+  FROM public."PlatformMfaChallenge"
+  WHERE p_token_hash ~ '^[a-f0-9]{64}$'
+    AND "tokenHash" = p_token_hash
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN QUERY SELECT 'NOT_FOUND'::text, NULL::text, NULL::text, NULL::text, NULL::text,
+      NULL::"PlatformRole", NULL::integer, '[]'::jsonb, NULL::timestamp(3), 0, 0;
+    RETURN;
+  END IF;
+
+  IF v_ch."purpose" <> 'PASSKEY_LOGIN' THEN
+    RETURN QUERY SELECT 'INVALID_PURPOSE'::text, v_ch."id", v_ch."principalId", NULL::text, NULL::text,
+      NULL::"PlatformRole", NULL::integer, '[]'::jsonb, NULL::timestamp(3), v_ch."attempts", v_ch."maxAttempts";
+    RETURN;
+  END IF;
+
+  IF v_ch."consumedAt" IS NOT NULL THEN
+    RETURN QUERY SELECT 'CONSUMED'::text, v_ch."id", v_ch."principalId", NULL::text, NULL::text,
+      NULL::"PlatformRole", NULL::integer, '[]'::jsonb, NULL::timestamp(3), v_ch."attempts", v_ch."maxAttempts";
+    RETURN;
+  END IF;
+
+  IF v_ch."expiresAt" <= CURRENT_TIMESTAMP THEN
+    RETURN QUERY SELECT 'EXPIRED'::text, v_ch."id", v_ch."principalId", NULL::text, NULL::text,
+      NULL::"PlatformRole", NULL::integer, '[]'::jsonb, NULL::timestamp(3), v_ch."attempts", v_ch."maxAttempts";
+    RETURN;
+  END IF;
+
+  SELECT * INTO v_o FROM public."PlatformOwner" WHERE "id" = v_ch."principalId" FOR UPDATE;
+  IF NOT FOUND OR v_o."status" <> 'ACTIVE' THEN
+    RETURN QUERY SELECT 'OWNER_INACTIVE'::text, v_ch."id", v_ch."principalId", NULL::text, NULL::text,
+      NULL::"PlatformRole", NULL::integer, '[]'::jsonb, NULL::timestamp(3), v_ch."attempts", v_ch."maxAttempts";
+    RETURN;
+  END IF;
+
+  IF v_o."lockedUntil" IS NOT NULL AND v_o."lockedUntil" > CURRENT_TIMESTAMP THEN
+    RETURN QUERY SELECT 'LOCKED'::text, v_ch."id", v_o."id", v_o."email", v_o."displayName",
+      v_o."role", v_o."sessionVersion", '[]'::jsonb, v_o."lockedUntil", v_ch."attempts", v_ch."maxAttempts";
+    RETURN;
+  END IF;
+
+  IF v_ch."attempts" >= v_ch."maxAttempts" THEN
+    RETURN QUERY SELECT 'EXHAUSTED'::text, v_ch."id", v_o."id", v_o."email", v_o."displayName",
+      v_o."role", v_o."sessionVersion", '[]'::jsonb, v_o."lockedUntil", v_ch."attempts", v_ch."maxAttempts";
+    RETURN;
+  END IF;
+
+  UPDATE public."PlatformMfaChallenge" AS c
+  SET "attempts" = c."attempts" + 1
+  WHERE c."id" = v_ch."id"
+  RETURNING * INTO v_ch;
+
+  RETURN QUERY SELECT 'OK'::text, v_ch."id", v_o."id", v_o."email", v_o."displayName",
+    v_o."role", v_o."sessionVersion",
+    CASE WHEN jsonb_typeof(v_o."passkeyCredentialJson") = 'array' THEN v_o."passkeyCredentialJson" ELSE '[]'::jsonb END,
+    v_o."lockedUntil", v_ch."attempts", v_ch."maxAttempts";
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.consume_platform_passkey_login(
+  p_token_hash text,
+  p_credential_id text,
+  p_new_sign_count integer
+)
+RETURNS TABLE (
+  ok boolean,
+  reason text,
+  principal_id text,
+  email text,
+  display_name text,
+  role "PlatformRole",
+  session_version integer
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_ch public."PlatformMfaChallenge"%ROWTYPE;
+  v_o public."PlatformOwner"%ROWTYPE;
+  v_cred_ok boolean := false;
+  v_updated_creds jsonb;
+BEGIN
+  SELECT * INTO v_ch FROM public."PlatformMfaChallenge" WHERE "tokenHash" = p_token_hash FOR UPDATE;
+  IF NOT FOUND OR v_ch."purpose" <> 'PASSKEY_LOGIN' OR v_ch."consumedAt" IS NOT NULL OR v_ch."expiresAt" <= CURRENT_TIMESTAMP THEN
+    RETURN QUERY SELECT false, 'CHALLENGE_INVALID'::text, NULL::text, NULL::text, NULL::text, NULL::"PlatformRole", 0;
+    RETURN;
+  END IF;
+
+  SELECT * INTO v_o FROM public."PlatformOwner" WHERE "id" = v_ch."principalId" FOR UPDATE;
+  IF NOT FOUND OR v_o."status" <> 'ACTIVE' OR (v_o."lockedUntil" IS NOT NULL AND v_o."lockedUntil" > CURRENT_TIMESTAMP) THEN
+    RETURN QUERY SELECT false, 'OWNER_LOCKED_OR_INACTIVE'::text, NULL::text, NULL::text, NULL::text, NULL::"PlatformRole", 0;
+    RETURN;
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(
+      CASE WHEN jsonb_typeof(v_o."passkeyCredentialJson") = 'array' THEN v_o."passkeyCredentialJson" ELSE '[]'::jsonb END
+    ) elem
+    WHERE elem->>'credentialId' = p_credential_id
+      AND (
+        COALESCE((elem->>'signCount')::integer, 0) = 0
+        OR p_new_sign_count > COALESCE((elem->>'signCount')::integer, 0)
+      )
+  ) INTO v_cred_ok;
+
+  IF NOT v_cred_ok THEN
+    RETURN QUERY SELECT false, 'PASSKEY_REPLAY_OR_NOT_OWNED'::text, NULL::text, NULL::text, NULL::text, NULL::"PlatformRole", 0;
+    RETURN;
+  END IF;
+
+  SELECT jsonb_agg(
+    CASE
+      WHEN elem->>'credentialId' = p_credential_id
+        THEN jsonb_set(elem, '{signCount}', to_jsonb(GREATEST(COALESCE((elem->>'signCount')::integer, 0), p_new_sign_count)))
+      ELSE elem
+    END
+  )
+  INTO v_updated_creds
+  FROM jsonb_array_elements(v_o."passkeyCredentialJson") elem;
+
+  UPDATE public."PlatformMfaChallenge" SET "consumedAt" = CURRENT_TIMESTAMP WHERE "id" = v_ch."id";
+  UPDATE public."PlatformOwner"
+  SET "passkeyCredentialJson" = COALESCE(v_updated_creds, '[]'::jsonb),
+      "failedLoginCount" = 0,
+      "lockedUntil" = NULL,
+      "updatedAt" = CURRENT_TIMESTAMP
+  WHERE "id" = v_o."id";
+
+  RETURN QUERY SELECT true, NULL::text, v_o."id", v_o."email", v_o."displayName", v_o."role", v_o."sessionVersion";
+END;
+$$;
+
 -- Strip PUBLIC access on all platform functions & triggers
 REVOKE ALL ON FUNCTION public.guard_platform_audit_chain_state() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.platform_audit_seal_chain() FROM PUBLIC;
@@ -949,6 +1134,8 @@ REVOKE ALL ON FUNCTION public.create_platform_mfa_challenge(text, text, text, te
 REVOKE ALL ON FUNCTION public.reserve_platform_mfa_challenge_attempt(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.consume_platform_mfa_challenge_totp(text, bigint) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.consume_platform_mfa_challenge_recovery(text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.reserve_platform_passkey_challenge(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.consume_platform_passkey_login(text, text, integer) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.platform_owner_verify_step_up_totp(text, text, bigint) FROM PUBLIC;
 
 -- Strict role separation:
@@ -978,6 +1165,8 @@ BEGIN
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.reserve_platform_mfa_challenge_attempt(text) TO "hims_platform"';
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.consume_platform_mfa_challenge_totp(text, bigint) TO "hims_platform"';
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.consume_platform_mfa_challenge_recovery(text, text) TO "hims_platform"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.reserve_platform_passkey_challenge(text) TO "hims_platform"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.consume_platform_passkey_login(text, text, integer) TO "hims_platform"';
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.platform_owner_verify_step_up_totp(text, text, bigint) TO "hims_platform"';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hims_audit_reader') THEN

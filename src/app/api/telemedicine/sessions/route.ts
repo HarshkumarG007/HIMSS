@@ -10,6 +10,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const user = await requirePermission("consultations:read");
+    await assertHospitalFeatureEnabled("telemedicine_rpm", { organizationId: user.organizationId, actorRole: user.role });
     return ok(await listTeleconsultSessions(user));
   } catch (err) {
     return handleApiError(err);

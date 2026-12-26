@@ -355,6 +355,130 @@ describe("TASK 002.1 — Hardened Platform Owner Control Plane (Real PG 18, Sepa
       const anonRow = await ownerPrisma.platformAuditEvent.findUnique({ where: { id: `pa_anon_${suffix}` } });
       expect(anonRow?.recordHash).toMatch(/^[a-f0-9]{64}$/);
       expect(anonRow?.recordHash).not.toBe("0".repeat(64));
+
+      // Recompute SHA-256 digest of anonymous audit row via PostgreSQL canonicalize_jsonb()
+      const [recomputed] = await ownerPrisma.$queryRaw<Array<{ matches: boolean }>>`
+        SELECT (
+          encode(
+            pg_catalog.sha256(
+              convert_to(
+                format(
+                  'HOS-PLATFORM-AUDIT-v1|%s|%s|%s',
+                  "seq",
+                  public.canonicalize_jsonb(
+                    jsonb_build_object(
+                      'action', "action",
+                      'createdAt', to_char("createdAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+                      'detailsJson', "detailsJson",
+                      'id', "id",
+                      'outcome', "outcome"::text,
+                      'principalId', "principalId",
+                      'reason', "reason",
+                      'targetId', "targetId",
+                      'targetType', "targetType"
+                    )
+                  ),
+                  "prevHash"
+                ),
+                'UTF8'
+              )
+            ),
+            'hex'
+          ) = "recordHash"
+        ) AS matches
+        FROM public."PlatformAuditEvent"
+        WHERE "id" = ${`pa_anon_${suffix}`}
+      `;
+      expect(recomputed?.matches).toBe(true);
+
+      // P1-1: Approver RLS blocks direct UPDATE on PlatformFeaturePolicy, PlatformGlobalLockdown & PlatformOwner
+      await expect(
+        execAsRole("hims_platform", platformPrisma, { plat: approverId }, (tx) =>
+          tx.platformFeaturePolicy.update({
+            where: { featureKey: "digital_nursing_emar" },
+            data: { devEnabled: true },
+          })
+        )
+      ).rejects.toThrow();
+      await expect(
+        execAsRole("hims_platform", platformPrisma, { plat: approverId }, (tx) =>
+          tx.platformGlobalLockdown.update({
+            where: { id: 1 },
+            data: { active: true, reason: "Approver RLS probe" },
+          })
+        )
+      ).rejects.toThrow();
+      await expect(
+        execAsRole("hims_platform", platformPrisma, { plat: approverId }, (tx) =>
+          tx.platformOwner.update({
+            where: { id: approverId },
+            data: { role: "PLATFORM_OWNER" },
+          })
+        )
+      ).rejects.toThrow();
+
+      // P1-1: Cross-principal PlatformSession isolation (approver sees 0 rows of owner's session)
+      const approverSessView = await execAsRole("hims_platform", platformPrisma, { plat: approverId }, (tx) =>
+        tx.platformSession.findMany({ where: { id: `ps_lock_${suffix}` } })
+      );
+      expect(approverSessView).toHaveLength(0);
+
+      // P1-4: Concurrent TOTP replay race -> strictly ONE succeeds!
+      const totpA = hashPlatformToken(`totp_a_${suffix}`);
+      const totpB = hashPlatformToken(`totp_b_${suffix}`);
+      await execAsRole("hims_platform", platformPrisma, {}, async (tx) => {
+        await tx.$executeRaw`SELECT public.create_platform_mfa_challenge(${`pmc_ta_${suffix}`}, ${totpA}, ${ownerId}, 'LOGIN', ${exp}::timestamp)`;
+        await tx.$executeRaw`SELECT public.create_platform_mfa_challenge(${`pmc_tb_${suffix}`}, ${totpB}, ${ownerId}, 'LOGIN', ${exp}::timestamp)`;
+      });
+      const totpRace = await runWithBarrier([
+        () =>
+          execAsRole("hims_platform", platformPrisma, {}, (tx) =>
+            tx.$queryRaw<Array<{ ok: boolean }>>`SELECT ok FROM public.consume_platform_mfa_challenge_totp(${totpA}, ${59999999n}::bigint)`
+          ),
+        () =>
+          execAsRole("hims_platform", platformPrisma, {}, (tx) =>
+            tx.$queryRaw<Array<{ ok: boolean }>>`SELECT ok FROM public.consume_platform_mfa_challenge_totp(${totpB}, ${59999999n}::bigint)`
+          ),
+      ]);
+      expect(totpRace.filter((r) => r.status === "fulfilled" && r.value[0]?.ok === true)).toHaveLength(1);
+
+      // Passkey replay, signCount=0 downgrade & concurrent signCount race
+      await ownerPrisma.platformOwner.update({
+        where: { id: ownerId },
+        data: {
+          passkeyCredentialJson: [{ credentialId: `cred_${suffix}`, signCount: 10, label: "Probe Key" }],
+        },
+      });
+      const pk0 = hashPlatformToken(`pk_0_${suffix}`);
+      const pkA = hashPlatformToken(`pk_a_${suffix}`);
+      const pkB = hashPlatformToken(`pk_b_${suffix}`);
+      const pkWrong = hashPlatformToken(`pk_w_${suffix}`);
+      await execAsRole("hims_platform", platformPrisma, {}, async (tx) => {
+        await tx.$executeRaw`SELECT public.create_platform_mfa_challenge(${`pmc_p0_${suffix}`}, ${pk0}, ${ownerId}, 'PASSKEY_LOGIN', ${exp}::timestamp)`;
+        await tx.$executeRaw`SELECT public.create_platform_mfa_challenge(${`pmc_pa_${suffix}`}, ${pkA}, ${ownerId}, 'PASSKEY_LOGIN', ${exp}::timestamp)`;
+        await tx.$executeRaw`SELECT public.create_platform_mfa_challenge(${`pmc_pb_${suffix}`}, ${pkB}, ${ownerId}, 'PASSKEY_LOGIN', ${exp}::timestamp)`;
+        await tx.$executeRaw`SELECT public.create_platform_mfa_challenge(${`pmc_pw_${suffix}`}, ${pkWrong}, ${ownerId}, 'PASSKEY_LOGIN', ${exp}::timestamp)`;
+      });
+      const [zeroDowngrade] = await execAsRole("hims_platform", platformPrisma, {}, (tx) =>
+        tx.$queryRaw<Array<{ ok: boolean }>>`SELECT ok FROM public.consume_platform_passkey_login(${pk0}, ${`cred_${suffix}`}, 0)`
+      );
+      expect(zeroDowngrade?.ok).toBe(false);
+      const [wrongOwnerCred] = await execAsRole("hims_platform", platformPrisma, {}, (tx) =>
+        tx.$queryRaw<Array<{ ok: boolean }>>`SELECT ok FROM public.consume_platform_passkey_login(${pkWrong}, 'cred_foreign_attacker', 11)`
+      );
+      expect(wrongOwnerCred?.ok).toBe(false);
+      const pkRace = await runWithBarrier([
+        () =>
+          execAsRole("hims_platform", platformPrisma, {}, (tx) =>
+            tx.$queryRaw<Array<{ ok: boolean }>>`SELECT ok FROM public.consume_platform_passkey_login(${pkA}, ${`cred_${suffix}`}, 11)`
+          ),
+        () =>
+          execAsRole("hims_platform", platformPrisma, {}, (tx) =>
+            tx.$queryRaw<Array<{ ok: boolean }>>`SELECT ok FROM public.consume_platform_passkey_login(${pkB}, ${`cred_${suffix}`}, 11)`
+          ),
+      ]);
+      expect(pkRace.filter((r) => r.status === "fulfilled" && r.value[0]?.ok === true)).toHaveLength(1);
+
       await ownerPrisma.$transaction(async (tx) => {
         await tx.$executeRaw`SET LOCAL hims.allow_audit_purge = 'on'`;
         await tx.platformAuditEvent.deleteMany({ where: { id: `pa_anon_${suffix}` } });

@@ -227,7 +227,7 @@ describe("TASK 002 / 002.1 — Platform Owner Security & Zero-Trust Feature Gove
         password: "secret-password",
         note: "Header Bearer eyJhbGciOi.abc.def leaked",
       },
-      items: [{ apiKey: "sk-1234567890abcdefghij", label: "ok" }],
+      items: [{ apiKey: "sk-1234567890abcdefghij", smtpPassword: "pw", refreshToken: "rt", label: "ok" }],
     });
     expect(safe.targetFeatureKey).toBe("digital_nursing_emar");
     expect(safe.idempotencyKey).toBe("idem_123");
@@ -235,6 +235,8 @@ describe("TASK 002 / 002.1 — Platform Owner Security & Zero-Trust Feature Gove
     expect((safe.nested as Record<string, unknown>).password).toBe("[REDACTED]");
     expect((safe.nested as Record<string, unknown>).note).toBe("Header [REDACTED] leaked");
     expect(((safe.items as Array<Record<string, unknown>>)[0]).apiKey).toBe("[REDACTED]");
+    expect(((safe.items as Array<Record<string, unknown>>)[0]).smtpPassword).toBe("[REDACTED]");
+    expect(((safe.items as Array<Record<string, unknown>>)[0]).refreshToken).toBe("[REDACTED]");
     expect(((safe.items as Array<Record<string, unknown>>)[0]).label).toBe("ok");
   });
 

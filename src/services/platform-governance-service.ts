@@ -28,6 +28,11 @@ import {
   type PlatformRole,
 } from "@/lib/platform-security/auth";
 import {
+  createPasskeyChallenge,
+  verifyPasskeyAssertion,
+  type StoredPasskeyCredential,
+} from "@/lib/platform-security/passkey";
+import {
   PLATFORM_FEATURE_CATALOG,
   isPlatformFeatureKey,
   type PlatformFeatureKey,
@@ -46,7 +51,7 @@ const MFA_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const ZERO_HEX_64 = "0".repeat(64);
 
 const SENSITIVE_FIELD_RE =
-  /^(password|passwordhash|secret|totpsecret|totpsecretenc|totpcode|otp|otpcode|recoverycode|recoverycodes|recoverycodesjson|token|tokenhash|challengetoken|accesstoken|apikey|privatekey|authorization|cookie|set-cookie)$/i;
+  /(?:^(?:password|passwordhash|secret|totpsecret|totpsecretenc|totpcode|otp|otpcode|recoverycode|recoverycodes|recoverycodesjson|token|tokenhash|challengetoken|accesstoken|refreshtoken|apikey|privatekey|authorization|cookie|set-cookie)$|(?:password|secret|token|apikey|privatekey|recoverycode|totpcode)$)/i;
 
 const SECRET_TEXT_RE = /\b(Bearer\s+[A-Za-z0-9._-]+|sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{16,})\b/gi;
 
@@ -574,6 +579,234 @@ export async function completePlatformMfaLogin(input: {
 }
 
 /**
+ * WebAuthn / Passkey Assertion Ceremony — Step 1 (enumeration-resistant).
+ * Returns a real single-use DB-backed challenge when the account exists, is ACTIVE,
+ * unlocked, and has >=1 stored SPKI passkey credential; otherwise returns a decoy
+ * challenge with `allowCredentials: []` (zero account/passkey enumeration).
+ */
+export async function beginPlatformPasskeyLogin(emailRaw: string, expectedRpId: string) {
+  const email = emailRaw.trim().toLowerCase();
+  const db = getPlatformPrisma();
+  const rows = await db.$queryRaw<LookupPlatformOwnerRow[]>`
+    SELECT * FROM public.lookup_platform_owner_by_email(${email})
+  `;
+  const owner = rows[0];
+  const storedCreds = Array.isArray(owner?.passkey_credential_json)
+    ? (owner.passkey_credential_json as StoredPasskeyCredential[])
+    : [];
+  const validCredIds = storedCreds
+    .filter((c) => c && typeof c.credentialId === "string" && typeof c.publicKeySpkiPem === "string")
+    .map((c) => c.credentialId);
+
+  const locked =
+    Boolean(owner?.locked_until) && new Date(owner!.locked_until!).getTime() > Date.now();
+  if (!owner || owner.status !== "ACTIVE" || locked || validCredIds.length === 0) {
+    return createPasskeyChallenge(expectedRpId, []);
+  }
+
+  const options = createPasskeyChallenge(expectedRpId, validCredIds);
+  const challengeHash = hashPlatformToken(options.challenge);
+  const challengeId = `pmc_pk_${randomBytes(12).toString("hex")}`;
+  const expiresAt = new Date(Date.now() + MFA_CHALLENGE_TTL_MS);
+
+  await db.$executeRaw`
+    SELECT public.create_platform_mfa_challenge(
+      ${challengeId},
+      ${challengeHash},
+      ${owner.id},
+      'PASSKEY_LOGIN',
+      ${expiresAt}::timestamp
+    )
+  `;
+  return options;
+}
+
+interface ReservePasskeyRow {
+  status: string;
+  challenge_id: string | null;
+  principal_id: string | null;
+  owner_email: string | null;
+  owner_display_name: string | null;
+  owner_role: PlatformRole | null;
+  session_version: number | null;
+  passkey_credential_json: unknown;
+  locked_until: Date | null;
+  attempts: number;
+  max_attempts: number;
+}
+
+interface ConsumePasskeyRow {
+  ok: boolean;
+  reason: string | null;
+  principal_id: string | null;
+  email: string | null;
+  display_name: string | null;
+  role: PlatformRole | null;
+  session_version: number;
+}
+
+/**
+ * WebAuthn / Passkey Assertion Ceremony — Step 2 (atomic replay & signCount protected).
+ * Verifies challenge existence/purpose/expiry, credential ownership on the account,
+ * exact origin, rpIdHash, UP+UV flags, ES256/RS256 signature, and strictly advancing signCount.
+ */
+export async function completePlatformPasskeyLogin(input: {
+  credentialId: string;
+  clientDataJSONB64Url: string;
+  authenticatorDataB64Url: string;
+  signatureB64Url: string;
+  expectedOrigin: string;
+  expectedRpId: string;
+  deviceLabel?: string;
+  userAgent?: string | null;
+  ip?: string | null;
+}) {
+  let rawChallenge = "";
+  try {
+    const clientData = JSON.parse(
+      Buffer.from(input.clientDataJSONB64Url, "base64url").toString("utf8")
+    ) as { challenge?: unknown };
+    rawChallenge = typeof clientData.challenge === "string" ? clientData.challenge : "";
+  } catch {
+    throw unauthorized("Invalid passkey client data.");
+  }
+  if (rawChallenge.length < 16) {
+    throw unauthorized("Invalid passkey challenge.");
+  }
+
+  const db = getPlatformPrisma();
+  const tokenHash = hashPlatformToken(rawChallenge);
+  const [reserved] = await db.$queryRaw<ReservePasskeyRow[]>`
+    SELECT * FROM public.reserve_platform_passkey_challenge(${tokenHash})
+  `;
+  if (!reserved || reserved.status !== "OK" || !reserved.principal_id) {
+    await recordAnonymousPlatformAudit({
+      action: reserved?.status === "LOCKED" ? "PLATFORM_LOGIN_LOCKED" : "PLATFORM_PASSKEY_FAILED",
+      targetType: "PlatformMfaChallenge",
+      targetId: reserved?.principal_id ?? null,
+      outcome: reserved?.status === "LOCKED" || reserved?.status === "EXHAUSTED" ? "LOCKED" : "DENIED",
+      reason: `Passkey challenge rejected (${reserved?.status ?? "MISSING"}).`,
+    });
+    throw unauthorized("Invalid or expired passkey challenge.");
+  }
+
+  const principalId = reserved.principal_id;
+  const creds = Array.isArray(reserved.passkey_credential_json)
+    ? (reserved.passkey_credential_json as StoredPasskeyCredential[])
+    : [];
+  const ownedCred = creds.find((c) => c && c.credentialId === input.credentialId);
+  if (!ownedCred) {
+    await recordAnonymousPlatformAudit({
+      action: "PLATFORM_PASSKEY_UNKNOWN_CRED",
+      targetType: "PlatformOwner",
+      targetId: principalId,
+      outcome: "DENIED",
+      reason: "Presented passkey credential is not owned by this principal.",
+    });
+    throw unauthorized("Passkey verification failed.");
+  }
+
+  const verifyResult = verifyPasskeyAssertion({
+    credential: ownedCred,
+    assertion: {
+      credentialId: input.credentialId,
+      clientDataJSONB64Url: input.clientDataJSONB64Url,
+      authenticatorDataB64Url: input.authenticatorDataB64Url,
+      signatureB64Url: input.signatureB64Url,
+    },
+    expectedChallenge: rawChallenge,
+    expectedOrigin: input.expectedOrigin,
+    expectedRpId: input.expectedRpId,
+  });
+
+  if (!verifyResult.ok) {
+    const [fail] = await db.$queryRaw<FailureRpcRow[]>`
+      SELECT * FROM public.record_platform_owner_auth_failure(
+        ${principalId}, ${MAX_OWNER_FAILED_LOGINS}::integer, ${OWNER_LOCK_MINUTES}::integer
+      )
+    `;
+    if (fail?.became_locked) {
+      await withPlatformTransaction(principalId, (tx) =>
+        tx.platformSession.updateMany({
+          where: { principalId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        })
+      ).catch(() => undefined);
+    }
+    await recordAnonymousPlatformAudit({
+      action: fail?.became_locked ? "PLATFORM_ACCOUNT_LOCKED" : "PLATFORM_PASSKEY_FAILED",
+      targetType: "PlatformOwner",
+      targetId: principalId,
+      outcome: fail?.became_locked ? "LOCKED" : "DENIED",
+      reason: verifyResult.reason ?? "Invalid passkey assertion.",
+    });
+    throw unauthorized("Passkey verification failed.");
+  }
+
+  const [consumed] = await db.$queryRaw<ConsumePasskeyRow[]>`
+    SELECT * FROM public.consume_platform_passkey_login(
+      ${tokenHash},
+      ${input.credentialId},
+      ${verifyResult.newSignCount}::integer
+    )
+  `;
+  if (!consumed || !consumed.ok || !consumed.principal_id || !consumed.role || !consumed.email) {
+    await recordAnonymousPlatformAudit({
+      action: "PLATFORM_PASSKEY_REPLAY_BLOCKED",
+      targetType: "PlatformOwner",
+      targetId: principalId,
+      outcome: "DENIED",
+      reason: consumed?.reason ?? "Passkey replay or ownership violation.",
+    });
+    throw unauthorized("Passkey verification failed.");
+  }
+
+  const opaqueSid = generateOpaquePlatformToken();
+  const expiresAt = new Date(Date.now() + PLATFORM_SESSION_TTL_SECONDS * 1000);
+  const now = new Date();
+  const session = await withPlatformTransaction(consumed.principal_id, async (tx) => {
+    const created = await tx.platformSession.create({
+      data: {
+        principalId: consumed.principal_id!,
+        tokenHash: opaqueSid.hash,
+        deviceLabel: input.deviceLabel?.slice(0, 80) || ownedCred.label || "Passkey Console",
+        userAgentHash: hashOptional(input.userAgent),
+        ipHash: hashOptional(input.ip),
+        stepUpVerifiedAt: now,
+        expiresAt,
+      },
+    });
+    await recordPlatformAuditInTx(tx, {
+      principalId: consumed.principal_id,
+      action: "PLATFORM_LOGIN_PASSKEY_SUCCEEDED",
+      targetType: "PlatformSession",
+      targetId: created.id,
+      outcome: "ALLOWED",
+    });
+    return created;
+  });
+
+  const jwt = await signPlatformSessionJwt({
+    sub: consumed.principal_id,
+    sid: opaqueSid.raw,
+    role: consumed.role,
+    ver: consumed.session_version,
+  });
+
+  return {
+    jwt,
+    principal: {
+      id: consumed.principal_id,
+      sessionId: session.id,
+      email: consumed.email,
+      displayName: consumed.display_name ?? consumed.email,
+      role: consumed.role,
+      expiresAt,
+    },
+  };
+}
+
+/**
  * Privileged step-up MFA strictly requires live TOTP (recovery codes disallowed).
  * Locked with `SELECT ... FOR UPDATE`, replay-protected, and lockout-accounted.
  */
@@ -590,7 +823,7 @@ export async function stepUpPlatformSession(
     throw unauthorized("Platform principal is inactive.");
   }
   if (owner.locked_until && new Date(owner.locked_until).getTime() > Date.now()) {
-    throw new AppError(403, "PLATFORM_LOCKED", "Platform account temporarily locked.");
+    throw unauthorized("Platform account temporarily locked.");
   }
   if (!owner.totp_secret_enc) {
     throw new AppError(403, "PLATFORM_MFA_REQUIRED", "Enrolled TOTP is required for step-up.");

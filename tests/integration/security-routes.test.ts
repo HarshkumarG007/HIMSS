@@ -252,6 +252,8 @@ describe("Route inventory, RBAC matrix, no-store headers & zero-leak checks", ()
       "public/shared-records/redeem/route.ts",
       "platform/auth/login/route.ts",
       "platform/auth/mfa/verify/route.ts",
+      "platform/auth/passkey/challenge/route.ts",
+      "platform/auth/passkey/verify/route.ts",
       "platform/auth/logout/route.ts",
     ]);
 

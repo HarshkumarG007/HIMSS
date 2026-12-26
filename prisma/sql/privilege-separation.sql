@@ -339,6 +339,8 @@ BEGIN
       'public.reserve_platform_mfa_challenge_attempt(text)',
       'public.consume_platform_mfa_challenge_totp(text,bigint)',
       'public.consume_platform_mfa_challenge_recovery(text,text)',
+      'public.reserve_platform_passkey_challenge(text)',
+      'public.consume_platform_passkey_login(text,text,integer)',
       'public.platform_owner_verify_step_up_totp(text,text,bigint)'
     ];
   BEGIN
@@ -387,6 +389,8 @@ BEGIN
           'public.reserve_platform_mfa_challenge_attempt(text)',
           'public.consume_platform_mfa_challenge_totp(text,bigint)',
           'public.consume_platform_mfa_challenge_recovery(text,text)',
+          'public.reserve_platform_passkey_challenge(text)',
+          'public.consume_platform_passkey_login(text,text,integer)',
           'public.platform_owner_verify_step_up_totp(text,text,bigint)'
         ];
       BEGIN

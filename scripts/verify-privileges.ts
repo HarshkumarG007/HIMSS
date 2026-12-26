@@ -254,7 +254,11 @@ async function main() {
           SELECT defaclrole::regrole::text AS role_name, defaclobjtype::text AS objtype, defaclacl::text AS acl
           FROM pg_default_acl
           WHERE defaclnamespace = 'public'::regnamespace
-            AND (defaclacl::text LIKE '%hims_app=%' OR defaclacl::text LIKE '%hims_audit_reader=%')
+            AND (
+              defaclacl::text LIKE '%hims_app=%'
+              OR defaclacl::text LIKE '%hims_audit_reader=%'
+              OR defaclacl::text LIKE '%hims_platform=%'
+            )
         `,
         prisma.$queryRaw<Array<{ prosrc: string }>>`
           SELECT p.prosrc
@@ -272,6 +276,9 @@ async function main() {
             app_update: boolean;
             reader_usage: boolean;
             reader_select: boolean;
+            plat_usage: boolean;
+            plat_select: boolean;
+            plat_update: boolean;
           }>
         >`
           SELECT
@@ -282,7 +289,10 @@ async function main() {
             has_sequence_privilege('hims_app', format('%I.%I', schemaname, sequencename), 'SELECT') AS app_select,
             has_sequence_privilege('hims_app', format('%I.%I', schemaname, sequencename), 'UPDATE') AS app_update,
             has_sequence_privilege('hims_audit_reader', format('%I.%I', schemaname, sequencename), 'USAGE') AS reader_usage,
-            has_sequence_privilege('hims_audit_reader', format('%I.%I', schemaname, sequencename), 'SELECT') AS reader_select
+            has_sequence_privilege('hims_audit_reader', format('%I.%I', schemaname, sequencename), 'SELECT') AS reader_select,
+            has_sequence_privilege('hims_platform', format('%I.%I', schemaname, sequencename), 'USAGE') AS plat_usage,
+            has_sequence_privilege('hims_platform', format('%I.%I', schemaname, sequencename), 'SELECT') AS plat_select,
+            has_sequence_privilege('hims_platform', format('%I.%I', schemaname, sequencename), 'UPDATE') AS plat_update
           FROM pg_sequences
           WHERE schemaname = 'public'
             AND (
@@ -392,8 +402,17 @@ async function main() {
       assert(!seq.reader_usage && !seq.reader_select, `hims_audit_reader must not access sequence ${seq.sequencename}`);
     }
 
+    const requirePlatformRole = process.argv.includes("--require-platform-role");
     const hasPlatformRole = roles.some((r) => r.rolname === "hims_platform");
+    assert(!requirePlatformRole || hasPlatformRole, "Required role hims_platform is missing");
     if (hasPlatformRole) {
+      for (const seq of sequencePrivs) {
+        if (seq.sequencename === "PlatformAuditEvent_seq_seq") {
+          assert(seq.plat_usage && seq.plat_select && !seq.plat_update, `hims_platform must have USAGE+SELECT (no UPDATE) on ${seq.sequencename}`);
+        } else {
+          assert(!seq.plat_usage && !seq.plat_select && !seq.plat_update, `hims_platform must NOT access hospital sequence ${seq.sequencename}`);
+        }
+      }
       const platMap = actualByGrantee.get("hims_platform") ?? new Map<string, string[]>();
       for (const [table, expected] of Object.entries(EXPECTED_PLATFORM_GRANTS)) {
         const actual = [...(platMap.get(table) ?? [])].sort();
@@ -422,6 +441,7 @@ async function main() {
       const expectedPlatFuncs = [
         "consume_platform_mfa_challenge_recovery",
         "consume_platform_mfa_challenge_totp",
+        "consume_platform_passkey_login",
         "create_platform_mfa_challenge",
         "evaluate_platform_feature_gate",
         "is_active_platform_principal",
@@ -432,10 +452,11 @@ async function main() {
         "record_platform_anonymous_audit",
         "record_platform_owner_auth_failure",
         "reserve_platform_mfa_challenge_attempt",
+        "reserve_platform_passkey_challenge",
       ].join(",");
       assert(
         platFuncs.map((f) => f.routine_name).join(",") === expectedPlatFuncs,
-        `hims_platform must hold EXECUTE on exactly 12 platform RPCs, got ${JSON.stringify(platFuncs)}`
+        `hims_platform must hold EXECUTE on exactly 14 platform RPCs, got ${JSON.stringify(platFuncs)}`
       );
       assert(
         platSchema.length === 1 && platSchema[0].plat_usage && !platSchema[0].plat_create,

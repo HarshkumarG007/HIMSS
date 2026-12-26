@@ -279,6 +279,8 @@ import * as metricsRoute from "@/app/api/metrics/route";
 import * as openapiRoute from "@/app/api/openapi/route";
 import * as platformAuthLoginRoute from "@/app/api/platform/auth/login/route";
 import * as platformAuthMfaVerifyRoute from "@/app/api/platform/auth/mfa/verify/route";
+import * as platformAuthPasskeyChallengeRoute from "@/app/api/platform/auth/passkey/challenge/route";
+import * as platformAuthPasskeyVerifyRoute from "@/app/api/platform/auth/passkey/verify/route";
 import * as platformAuthLogoutRoute from "@/app/api/platform/auth/logout/route";
 import * as platformAuthMeRoute from "@/app/api/platform/auth/me/route";
 import * as platformAuthStepUpRoute from "@/app/api/platform/auth/step-up/route";
@@ -581,6 +583,8 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "ops/organ-referrals/route.ts", method: "POST", access: "coordination:registry_manage", call: () => organReferralsRoute.POST(makeReq("/api/ops/organ-referrals", "POST", {})) },
   { file: "platform/auth/login/route.ts", method: "POST", access: "PUBLIC", call: () => platformAuthLoginRoute.POST(makeReq("/api/platform/auth/login", "POST", {})) },
   { file: "platform/auth/mfa/verify/route.ts", method: "POST", access: "PUBLIC", call: () => platformAuthMfaVerifyRoute.POST(makeReq("/api/platform/auth/mfa/verify", "POST", {})) },
+  { file: "platform/auth/passkey/challenge/route.ts", method: "POST", access: "PUBLIC", call: () => platformAuthPasskeyChallengeRoute.POST(makeReq("/api/platform/auth/passkey/challenge", "POST", {})) },
+  { file: "platform/auth/passkey/verify/route.ts", method: "POST", access: "PUBLIC", call: () => platformAuthPasskeyVerifyRoute.POST(makeReq("/api/platform/auth/passkey/verify", "POST", {})) },
   { file: "platform/auth/logout/route.ts", method: "POST", access: "PUBLIC", call: () => platformAuthLogoutRoute.POST() },
   { file: "platform/auth/me/route.ts", method: "GET", access: "PLATFORM_AUTH", call: () => platformAuthMeRoute.GET() },
   { file: "platform/auth/step-up/route.ts", method: "POST", access: "PLATFORM_AUTH", call: () => platformAuthStepUpRoute.POST(makeReq("/api/platform/auth/step-up", "POST", {})) },
@@ -780,6 +784,8 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "ops/organ-referrals/route.ts": organReferralsRoute,
   "platform/auth/login/route.ts": platformAuthLoginRoute,
   "platform/auth/mfa/verify/route.ts": platformAuthMfaVerifyRoute,
+  "platform/auth/passkey/challenge/route.ts": platformAuthPasskeyChallengeRoute,
+  "platform/auth/passkey/verify/route.ts": platformAuthPasskeyVerifyRoute,
   "platform/auth/logout/route.ts": platformAuthLogoutRoute,
   "platform/auth/me/route.ts": platformAuthMeRoute,
   "platform/auth/step-up/route.ts": platformAuthStepUpRoute,
@@ -913,7 +919,7 @@ const ROLE_ACTORS: Record<UserRole, AuthenticatedUser> = {
   },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (272 HTTP handlers × Unauth / 8 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (274 HTTP handlers × Unauth / 8 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -940,7 +946,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (272 HTTP handlers ×
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(272);
+    expect(matrixPairs).toHaveLength(274);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",
@@ -959,6 +965,8 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (272 HTTP handlers ×
       "public/guest/book/route.ts",
       "platform/auth/login/route.ts",
       "platform/auth/mfa/verify/route.ts",
+      "platform/auth/passkey/challenge/route.ts",
+      "platform/auth/passkey/verify/route.ts",
       "platform/auth/logout/route.ts",
     ]);
     const liveSources = discoveredFiles.map((rel) => ({
