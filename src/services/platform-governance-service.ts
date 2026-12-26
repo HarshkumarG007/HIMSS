@@ -179,7 +179,7 @@ async function recordAnonymousPlatformAudit(input: {
     const id = `pa_${randomBytes(12).toString("hex")}`;
     const safe = JSON.stringify(sanitizeAuditDetails(input.details ?? {}));
     const safeReason = scrubSecretText(input.reason) ?? "";
-    await getPlatformPrisma().$queryRaw`
+    await getPlatformPrisma().$executeRaw`
       SELECT public.record_platform_anonymous_audit(
         ${id},
         ${input.action.slice(0, 96)},
@@ -422,7 +422,7 @@ export async function beginPlatformOwnerLogin(emailRaw: string, password: string
   const opaqueChallenge = generateOpaquePlatformToken();
   const challengeId = `pmc_${randomBytes(12).toString("hex")}`;
   const expiresAt = new Date(Date.now() + MFA_CHALLENGE_TTL_MS);
-  await db.$queryRaw`
+  await db.$executeRaw`
     SELECT public.create_platform_mfa_challenge(
       ${challengeId},
       ${opaqueChallenge.hash},
@@ -504,6 +504,14 @@ export async function completePlatformMfaLogin(input: {
         ${principalId}, ${MAX_OWNER_FAILED_LOGINS}::integer, ${OWNER_LOCK_MINUTES}::integer
       )
     `;
+    if (fail?.became_locked) {
+      await withPlatformTransaction(principalId, (tx) =>
+        tx.platformSession.updateMany({
+          where: { principalId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        })
+      ).catch(() => undefined);
+    }
     await recordAnonymousPlatformAudit({
       action: fail?.became_locked ? "PLATFORM_ACCOUNT_LOCKED" : "PLATFORM_MFA_FAILED",
       targetType: "PlatformOwner",
@@ -615,8 +623,8 @@ export async function stepUpPlatformSession(
     `;
     await withPlatformTransaction(principal.id, async (tx) => {
       if (fail?.became_locked) {
-        await tx.platformSession.update({
-          where: { id: principal.sessionId },
+        await tx.platformSession.updateMany({
+          where: { principalId: principal.id, revokedAt: null },
           data: { revokedAt: new Date() },
         });
       }
@@ -857,7 +865,19 @@ export async function updatePlatformFeaturePolicy(
 
     // Hard zero-trust barrier for BOTH pilot AND prod
     if (input.prodEnabled === true || input.pilotEnabled === true) {
-      if (!checkReleaseGateRefs(existing) || nextOrgs.length === 0 || nextRoles.length === 0 || !nextReviewExpiry) {
+      if (nextKillSwitch) {
+        throw conflict(
+          "Cannot enable feature in pilot/production while killSwitchActive is true.",
+          "KILL_SWITCH_ACTIVE"
+        );
+      }
+      if (
+        !checkReleaseGateRefs(existing) ||
+        nextOrgs.length === 0 ||
+        nextRoles.length === 0 ||
+        !nextReviewExpiry ||
+        nextReviewExpiry.getTime() <= Date.now()
+      ) {
         await recordPlatformAuditInTx(tx, {
           principalId: principal.id,
           action: "PLATFORM_FEATURE_GATE_ENABLE_BLOCKED",
@@ -936,7 +956,7 @@ async function consumeValidDualApprovalInTx(
   const approval = await tx.platformApprovalRequest.findUnique({
     where: { id: params.approvalRequestId },
     include: {
-      approver: { select: { id: true, role: true, status: true } },
+      approver: { select: { id: true, role: true, status: true, lockedUntil: true } },
     },
   });
   if (
@@ -949,6 +969,7 @@ async function consumeValidDualApprovalInTx(
     approval.approver.id === approval.requesterPrincipalId ||
     approval.approver.role !== "PLATFORM_SECURITY_APPROVER" ||
     approval.approver.status !== "ACTIVE" ||
+    (approval.approver.lockedUntil && approval.approver.lockedUntil.getTime() > Date.now()) ||
     approval.expiresAt.getTime() <= Date.now() ||
     (params.notBefore && approval.createdAt.getTime() < params.notBefore.getTime())
   ) {
@@ -997,24 +1018,34 @@ export async function setPlatformGlobalLockdown(
       });
     }
 
-    const updated = await tx.platformGlobalLockdown.upsert({
-      where: { id: 1 },
-      create: {
-        id: 1,
-        active: input.active,
-        reason: input.reason,
-        activatedById: principal.id,
-        activatedAt: input.active ? new Date() : null,
-        version: 1,
-      },
-      update: {
-        active: input.active,
-        reason: input.reason,
-        activatedById: principal.id,
-        activatedAt: input.active ? new Date() : null,
-        version: { increment: 1 },
-      },
-    });
+    let updated;
+    if (current) {
+      const cas = await tx.platformGlobalLockdown.updateMany({
+        where: { id: 1, version: current.version },
+        data: {
+          active: input.active,
+          reason: input.reason,
+          activatedById: principal.id,
+          activatedAt: input.active ? new Date() : null,
+          version: { increment: 1 },
+        },
+      });
+      if (cas.count !== 1) {
+        throw conflict("Global lockdown state changed concurrently; refresh and retry.", "VERSION_CONFLICT");
+      }
+      updated = await tx.platformGlobalLockdown.findUniqueOrThrow({ where: { id: 1 } });
+    } else {
+      updated = await tx.platformGlobalLockdown.create({
+        data: {
+          id: 1,
+          active: input.active,
+          reason: input.reason,
+          activatedById: principal.id,
+          activatedAt: input.active ? new Date() : null,
+          version: 1,
+        },
+      });
+    }
 
     await recordPlatformAuditInTx(tx, {
       principalId: principal.id,
@@ -1182,8 +1213,8 @@ export async function executePlatformApprovalRequest(
         expectedFeatureKey: null,
         notBefore: current.activatedAt,
       });
-      const lockdown = await tx.platformGlobalLockdown.update({
-        where: { id: 1 },
+      const cas = await tx.platformGlobalLockdown.updateMany({
+        where: { id: 1, version: current.version, active: true },
         data: {
           active: false,
           reason: `Released via dual approval ${approvalId}`,
@@ -1192,6 +1223,10 @@ export async function executePlatformApprovalRequest(
           version: { increment: 1 },
         },
       });
+      if (cas.count !== 1) {
+        throw conflict("Global lockdown state changed concurrently; refresh and retry.", "VERSION_CONFLICT");
+      }
+      const lockdown = await tx.platformGlobalLockdown.findUniqueOrThrow({ where: { id: 1 } });
       await recordPlatformAuditInTx(tx, {
         principalId: principal.id,
         action: "PLATFORM_GLOBAL_LOCKDOWN_OFF",

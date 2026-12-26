@@ -2,6 +2,8 @@
 -- Strictly non-clinical control plane. Zero PHI columns. Zero foreign keys to
 -- Patient, Consultation, MentalHealthNote, Bill, or hospital User tables.
 -- Isolated by dedicated PostgreSQL login role `hims_platform` + active-principal RLS GUCs.
+-- NOTE: Because FORCE ROW LEVEL SECURITY applies to table owners, the migration owner executing
+-- SECURITY DEFINER RPCs/triggers must hold BYPASSRLS or superuser (true on Neon `neondb_owner`).
 -- NOT applied to Neon production (16) or himss2-dev (51) by this file alone.
 
 CREATE TYPE "PlatformRole" AS ENUM ('PLATFORM_OWNER', 'PLATFORM_SECURITY_APPROVER');
@@ -169,6 +171,7 @@ CREATE TABLE "PlatformApprovalRequest" (
     OR ("approverPrincipalId" IS NOT NULL AND "decidedAt" IS NOT NULL AND "decisionNote" IS NOT NULL AND char_length(btrim("decisionNote")) >= 5)
   ),
   CONSTRAINT "PlatAppr_executed_fields" CHECK ("status" <> 'EXECUTED' OR "executedAt" IS NOT NULL),
+  CONSTRAINT "PlatAppr_payload_obj" CHECK (jsonb_typeof("payloadJson") = 'object'),
   CONSTRAINT "PlatAppr_reason_len" CHECK (char_length(btrim("reason")) >= 5),
   CONSTRAINT "PlatAppr_exp_after_created" CHECK ("expiresAt" > "createdAt")
 );
@@ -203,6 +206,7 @@ CREATE TABLE "PlatformAuditEvent" (
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "PlatformAuditEvent_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "PlatformAuditEvent_principalId_fkey" FOREIGN KEY ("principalId") REFERENCES "PlatformOwner"("id") ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT "PlatAudit_details_obj" CHECK (jsonb_typeof("detailsJson") = 'object'),
   CONSTRAINT "PlatAudit_prev_hex" CHECK ("prevHash" ~ '^[a-f0-9]{64}$'),
   CONSTRAINT "PlatAudit_hash_hex" CHECK ("recordHash" ~ '^[a-f0-9]{64}$'),
   CONSTRAINT "PlatAudit_hash_version_valid" CHECK ("hashVersion" = 1)
@@ -342,11 +346,14 @@ LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-  IF NEW."actionType" <> OLD."actionType"
+  IF NEW."id" <> OLD."id"
+     OR NEW."actionType" <> OLD."actionType"
      OR NEW."requesterPrincipalId" <> OLD."requesterPrincipalId"
      OR NEW."targetFeatureKey" IS DISTINCT FROM OLD."targetFeatureKey"
      OR NEW."payloadJson" IS DISTINCT FROM OLD."payloadJson"
-     OR NEW."reason" <> OLD."reason" THEN
+     OR NEW."reason" <> OLD."reason"
+     OR NEW."createdAt" <> OLD."createdAt"
+     OR NEW."expiresAt" <> OLD."expiresAt" THEN
     RAISE EXCEPTION 'PlatformApprovalRequest immutable fields cannot be modified' USING ERRCODE = '23514';
   END IF;
 
@@ -522,6 +529,7 @@ AS $$
     AND s."revokedAt" IS NULL
     AND s."expiresAt" > CURRENT_TIMESTAMP
     AND o."status" = 'ACTIVE'
+    AND (o."lockedUntil" IS NULL OR o."lockedUntil" <= CURRENT_TIMESTAMP)
   LIMIT 1;
 $$;
 
@@ -690,6 +698,13 @@ BEGIN
     RETURN;
   END IF;
 
+  IF v_ch."purpose" <> 'LOGIN' THEN
+    RETURN QUERY SELECT 'INVALID_PURPOSE'::text, v_ch."id", v_ch."principalId", NULL::text, NULL::text,
+      NULL::"PlatformRole", NULL::"PlatformPrincipalStatus", NULL::integer, NULL::text,
+      NULL::integer, NULL::bigint, NULL::timestamp(3), NULL::jsonb, NULL::timestamp(3), v_ch."attempts", v_ch."maxAttempts";
+    RETURN;
+  END IF;
+
   IF v_ch."consumedAt" IS NOT NULL THEN
     RETURN QUERY SELECT 'CONSUMED'::text, v_ch."id", v_ch."principalId", NULL::text, NULL::text,
       NULL::"PlatformRole", NULL::"PlatformPrincipalStatus", NULL::integer, NULL::text,
@@ -761,7 +776,7 @@ DECLARE
   v_o public."PlatformOwner"%ROWTYPE;
 BEGIN
   SELECT * INTO v_ch FROM public."PlatformMfaChallenge" WHERE "tokenHash" = p_token_hash FOR UPDATE;
-  IF NOT FOUND OR v_ch."consumedAt" IS NOT NULL OR v_ch."expiresAt" <= CURRENT_TIMESTAMP THEN
+  IF NOT FOUND OR v_ch."purpose" <> 'LOGIN' OR v_ch."consumedAt" IS NOT NULL OR v_ch."expiresAt" <= CURRENT_TIMESTAMP THEN
     RETURN QUERY SELECT false, 'CHALLENGE_INVALID'::text, NULL::text, NULL::text, NULL::text, NULL::"PlatformRole", 0, 0;
     RETURN;
   END IF;
@@ -815,7 +830,7 @@ DECLARE
   v_updated_codes jsonb;
 BEGIN
   SELECT * INTO v_ch FROM public."PlatformMfaChallenge" WHERE "tokenHash" = p_token_hash FOR UPDATE;
-  IF NOT FOUND OR v_ch."consumedAt" IS NOT NULL OR v_ch."expiresAt" <= CURRENT_TIMESTAMP THEN
+  IF NOT FOUND OR v_ch."purpose" <> 'LOGIN' OR v_ch."consumedAt" IS NOT NULL OR v_ch."expiresAt" <= CURRENT_TIMESTAMP THEN
     RETURN QUERY SELECT false, 'CHALLENGE_INVALID'::text, NULL::text, NULL::text, NULL::text, NULL::"PlatformRole", 0, 0;
     RETURN;
   END IF;

@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { createPgPrismaClient } from "./prisma-factory";
+import { serviceUnavailable } from "./errors";
 import {
   applyTenantContextInTx,
   assertValidTenantContext,
@@ -103,9 +104,10 @@ export function getPlatformPrisma(): PrismaClient {
     return globalForPrisma.platformPrisma;
   }
 
-  if (process.env.NODE_ENV === "production") {
-    throw new Error(
-      "PLATFORM_DB_MISCONFIGURED: PLATFORM_DATABASE_URL must be configured in production for the isolated platform control plane."
+  if (process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "preview") {
+    throw serviceUnavailable(
+      "PLATFORM_DATABASE_URL must be configured in production/preview for the isolated platform control plane.",
+      "PLATFORM_DB_MISCONFIGURED"
     );
   }
   return prisma;

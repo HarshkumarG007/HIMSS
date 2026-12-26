@@ -178,8 +178,8 @@ describe("TASK 002.1 — Hardened Platform Owner Control Plane (Real PG 18, Sepa
       const chalHashB = hashPlatformToken(`chal_b_${suffix}`);
       const exp = new Date(Date.now() + 300_000);
       await execAsRole("hims_platform", platformPrisma, {}, async (tx) => {
-        await tx.$queryRaw`SELECT public.create_platform_mfa_challenge(${`pmc_a_${suffix}`}, ${chalHashA}, ${ownerId}, 'LOGIN', ${exp}::timestamp)`;
-        await tx.$queryRaw`SELECT public.create_platform_mfa_challenge(${`pmc_b_${suffix}`}, ${chalHashB}, ${ownerId}, 'LOGIN', ${exp}::timestamp)`;
+        await tx.$executeRaw`SELECT public.create_platform_mfa_challenge(${`pmc_a_${suffix}`}, ${chalHashA}, ${ownerId}, 'LOGIN', ${exp}::timestamp)`;
+        await tx.$executeRaw`SELECT public.create_platform_mfa_challenge(${`pmc_b_${suffix}`}, ${chalHashB}, ${ownerId}, 'LOGIN', ${exp}::timestamp)`;
       });
       const recRace = await runWithBarrier([
         () =>
@@ -199,7 +199,7 @@ describe("TASK 002.1 — Hardened Platform Owner Control Plane (Real PG 18, Sepa
       // P1-2: Challenge attempt cap strictly stops at maxAttempts=5
       const chalCapHash = hashPlatformToken(`chal_cap_${suffix}`);
       await execAsRole("hims_platform", platformPrisma, {}, (tx) =>
-        tx.$queryRaw`SELECT public.create_platform_mfa_challenge(${`pmc_c_${suffix}`}, ${chalCapHash}, ${ownerId}, 'LOGIN', ${exp}::timestamp)`
+        tx.$executeRaw`SELECT public.create_platform_mfa_challenge(${`pmc_c_${suffix}`}, ${chalCapHash}, ${ownerId}, 'LOGIN', ${exp}::timestamp)`
       );
       const statuses: string[] = [];
       for (let i = 0; i < 6; i += 1) {
@@ -294,6 +294,71 @@ describe("TASK 002.1 — Hardened Platform Owner Control Plane (Real PG 18, Sepa
       );
       expect(failReset?.failed_count).toBe(1);
       expect(failReset?.became_locked).toBe(false);
+
+      // P1-3: read_platform_session_by_hash MUST return 0 rows while lockedUntil > now()
+      const sessHash = hashPlatformToken(`sess_lock_${suffix}`);
+      await ownerPrisma.platformSession.create({
+        data: {
+          id: `ps_lock_${suffix}`,
+          principalId: ownerId,
+          tokenHash: sessHash,
+          expiresAt: new Date(Date.now() + 600_000),
+        },
+      });
+      await ownerPrisma.platformOwner.update({
+        where: { id: ownerId },
+        data: { lockedUntil: new Date(Date.now() + 600_000) },
+      });
+      const lockedSess = await execAsRole("hims_platform", platformPrisma, {}, (tx) =>
+        tx.$queryRaw<Array<{ session_id: string }>>`
+          SELECT session_id FROM public.read_platform_session_by_hash(${sessHash})
+        `
+      );
+      expect(lockedSess).toHaveLength(0);
+      await ownerPrisma.platformOwner.update({
+        where: { id: ownerId },
+        data: { lockedUntil: null, failedLoginCount: 0 },
+      });
+
+      // P1-6: trg_platform_approval_lifecycle blocks PENDING -> EXECUTED and createdAt tampering
+      const apprId = `appr_life_${suffix}`;
+      await execAsRole("hims_platform", platformPrisma, { plat: ownerId }, (tx) =>
+        tx.platformApprovalRequest.create({
+          data: {
+            id: apprId,
+            actionType: "RELEASE_GLOBAL_LOCKDOWN",
+            reason: "Lifecycle trigger test",
+            status: "PENDING",
+            requesterPrincipalId: ownerId,
+            expiresAt: new Date(Date.now() + 3_600_000),
+          },
+        })
+      );
+      await expect(
+        execAsRole("hims_platform", platformPrisma, { plat: ownerId }, (tx) =>
+          tx.platformApprovalRequest.update({
+            where: { id: apprId },
+            data: { status: "EXECUTED", executedAt: new Date(), decidedAt: new Date(), approverPrincipalId: approverId, decisionNote: "Bypass probe" },
+          })
+        )
+      ).rejects.toThrow(/Invalid PlatformApprovalRequest status transition/i);
+      await expect(
+        execAsRole("hims_platform", platformPrisma, { plat: ownerId }, (tx) =>
+          tx.$executeRaw`UPDATE "PlatformApprovalRequest" SET "createdAt" = ${new Date(Date.now() + 86_400_000)} WHERE "id" = ${apprId}`
+        )
+      ).rejects.toThrow(/immutable fields cannot be modified/i);
+
+      // P1-5: record_platform_anonymous_audit works via $executeRaw (void RPC) & seals unbroken chain
+      await execAsRole("hims_platform", platformPrisma, {}, (tx) =>
+        tx.$executeRaw`SELECT public.record_platform_anonymous_audit(${`pa_anon_${suffix}`}, 'ANON_PROBE', 'PlatformOwner', ${ownerId}, 'DENIED'::"PlatformAuditOutcome", 'Void RPC check', '{"ok":true}'::jsonb)`
+      );
+      const anonRow = await ownerPrisma.platformAuditEvent.findUnique({ where: { id: `pa_anon_${suffix}` } });
+      expect(anonRow?.recordHash).toMatch(/^[a-f0-9]{64}$/);
+      expect(anonRow?.recordHash).not.toBe("0".repeat(64));
+      await ownerPrisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SET LOCAL hims.allow_audit_purge = 'on'`;
+        await tx.platformAuditEvent.deleteMany({ where: { id: `pa_anon_${suffix}` } });
+      });
     } finally {
       await ownerPrisma.$transaction(async (tx) => {
         await tx.$executeRaw`SET LOCAL hims.allow_audit_purge = 'on'`;

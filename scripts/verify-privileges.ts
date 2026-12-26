@@ -405,6 +405,42 @@ async function main() {
       for (const table of platMap.keys()) {
         assert(table in EXPECTED_PLATFORM_GRANTS, `Unexpected hospital/foreign table grant for hims_platform on "${table}"`);
       }
+
+      const [platFuncs, platSchema] = await Promise.all([
+        prisma.$queryRaw<Array<{ routine_name: string }>>`
+          SELECT routine_name::text AS routine_name
+          FROM information_schema.routine_privileges
+          WHERE routine_schema = 'public' AND grantee = 'hims_platform'
+          ORDER BY routine_name
+        `,
+        prisma.$queryRaw<Array<{ plat_usage: boolean; plat_create: boolean }>>`
+          SELECT
+            has_schema_privilege('hims_platform', 'public', 'USAGE') AS plat_usage,
+            has_schema_privilege('hims_platform', 'public', 'CREATE') AS plat_create
+        `,
+      ]);
+      const expectedPlatFuncs = [
+        "consume_platform_mfa_challenge_recovery",
+        "consume_platform_mfa_challenge_totp",
+        "create_platform_mfa_challenge",
+        "evaluate_platform_feature_gate",
+        "is_active_platform_principal",
+        "is_platform_owner",
+        "lookup_platform_owner_by_email",
+        "platform_owner_verify_step_up_totp",
+        "read_platform_session_by_hash",
+        "record_platform_anonymous_audit",
+        "record_platform_owner_auth_failure",
+        "reserve_platform_mfa_challenge_attempt",
+      ].join(",");
+      assert(
+        platFuncs.map((f) => f.routine_name).join(",") === expectedPlatFuncs,
+        `hims_platform must hold EXECUTE on exactly 12 platform RPCs, got ${JSON.stringify(platFuncs)}`
+      );
+      assert(
+        platSchema.length === 1 && platSchema[0].plat_usage && !platSchema[0].plat_create,
+        "hims_platform must have USAGE only (no CREATE) on schema public"
+      );
     }
 
     console.log(
