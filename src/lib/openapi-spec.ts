@@ -177,6 +177,8 @@ const ROUTE_CATALOG: readonly OpenApiRouteEntry[] = [
   { path: "/api/platform/lockdown", tag: "Platform Control Plane", ops: [{ method: "post", summary: "Create / execute platform lockdown (PLATFORM_OWNER)", auth: "platform" }] },
   { path: "/api/platform/overview", tag: "Platform Control Plane", ops: [{ method: "get", summary: "Read platform overview (PLATFORM_AUTH)", auth: "platform" }] },
   { path: "/api/platform/sessions/{id}", tag: "Platform Control Plane", params: ["id"], ops: [{ method: "delete", summary: "Delete / revoke platform sessions by id (PLATFORM_AUTH)", auth: "platform" }] },
+  { path: "/api/platform/showcase", tag: "Platform Control Plane", ops: [{ method: "get", summary: "Read owner-only pitch showcase catalog (PLATFORM_OWNER; synthetic fixtures only)", auth: "platform" }] },
+  { path: "/api/platform/showcase/{key}", tag: "Platform Control Plane", params: ["key"], ops: [{ method: "post", summary: "Run owner-only deterministic pitch simulation (PLATFORM_OWNER; zero DB writes)", auth: "platform" }] },
   { path: "/api/portal/preview", tag: "Patient Portal", ops: [{ method: "get", summary: "Read portal preview (patients:read)", auth: "session" }] },
   { path: "/api/practitioners", tag: "Masters", ops: [{ method: "get", summary: "Read practitioners (doctors:read)", auth: "session" }] },
   { path: "/api/privacy/requests", tag: "DPDP & Privacy", ops: [{ method: "get", summary: "Read privacy requests (dpdp:requests_manage)", auth: "session" }, { method: "post", summary: "Create / execute privacy requests (dpdp:requests_manage)", auth: "session" }] },

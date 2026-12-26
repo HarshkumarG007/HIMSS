@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertOctagon,
@@ -527,6 +528,14 @@ export function PlatformAdminWorkspace() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {overview.principal.role === "PLATFORM_OWNER" && (
+            <Link
+              href="/platform-admin/showcase"
+              className="inline-flex items-center gap-1 rounded border border-teal-500/60 bg-teal-900/50 px-3 py-1.5 text-xs font-medium text-teal-100 hover:bg-teal-800/70"
+            >
+              Pitch Showcase (GAP-01..08)
+            </Link>
+          )}
           <button
             type="button"
             onClick={() => void loadOverview()}
