@@ -3,6 +3,7 @@
 > **Task:** `HIMSS TASK 001 — REPOSITORY TRUTH SYNCHRONIZATION`  
 > **Authoritative Baseline Commit:** `main` @ `5110c778753ebadbe982eab94787a12aa214a53b` (`v0.6.0-tier2-prototype`)  
 > **Generated On Branch:** `docs/m1-truth-sync-and-clinical-matrix` (docs-only branch; zero code, schema, test, or migration diffs vs `5110c77`)  
+> **Measurement Split:** Static file/schema/route/test counts are **Git-derived @ `5110c77`**. Live PostgreSQL catalog counts (`96/99` `FORCE RLS`, `33` triggers, role grants, `32/32` `SECURITY DEFINER` RPCs) were measured read-only against **isolated Neon branch `himss2-dev` (`br-lucky-queen-avvzdh6e`, `51` migrations) @ `2026-12-26 IST`** — zero connection strings, credentials, or PHI included.  
 > **Generated At:** `2026-12-26 IST` (programmatically extracted from repository source — zero hand-typed counts)  
 > **Production Release Verdict:** **`FAIL / HARD RELEASE HOLD`** (`RB-01`–`RB-10` open; `CH-01`–`CH-17` all `UNVALIDATED`)  
 > **Production Database:** Neon `production` (`br-snowy-mountain-avv99u0g`) — **UNTOUCHED at `16` migrations**  
@@ -13,24 +14,25 @@
 
 ## 1. Executive Verifiable Summary
 
-| Inventory Metric | Exact Count @ `5110c77` | Source Location |
-| :--- | :---: | :--- |
-| Prisma Models | **`98`** | `prisma/schema.prisma` |
-| Prisma Enums | **`87`** | `prisma/schema.prisma` |
-| `UserRole` Values | **`8`** | `prisma/schema.prisma` (`ADMIN, RECEPTION, DOCTOR, NURSE, PHARMACIST, LAB_TECH, BILLING_CLERK, PRIVACY_OFFICER`) |
-| RBAC Permission Keys | **`74`** | `src/lib/rbac.ts` |
-| SQL Migrations (`prisma/migrations/`) | **`51`** | `#1` `20261215000000_init` → `#51` `20270123000000_slice17_shared_record_redeem_rpc` |
-| `FORCE ROW LEVEL SECURITY` Tables (live PG 18 catalog) | **`96` / `99`** | Live `himss2-dev` `pg_class.relforcerowsecurity` (`16` static `ALTER TABLE` + dynamic `DO $$` loops; `3` non-RLS system tables below) |
-| Custom Triggers (live PG 18 catalog) | **`33`** | Live `himss2-dev` `pg_trigger WHERE NOT tgisinternal` (`31` `CREATE TRIGGER` statements across migrations) |
-| Rollback SQL Scripts | **`33`** | `prisma/sql/rollback*.sql` |
-| Domain Services | **`40`** | `src/services/*.ts` |
-| Next.js `page.tsx` Routes | **`57`** | Dashboard: `39` · Auth: `3` · Print: `5` · Public/Other: `10` |
-| API `route.ts` Files | **`183`** | `182` non-catchall + `1` `[...catchall]` |
-| API HTTP Handler Exports | **`259`** | `254` non-catchall (`GET:107, POST:132, PUT:1, PATCH:16, DELETE:3`) |
-| Unit Test Files (`tests/unit/`) | **`70`** | Vitest |
-| Integration Test Files (`tests/integration/`) | **`7`** | Vitest (incl. `authz-matrix.test.ts` `259 × 8` roles) |
-| Real PostgreSQL 18 Suites (`tests/pg/`) | **`34`** | CI `pg-verify` (`32/32 + 2/2 = 34`, `140` tests) |
-| Playwright E2E Python Scripts (`tests/e2e/`) | **`4`** | CI `browser-verify` |
+| Inventory Metric | Exact Count @ `5110c77` | Source Classification | Source Location |
+| :--- | :---: | :--- | :--- |
+| Prisma Models | **`98`** | Git-derived (`5110c77`) | `prisma/schema.prisma` |
+| Prisma Enums | **`87`** | Git-derived (`5110c77`) | `prisma/schema.prisma` |
+| `UserRole` Values | **`8`** | Git-derived (`5110c77`) | `prisma/schema.prisma` (`ADMIN, RECEPTION, DOCTOR, NURSE, PHARMACIST, LAB_TECH, BILLING_CLERK, PRIVACY_OFFICER`) |
+| RBAC Permission Keys | **`74`** | Git-derived (`5110c77`) | `src/lib/rbac.ts` |
+| SQL Migrations (`prisma/migrations/`) | **`51`** | Git-derived (`5110c77`) | `#1` `20261215000000_init` → `#51` `20270123000000_slice17_shared_record_redeem_rpc` |
+| `FORCE ROW LEVEL SECURITY` Tables | **`96` / `99`** | **Live DB Catalog** (`himss2-dev` / `br-lucky-queen-avvzdh6e`) | `pg_class.relforcerowsecurity` (`16` static `ALTER TABLE` + dynamic `DO $$` loops) |
+| Custom Triggers | **`33`** | **Live DB Catalog** (`himss2-dev` / `br-lucky-queen-avvzdh6e`) | `pg_trigger WHERE NOT tgisinternal` (`31` `CREATE TRIGGER` statements in Git) |
+| `SECURITY DEFINER` Functions (pinned `search_path`) | **`32 / 32`** | **Live DB Catalog** (`himss2-dev` / `br-lucky-queen-avvzdh6e`) | `pg_proc WHERE prosecdef` (`0` unpinned, `0` `PUBLIC`, `0` `hims_audit_reader` `EXECUTE`) |
+| Rollback SQL Scripts | **`33`** | Git-derived (`5110c77`) | `prisma/sql/rollback*.sql` |
+| Domain Services | **`40`** | Git-derived (`5110c77`) | `src/services/*.ts` |
+| Next.js `page.tsx` Routes | **`57`** | Git-derived (`5110c77`) | Dashboard: `39` · Auth: `3` · Print: `5` · Public/Other: `10` |
+| API `route.ts` Files | **`183`** | Git-derived (`5110c77`) | `182` non-catchall + `1` `[...catchall]` |
+| API HTTP Handler Exports | **`259`** | Git-derived (`5110c77`) | `254` non-catchall (`GET:107, POST:132, PUT:1, PATCH:16, DELETE:3`) |
+| Unit Test Files (`tests/unit/`) | **`70`** | Git-derived (`5110c77`) | Vitest |
+| Integration Test Files (`tests/integration/`) | **`7`** | Git-derived (`5110c77`) | Vitest (incl. `authz-matrix.test.ts` `259 × 8` roles) |
+| Real PostgreSQL 18 Suites (`tests/pg/`) | **`34`** | Git-derived (`5110c77`) | CI `pg-verify` (`32/32 + 2/2 = 34`, `140` tests) |
+| Playwright E2E Python Scripts (`tests/e2e/`) | **`4`** | Git-derived (`5110c77`) | CI `browser-verify` |
 
 ### Git Tags Preserved (`8`)
 - `v0.6.0-tier2-prototype -> 7683641`
@@ -119,7 +121,23 @@
 
 `AbdmConsentRecord`, `ActiveMedication`, `Admission`, `AiDraftReview`, `AmbulanceDispatch`, `AmbulanceUnit`, `Appointment`, `AssistanceApplication`, `AuditExport`, `AuditLog`, `Bed`, `Bill`, `BillItem`, `BloodUnit`, `BreakGlassRequest`, `CareConsent`, `CarePlan`, `CarePlanItem`, `CarePlanReview`, `CareReferral`, `CareService`, `CashDrawerShift`, `ClinicalAlert`, `ClinicalAlertEvent`, `ClinicalIncident`, `Consultation`, `ConsultationAmendment`, `DataPrincipalRequest`, `Department`, `DietaryAssessment`, `Discharge`, `Doctor`, `EmergencyTransfer`, `Facility`, `FacilityMembership`, `FieldDraftSubmission`, `FollowUpReminder`, `GoodsReceipt`, `GroupSession`, `GroupSessionAttendee`, `IcuFlowsheetEntry`, `ImmunizationRecord`, `InsuranceClaim`, `IntegrationOutboxEvent`, `KioskDevice`, `LabOrder`, `LabResult`, `LabTestCatalog`, `MedicationCatalog`, `MedicationReconciliation`, `MentalHealthAccessGrant`, `MentalHealthNote`, `MfaChallenge`, `NotifiableDiseaseCase`, `NotificationConsent`, `NotificationDelivery`, `OrganReferralLog`, `Organization`, `OtBooking`, `OtpChallenge`, `PasswordResetToken`, `Patient`, `PatientAllergy`, `PatientCondition`, `PatientDocument`, `PatientMergeLog`, `PatientReportedOutcome`, `PatientVital`, `Payment`, `PharmacyBatch`, `PharmacyDispense`, `PhysioYogaAssessment`, `PractitionerCredential`, `PrescriptionItem`, `PriorityPolicy`, `PurchaseOrder`, `QueueEvent`, `QueueSession`, `QueueToken`, `Resource`, `Room`, `RuralClinicReferral`, `ScheduleException`, `ScheduleTemplate`, `SharedHealthRecordGrant`, `SlotInstance`, `TariffItem`, `TeleconsultSession`, `TreatmentCostEstimate`, `User`, `UserMfaFactor`, `UserMfaRecoveryCode`, `VoluntaryBloodDonor`, `WaitlistEntry`, `Ward`, `WellnessAssessment`
 
-**Intentionally Non-RLS System Tables (`3`):** `AuditChainState`, `LoginAttempt`, `_prisma_migrations` (`AuditChainState`: trigger-only singleton with zero `hims_app` access; `LoginAttempt`: pre-auth rate-limiter; `_prisma_migrations`: migration ledger).
+**Intentionally Non-RLS System Tables (`3`) — Live Role Privilege Matrix (`himss2-dev`):**
+
+| Table | Why Excluded from RLS | `hims_app` Grants | `hims_audit_reader` | `PUBLIC` |
+| :--- | :--- | :--- | :---: | :---: |
+| `AuditChainState` | Singleton chain-head row updated exclusively inside `SECURITY DEFINER` triggers `audit_log_seal_chain` / `audit_log_purge_sync` | **NONE** (`S=F, I=F, U=F, D=F`) | `S=F` | `S=F` |
+| `_prisma_migrations` | Prisma Migrate ledger managed strictly by owner role | **NONE** (`S=F, I=F, U=F, D=F`) | `S=F` | `S=F` |
+| `LoginAttempt` | Pre-auth IP/email rate-limiter bucket (zero PHI / zero clinical tenant rows) | `S=T, I=T, U=T, D=T` *(intentional bucket clear on login success; flagged for VAPT check)* | `S=F` | `S=F` |
+
+**`SECURITY DEFINER` Audit (Live `himss2-dev` `pg_proc WHERE prosecdef` — `32` Functions):**
+- **`32 / 32`** pin `search_path=public, pg_temp` (`0` unpinned — prevents search-path hijacking).
+- **`32 / 32`** revoke `EXECUTE` from `PUBLIC` and `hims_audit_reader` (`public_exec=false`, `reader_exec=false`).
+- **`2 / 32`** trigger functions (`audit_log_seal_chain`, `audit_log_purge_sync`) revoke `EXECUTE` from `hims_app` (`app_exec=false`).
+- **`30 / 32`** narrow RPCs grant `EXECUTE` strictly to `hims_app` (auth/MFA/reset, per-year sequence allocation, facility/kiosk/queue/share-grant resolution, cross-facility/org membership guards).
+
+**Connection-Pooling Tenant Safety (`src/lib/prisma.ts`):**
+- `withTenantTransaction` and `withMentalHealthTransaction` apply all tenant/doctor GUCs exclusively via `set_config(..., is_local = true)` inside `prisma.$transaction`. Under PgBouncer transaction pooling, PostgreSQL resets transaction-local GUCs on `COMMIT`/`ROLLBACK`, preventing cross-request tenant leakage.
+- Real PostgreSQL 18 cross-tenant/cross-role tests: `tenant-rls.pg.test.ts`, `hic-mental-health-rls.pg.test.ts`, `slice3-privacy-officer-rls.pg.test.ts`, `slice4-ehr-documents-rls.pg.test.ts`, `phase17-1-hardening.pg.test.ts`, `slice17-shared-record-redeem.pg.test.ts`, and `privilege-separation.pg.test.ts`.
 
 > **Runtime Role Separation:** `hims_app` is strictly `NOBYPASSRLS` / `NOSUPERUSER`. `hims_audit_reader` holds `SELECT` strictly on `AuditLog` and `AuditExport`. Narrow `SECURITY DEFINER` RPC `resolve_shared_record_grant_by_hash(text)` grants `EXECUTE` strictly to `hims_app` (zero to `PUBLIC` / `hims_audit_reader`).
 
@@ -191,7 +209,8 @@
 | `docs/clinical/CLINICAL_HAZARD_REGISTER.md` | `CH-07` stated *"zero LLM/CDS endpoints in src/"* | Reconciled with `5110c77` air-gapped `/ai-studio`, starter DDI, NEWS2-inspired EWS (still `UNVALIDATED`) |
 | `docs/clinical/CLINICAL_WORKFLOW_COVERAGE_MATRIX.md` | Did not exist | Created (`16` clinical workflows × `8` columns, `0/16` clinically validated) |
 | `docs/clinical/EMAR_CANDIDATE_SPEC_PRE_M52.md` | Did not exist | Created (`PROPOSED / GATED` 10-step eMAR spec + `CH-18`–`CH-22` + M3 exit criteria) |
-| `docs/CURRENT_STATE_AUDIT.md` | Did not exist | Created (this programmatically extracted inventory) |
+| `docs/CURRENT_STATE_AUDIT.md` | Did not exist | Created (Git-derived vs live `himss2-dev` provenance + RLS/RPC/pooling security verification) |
+| `docs/HOSPITALOS_3_0_PRODUCT_ROADMAP.md` | Did not exist | Created (controlling 8-section roadmap w/ 6-question innovation filter & Migration `#52` gate) |
 
 ---
 
@@ -224,6 +243,9 @@ find tests/unit -name '*.test.ts' | wc -l        # 70
 find tests/integration -name '*.test.ts' | wc -l # 7
 find tests/pg -name '*.pg.test.ts' | wc -l       # 34
 find tests/e2e -name '*.py' | wc -l              # 4
+# Live PG 18 catalog verification (run ONLY against isolated himss2-dev or CI postgres:18 — never prod)
+SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relforcerowsecurity; -- 96
+SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.prosecdef; -- 32
 # Verify OpenAPI 3.1 + YAML + RBAC matrix + Reality First invariants
 npx vitest run tests/unit/openapi-spec.test.ts tests/unit/reality-first.test.ts tests/integration/authz-matrix.test.ts
 ```
