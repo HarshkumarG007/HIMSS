@@ -105,6 +105,7 @@ export async function applyTenantContextInTx(
     SELECT
       set_config('app.current_org_id', ${valid.organizationId}, true),
       set_config('app.current_facility_id', ${valid.facilityId}, true),
-      set_config('app.current_user_id', ${valid.userId ?? ""}, true)
+      set_config('app.current_user_id', ${valid.userId ?? ""}, true),
+      set_config('app.platform_principal_id', '', true)
   `;
 }

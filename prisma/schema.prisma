@@ -3615,3 +3615,156 @@ model PatientReportedOutcome {
   @@index([organizationId, facilityId, patientId, reportedAt], map: "Pro_org_fac_pat_dt_idx")
   @@index([organizationId, facilityId, escalationTriggered, reportedAt], map: "Pro_org_fac_esc_dt_idx")
 }
+
+// =============================================================================
+// TASK 002 — Platform Owner Security & Zero-Trust Feature Governance
+// Strictly non-clinical control plane. Zero PHI columns. Zero FKs to Patient/
+// Consultation/MentalHealthNote/User. Isolated via app.platform_principal_id RLS.
+// =============================================================================
+
+enum PlatformRole {
+  PLATFORM_OWNER
+  PLATFORM_SECURITY_APPROVER
+}
+
+enum PlatformPrincipalStatus {
+  ACTIVE
+  LOCKED
+  DISABLED
+}
+
+enum PlatformApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  EXECUTED
+}
+
+enum PlatformAuditOutcome {
+  ALLOWED
+  DENIED
+  LOCKED
+}
+
+model PlatformOwner {
+  id                    String                  @id @default(cuid())
+  email                 String                  @unique
+  displayName           String
+  passwordHash          String
+  role                  PlatformRole            @default(PLATFORM_OWNER)
+  status                PlatformPrincipalStatus @default(ACTIVE)
+  sessionVersion        Int                     @default(1)
+  totpSecretEnc         String?
+  totpKeyVersion        Int                     @default(2)
+  totpLastStep          BigInt?
+  mfaEnrolledAt         DateTime?
+  recoveryCodesJson     Json                    @default("[]")
+  passkeyCredentialJson Json                    @default("[]")
+  failedLoginCount      Int                     @default(0)
+  lockedUntil           DateTime?
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+
+  sessions              PlatformSession[]
+  updatedPolicies       PlatformFeaturePolicy[]   @relation("PlatformPolicyUpdater")
+  requestedApprovals    PlatformApprovalRequest[] @relation("PlatformApprovalRequester")
+  decidedApprovals      PlatformApprovalRequest[] @relation("PlatformApprovalApprover")
+  auditEvents           PlatformAuditEvent[]
+  lockdownActivations   PlatformGlobalLockdown[]
+}
+
+model PlatformSession {
+  id               String    @id @default(cuid())
+  principalId      String
+  tokenHash        String    @unique @db.VarChar(64)
+  deviceLabel      String    @default("Browser Session")
+  userAgentHash    String?   @db.VarChar(64)
+  ipHash           String?   @db.VarChar(64)
+  stepUpVerifiedAt DateTime?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  principal PlatformOwner @relation(fields: [principalId], references: [id], onDelete: Restrict)
+
+  @@index([principalId, revokedAt, expiresAt], map: "PlatSess_principal_active_idx")
+}
+
+model PlatformFeaturePolicy {
+  featureKey                 String    @id @db.VarChar(64)
+  title                      String
+  domain                     String
+  clinicalValidationRequired Boolean   @default(true)
+  regulatoryGateRequired     Boolean   @default(true)
+  releaseGateApproved        Boolean   @default(false)
+  devEnabled                 Boolean   @default(false)
+  demoEnabled                Boolean   @default(false)
+  pilotEnabled               Boolean   @default(false)
+  prodEnabled                Boolean   @default(false)
+  killSwitchActive           Boolean   @default(false)
+  allowedOrgIdsJson          Json      @default("[]")
+  allowedRolesJson           Json      @default("[]")
+  reviewExpiresAt            DateTime?
+  clinicalApprovalRef        String?
+  regulatoryApprovalRef      String?
+  updatedByPrincipalId       String?
+  version                    Int       @default(1)
+  updatedAt                  DateTime  @updatedAt
+
+  updatedBy PlatformOwner? @relation("PlatformPolicyUpdater", fields: [updatedByPrincipalId], references: [id], onDelete: SetNull)
+}
+
+model PlatformGlobalLockdown {
+  id            Int       @id @default(1)
+  active        Boolean   @default(false)
+  reason        String?
+  activatedById String?
+  activatedAt   DateTime?
+  version       Int       @default(1)
+  updatedAt     DateTime  @updatedAt
+
+  activatedBy PlatformOwner? @relation(fields: [activatedById], references: [id], onDelete: SetNull)
+}
+
+model PlatformApprovalRequest {
+  id                   String                 @id @default(cuid())
+  actionType           String                 @db.VarChar(64)
+  targetFeatureKey     String?                @db.VarChar(64)
+  payloadJson          Json                   @default("{}")
+  reason               String
+  status               PlatformApprovalStatus @default(PENDING)
+  requesterPrincipalId String
+  approverPrincipalId  String?
+  decisionNote         String?
+  expiresAt            DateTime
+  decidedAt            DateTime?
+  executedAt           DateTime?
+  createdAt            DateTime               @default(now())
+
+  requester PlatformOwner  @relation("PlatformApprovalRequester", fields: [requesterPrincipalId], references: [id], onDelete: Restrict)
+  approver  PlatformOwner? @relation("PlatformApprovalApprover", fields: [approverPrincipalId], references: [id], onDelete: Restrict)
+
+  @@index([status, expiresAt], map: "PlatAppr_status_exp_idx")
+  @@index([requesterPrincipalId, status], map: "PlatAppr_req_status_idx")
+}
+
+model PlatformAuditEvent {
+  id          String               @id @default(cuid())
+  seq         BigInt               @unique @default(autoincrement())
+  principalId String?
+  action      String               @db.VarChar(96)
+  targetType  String               @db.VarChar(64)
+  targetId    String?              @db.VarChar(128)
+  outcome     PlatformAuditOutcome
+  reason      String?
+  detailsJson Json                 @default("{}")
+  prevHash    String               @db.VarChar(64)
+  recordHash  String               @db.VarChar(64)
+  createdAt   DateTime             @default(now())
+
+  principal PlatformOwner? @relation(fields: [principalId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt, id], map: "PlatAudit_dt_id_idx")
+  @@index([action, outcome, createdAt], map: "PlatAudit_action_dt_idx")
+}

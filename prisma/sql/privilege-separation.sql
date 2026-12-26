@@ -121,7 +121,12 @@ BEGIN
     "RuralClinicReferral",
     "SharedHealthRecordGrant",
     "VoluntaryBloodDonor",
-    "OrganReferralLog"
+    "OrganReferralLog",
+    "PlatformOwner",
+    "PlatformSession",
+    "PlatformFeaturePolicy",
+    "PlatformGlobalLockdown",
+    "PlatformApprovalRequest"
   TO "hims_app"';
 
   -- 2) hims_app: Read + Insert + Update + Delete strictly on pre-discharge line items & rate-limit buckets
@@ -156,7 +161,8 @@ BEGIN
     "IcuFlowsheetEntry",
     "ImmunizationRecord",
     "ClinicalAlertEvent",
-    "ClinicalIncident"
+    "ClinicalIncident",
+    "PlatformAuditEvent"
   TO "hims_app"';
 
   IF to_regprocedure('public.canonicalize_jsonb(jsonb)') IS NOT NULL THEN
@@ -190,6 +196,9 @@ BEGIN
   --    plus SECURITY DEFINER year helpers next_uhid_seq(int) / next_bill_seq(int)
   IF to_regclass('public."AuditLog_seq_seq"') IS NOT NULL THEN
     EXECUTE 'GRANT USAGE, SELECT ON SEQUENCE public."AuditLog_seq_seq" TO "hims_app"';
+  END IF;
+  IF to_regclass('public."PlatformAuditEvent_seq_seq"') IS NOT NULL THEN
+    EXECUTE 'GRANT USAGE, SELECT ON SEQUENCE public."PlatformAuditEvent_seq_seq" TO "hims_app"';
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_sequences WHERE schemaname = 'public' AND sequencename = 'uhid_2026_seq')
@@ -313,6 +322,24 @@ BEGIN
   IF to_regprocedure('public.invalidate_user_auth_artifacts(text,boolean,boolean,boolean)') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.invalidate_user_auth_artifacts(text,boolean,boolean,boolean) FROM PUBLIC, "hims_audit_reader"';
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.invalidate_user_auth_artifacts(text,boolean,boolean,boolean) TO "hims_app"';
+  END IF;
+
+  -- TASK 002: Platform Owner Control Plane SECURITY DEFINER helpers (zero PUBLIC / hims_audit_reader access)
+  IF to_regprocedure('public.lookup_platform_owner_by_email(text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.lookup_platform_owner_by_email(text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.lookup_platform_owner_by_email(text) TO "hims_app"';
+  END IF;
+  IF to_regprocedure('public.read_platform_session_by_hash(text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.read_platform_session_by_hash(text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.read_platform_session_by_hash(text) TO "hims_app"';
+  END IF;
+  IF to_regprocedure('public.evaluate_platform_feature_gate(text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.evaluate_platform_feature_gate(text) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.evaluate_platform_feature_gate(text) TO "hims_app"';
+  END IF;
+  IF to_regprocedure('public.record_platform_anonymous_audit(text,text,text,text,"PlatformAuditOutcome",text,jsonb)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.record_platform_anonymous_audit(text,text,text,text,"PlatformAuditOutcome",text,jsonb) FROM PUBLIC, "hims_audit_reader"';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.record_platform_anonymous_audit(text,text,text,text,"PlatformAuditOutcome",text,jsonb) TO "hims_app"';
   END IF;
 
   -- 5) hims_audit_reader: Read-only SELECT strictly on AuditLog & AuditExport (0 PII/PHI/credential tables, 0 sequences, 0 mutations)

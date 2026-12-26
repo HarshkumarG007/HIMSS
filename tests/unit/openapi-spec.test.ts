@@ -45,6 +45,7 @@ describe("OpenAPI 3.1 complete route parity", () => {
     expect(spec["x-clinical-validation"]).toBe("UNVALIDATED");
     expect(spec["x-release-verdict"]).toBe("FAIL_HARD_HOLD");
     expect(spec.components.securitySchemes).toHaveProperty("sessionCookie");
+    expect(spec.components.securitySchemes).toHaveProperty("platformCookie");
     expect(spec.components.securitySchemes).toHaveProperty("kioskDeviceToken");
     expect(spec.components.securitySchemes).toHaveProperty("cronBearer");
 
@@ -81,7 +82,7 @@ describe("OpenAPI 3.1 complete route parity", () => {
     }
   });
 
-  it("keeps static docs/openapi.yaml synced with buildOpenApiSpec() (182 paths, zero stale title)", () => {
+  it("keeps static docs/openapi.yaml synced with buildOpenApiSpec() (194 paths, zero stale title)", () => {
     const yamlPath = path.join(process.cwd(), "docs", "openapi.yaml");
     const yamlText = fs.readFileSync(yamlPath, "utf8");
     const spec = buildOpenApiSpec();

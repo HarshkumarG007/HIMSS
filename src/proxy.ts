@@ -58,6 +58,7 @@ const FACILITY_ASSERTION_EXEMPT_PREFIXES = [
   "/api/public/",
   "/api/kiosk/",
   "/api/cron/",
+  "/api/platform/",
 ];
 
 function isFacilityAssertionExempt(pathname: string): boolean {

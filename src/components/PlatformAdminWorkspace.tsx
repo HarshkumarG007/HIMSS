@@ -1,0 +1,635 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  AlertOctagon,
+  KeyRound,
+  Lock,
+  LogOut,
+  RefreshCw,
+  ShieldCheck,
+  ShieldOff,
+} from "lucide-react";
+
+interface PlatformPrincipalView {
+  id: string;
+  email: string;
+  displayName: string;
+  role: "PLATFORM_OWNER" | "PLATFORM_SECURITY_APPROVER";
+  mfaEnrolled: boolean;
+  passkeyCount: number;
+  stepUpVerifiedAt: string | null;
+  expiresAt: string;
+  clinicalDataAccess: false;
+}
+
+interface PlatformFeatureView {
+  featureKey: string;
+  code: string;
+  title: string;
+  domain: string;
+  riskTier: "CRITICAL" | "HIGH" | "MEDIUM";
+  clinicalValidationRequired: boolean;
+  regulatoryGateRequired: boolean;
+  requiredGates: readonly string[];
+  version: number;
+  releaseGateApproved: boolean;
+  devEnabled: boolean;
+  demoEnabled: boolean;
+  pilotEnabled: boolean;
+  prodEnabled: boolean;
+  killSwitchActive: boolean;
+  clinicalApprovalRef: string | null;
+  regulatoryApprovalRef: string | null;
+}
+
+interface PlatformOverview {
+  principal: PlatformPrincipalView;
+  lockdown: { active: boolean; reason: string | null; activatedAt: string | null; version: number };
+  features: PlatformFeatureView[];
+  approvals: Array<{
+    id: string;
+    actionType: string;
+    targetFeatureKey: string | null;
+    reason: string;
+    status: string;
+    requester: { id: string; displayName: string; role: string };
+    approver: { id: string; displayName: string; role: string } | null;
+    expiresAt: string;
+  }>;
+  auditEvents: Array<{
+    id: string;
+    seq: string;
+    action: string;
+    targetType: string;
+    targetId: string | null;
+    outcome: string;
+    reason: string | null;
+    recordHash: string;
+    createdAt: string;
+  }>;
+  sessions: Array<{
+    id: string;
+    deviceLabel: string;
+    stepUpVerifiedAt: string | null;
+    expiresAt: string;
+    createdAt: string;
+    current: boolean;
+  }>;
+}
+
+export function PlatformAdminWorkspace() {
+  const [overview, setOverview] = useState<PlatformOverview | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const [stepUpCode, setStepUpCode] = useState("");
+  const [reason, setReason] = useState("Controlled governance review action");
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const loadOverview = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/platform/overview", { cache: "no-store" });
+      if (res.status === 401) {
+        setOverview(null);
+        return;
+      }
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json?.error?.message ?? "Failed to load platform control plane.");
+        return;
+      }
+      setOverview(json.data as PlatformOverview);
+    } catch {
+      setError("Platform control plane unreachable.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/platform/overview", { cache: "no-store" })
+      .then(async (res) => {
+        if (!active) return;
+        if (res.status === 401) {
+          setOverview(null);
+          return;
+        }
+        const json = await res.json();
+        if (res.ok) setOverview(json.data as PlatformOverview);
+      })
+      .catch(() => {
+        if (active) setError("Platform control plane unreachable.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    const res = await fetch("/api/platform/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      setError(json?.error?.message ?? "Sign-in denied.");
+      return;
+    }
+    setChallengeToken(json.data.challengeToken as string);
+    setPassword("");
+    setNotice("Password verified. Enter TOTP or single-use recovery code to complete sign-in.");
+  }
+
+  async function handleMfaVerify(e: React.FormEvent) {
+    e.preventDefault();
+    if (!challengeToken) return;
+    setError(null);
+    setNotice(null);
+    const payload = recoveryCode.trim()
+      ? { challengeToken, recoveryCode: recoveryCode.trim(), deviceLabel: "Platform Console" }
+      : { challengeToken, totpCode: mfaCode.trim(), deviceLabel: "Platform Console" };
+    const res = await fetch("/api/platform/auth/mfa/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      setError(json?.error?.message ?? "MFA verification failed.");
+      return;
+    }
+    setChallengeToken(null);
+    setMfaCode("");
+    setRecoveryCode("");
+    setNotice("Platform owner session established (30-minute max TTL).");
+    await loadOverview();
+  }
+
+  async function handleStepUp(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    const res = await fetch("/api/platform/auth/step-up", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ totpCode: stepUpCode.trim() }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      setError(json?.error?.message ?? "Step-up verification failed.");
+      return;
+    }
+    setStepUpCode("");
+    setNotice("Step-up MFA refreshed (valid 10 minutes).");
+    await loadOverview();
+  }
+
+  async function toggleFeature(feature: PlatformFeatureView, patch: Record<string, boolean>) {
+    setError(null);
+    setNotice(null);
+    const res = await fetch(`/api/platform/features/${feature.featureKey}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version: feature.version, ...patch, reason }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      setError(json?.error?.message ?? "Policy update denied.");
+      return;
+    }
+    setNotice(`Updated governance policy for ${feature.code}.`);
+    await loadOverview();
+  }
+
+  async function triggerLockdown(active: boolean) {
+    setError(null);
+    setNotice(null);
+    const res = await fetch("/api/platform/lockdown", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ active, reason }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      setError(json?.error?.message ?? "Lockdown action denied.");
+      return;
+    }
+    setNotice(active ? "Emergency global lockdown ACTIVATED." : "Global lockdown released.");
+    await loadOverview();
+  }
+
+  async function revokeSession(id: string) {
+    setError(null);
+    const res = await fetch(`/api/platform/sessions/${id}`, { method: "DELETE" });
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      setError(json?.error?.message ?? "Failed to revoke session.");
+      return;
+    }
+    setNotice("Session revoked.");
+    await loadOverview();
+  }
+
+  async function logout() {
+    await fetch("/api/platform/auth/logout", { method: "POST" });
+    setOverview(null);
+    setChallengeToken(null);
+    setNotice("Signed out of Platform Control Plane.");
+  }
+
+  if (loading && !overview) {
+    return (
+      <div className="mx-auto max-w-4xl p-6 text-sm text-slate-600">
+        Checking isolated platform-owner session…
+      </div>
+    );
+  }
+
+  if (!overview) {
+    return (
+      <div className="mx-auto max-w-lg space-y-5 p-4 sm:p-8">
+        <div className="rounded-xl border border-slate-800 bg-slate-950 p-6 text-slate-100 shadow-lg">
+          <div className="mb-3 flex items-center gap-2 text-teal-400">
+            <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+            <span className="text-xs font-bold uppercase tracking-wider">
+              Zero-Trust Control Plane · Non-Clinical
+            </span>
+          </div>
+          <h1 className="text-xl font-bold">HospitalOS — Platform Owner Sign-In</h1>
+          <p className="mt-1 text-xs text-slate-400">
+            Hospital <code>ADMIN</code> accounts cannot sign in here. Platform ownership grants{" "}
+            <strong>zero patient-chart access</strong> and cannot override clinical or regulatory
+            release holds.
+          </p>
+
+          {error && (
+            <div role="alert" className="mt-4 rounded-lg border border-red-500/40 bg-red-950/60 p-3 text-xs text-red-200">
+              {error}
+            </div>
+          )}
+          {notice && (
+            <div role="status" className="mt-4 rounded-lg border border-emerald-500/40 bg-emerald-950/60 p-3 text-xs text-emerald-200">
+              {notice}
+            </div>
+          )}
+
+          {!challengeToken ? (
+            <form onSubmit={(e) => void handleLogin(e)} className="mt-5 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs text-slate-300" htmlFor="plat-email">
+                  Platform Principal Email
+                </label>
+                <input
+                  id="plat-email"
+                  required
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full min-w-0 rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-300" htmlFor="plat-pass">
+                  Password
+                </label>
+                <input
+                  id="plat-pass"
+                  required
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full min-w-0 rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+                />
+              </div>
+              <button
+                type="submit"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-500"
+              >
+                <Lock className="h-4 w-4" aria-hidden="true" />
+                Continue to Mandatory MFA
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={(e) => void handleMfaVerify(e)} className="mt-5 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs text-slate-300" htmlFor="plat-totp">
+                  6-Digit TOTP Code
+                </label>
+                <input
+                  id="plat-totp"
+                  inputMode="numeric"
+                  pattern="\d{6}"
+                  maxLength={6}
+                  value={mfaCode}
+                  onChange={(e) => setMfaCode(e.target.value)}
+                  placeholder="123456"
+                  className="w-full min-w-0 rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-300" htmlFor="plat-rec">
+                  Or Single-Use Recovery Code
+                </label>
+                <input
+                  id="plat-rec"
+                  value={recoveryCode}
+                  onChange={(e) => setRecoveryCode(e.target.value)}
+                  placeholder="Optional if using TOTP"
+                  className="w-full min-w-0 rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+                />
+              </div>
+              <button
+                type="submit"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-500"
+              >
+                <KeyRound className="h-4 w-4" aria-hidden="true" />
+                Verify MFA &amp; Open Control Plane
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950 p-5 text-slate-100">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wider text-teal-400">
+            HospitalOS Platform Owner Command Center · Non-Clinical Control Plane
+          </p>
+          <h1 className="text-xl font-bold">{overview.principal.displayName} ({overview.principal.role})</h1>
+          <p className="text-xs text-slate-400">
+            Clinical Data Access: <strong>DENIED BY ARCHITECTURE</strong> · Passkeys:{" "}
+            {overview.principal.passkeyCount} · MFA:{" "}
+            {overview.principal.mfaEnrolled ? "Enrolled" : "Missing"}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void loadOverview()}
+            className="inline-flex items-center gap-1 rounded border border-slate-700 px-3 py-1.5 text-xs hover:bg-slate-800"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="inline-flex items-center gap-1 rounded border border-red-500/40 px-3 py-1.5 text-xs text-red-200 hover:bg-red-950/60"
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+            Sign Out
+          </button>
+        </div>
+      </header>
+
+      {overview.lockdown.active && (
+        <div role="alert" className="rounded-xl border-2 border-red-600 bg-red-50 p-4 text-sm font-semibold text-red-950">
+          <AlertOctagon className="mr-2 inline h-4 w-4" aria-hidden="true" />
+          GLOBAL EMERGENCY LOCKDOWN ACTIVE — {overview.lockdown.reason ?? "All governed features suspended."}
+          {" "}Releasing requires dual approval (`PLATFORM_SECURITY_APPROVER`).
+        </div>
+      )}
+
+      {error && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+          {notice}
+        </div>
+      )}
+
+      <section className="grid gap-4 md:grid-cols-2">
+        <form onSubmit={(e) => void handleStepUp(e)} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h2 className="text-sm font-bold text-slate-900">Step-Up MFA &amp; Audit Justification</h2>
+          <p className="mt-0.5 text-xs text-slate-600">
+            Required within last 10 minutes before modifying feature gates, kill switches, or lockdown.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <input
+              value={stepUpCode}
+              onChange={(e) => setStepUpCode(e.target.value)}
+              placeholder="6-digit TOTP"
+              maxLength={6}
+              className="w-full min-w-0 rounded border border-slate-300 px-3 py-1.5 text-xs sm:w-32"
+            />
+            <button type="submit" className="rounded bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white">
+              Refresh Step-Up
+            </button>
+          </div>
+          <input
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Mandatory change justification (>=5 chars)"
+            className="mt-2 w-full min-w-0 rounded border border-slate-300 px-3 py-1.5 text-xs"
+          />
+        </form>
+
+        <div className="rounded-xl border border-red-200 bg-red-50/60 p-4 shadow-sm">
+          <h2 className="text-sm font-bold text-red-950">Emergency Global Lockdown &amp; Release Holds</h2>
+          <p className="mt-0.5 text-xs text-red-900">
+            Immediately suspends all 17 innovation areas across every tenant. Release requires dual approval.
+            <strong> RB-01–RB-10 cannot be overridden here.</strong>
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void triggerLockdown(true)}
+              className="inline-flex items-center gap-1 rounded bg-red-700 px-3 py-1.5 text-xs font-semibold text-white"
+            >
+              <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" />
+              Activate Global Lockdown
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <h2 className="mb-3 text-base font-bold text-slate-900">
+          All 17 Innovation Areas — Zero-Trust Feature Governance Matrix
+        </h2>
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-left text-xs">
+            <thead className="border-b border-slate-200 uppercase text-slate-600">
+              <tr>
+                <th className="py-2 pr-3">Code</th>
+                <th className="pr-3">Area</th>
+                <th className="pr-3">Risk</th>
+                <th className="pr-3">Dev</th>
+                <th className="pr-3">Demo</th>
+                <th className="pr-3">Pilot</th>
+                <th className="pr-3">Prod Gate</th>
+                <th>Kill Switch</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {overview.features.map((f) => (
+                <tr key={f.featureKey}>
+                  <td className="py-2 pr-3 font-mono font-bold">{f.code}</td>
+                  <td className="pr-3">
+                    <div className="font-medium text-slate-900">{f.title}</div>
+                    <div className="text-[11px] text-slate-500">Gates: {f.requiredGates.join(", ")}</div>
+                  </td>
+                  <td className="pr-3 font-semibold">{f.riskTier}</td>
+                  <td className="pr-3">
+                    <button
+                      type="button"
+                      onClick={() => void toggleFeature(f, { devEnabled: !f.devEnabled })}
+                      className={`rounded px-2 py-1 font-semibold ${
+                        f.devEnabled ? "bg-emerald-100 text-emerald-900" : "bg-slate-200 text-slate-700"
+                      }`}
+                    >
+                      {f.devEnabled ? "ON" : "OFF"}
+                    </button>
+                  </td>
+                  <td className="pr-3">
+                    <button
+                      type="button"
+                      onClick={() => void toggleFeature(f, { demoEnabled: !f.demoEnabled })}
+                      className={`rounded px-2 py-1 font-semibold ${
+                        f.demoEnabled ? "bg-amber-100 text-amber-900" : "bg-slate-200 text-slate-700"
+                      }`}
+                    >
+                      {f.demoEnabled ? "ON" : "OFF"}
+                    </button>
+                  </td>
+                  <td className="pr-3">
+                    <span className="rounded bg-slate-100 px-2 py-1 text-slate-700">
+                      {f.pilotEnabled ? "ON" : "LOCKED"}
+                    </span>
+                  </td>
+                  <td className="pr-3">
+                    <span className="rounded bg-red-100 px-2 py-1 font-semibold text-red-900">
+                      {f.releaseGateApproved && f.prodEnabled ? "APPROVED" : "HARD HOLD"}
+                    </span>
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      onClick={() => void toggleFeature(f, { killSwitchActive: !f.killSwitchActive })}
+                      className={`rounded px-2 py-1 font-semibold ${
+                        f.killSwitchActive ? "bg-red-700 text-white" : "border border-slate-300 text-slate-700"
+                      }`}
+                    >
+                      {f.killSwitchActive ? "KILLED" : "Kill"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="grid gap-4 lg:grid-cols-2">
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h2 className="mb-2 text-sm font-bold text-slate-900">
+            Dual-Approval Queue (Requester ≠ Approver Enforced in PostgreSQL)
+          </h2>
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-left text-xs">
+              <thead className="border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th className="py-1.5 pr-2">Action</th>
+                  <th className="pr-2">Target</th>
+                  <th className="pr-2">Status</th>
+                  <th>Requester</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {overview.approvals.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="py-3 text-slate-500">
+                      No pending privileged change requests.
+                    </td>
+                  </tr>
+                ) : (
+                  overview.approvals.map((a) => (
+                    <tr key={a.id}>
+                      <td className="py-1.5 pr-2 font-mono">{a.actionType}</td>
+                      <td className="pr-2">{a.targetFeatureKey ?? "GLOBAL"}</td>
+                      <td className="pr-2 font-semibold">{a.status}</td>
+                      <td>{a.requester.displayName}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h2 className="mb-2 text-sm font-bold text-slate-900">Active Short-Lived Sessions (30m Max)</h2>
+          <ul className="space-y-2 text-xs">
+            {overview.sessions.map((s) => (
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 p-2">
+                <div>
+                  <span className="font-semibold">{s.deviceLabel}</span>
+                  {s.current && <span className="ml-1.5 rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-900">CURRENT</span>}
+                  <div className="text-[11px] text-slate-500">Expires: {new Date(s.expiresAt).toLocaleString()}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void revokeSession(s.id)}
+                  className="rounded border border-red-300 px-2 py-1 text-red-700"
+                >
+                  Revoke
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <h2 className="mb-2 text-sm font-bold text-slate-900">
+          Immutable Privileged Audit Trail (Append-Only SHA-256 Chain)
+        </h2>
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-left text-xs">
+            <thead className="border-b border-slate-200 text-slate-600">
+              <tr>
+                <th className="py-1.5 pr-2">Seq</th>
+                <th className="pr-2">Action</th>
+                <th className="pr-2">Target</th>
+                <th className="pr-2">Outcome</th>
+                <th>Hash</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {overview.auditEvents.map((e) => (
+                <tr key={e.id}>
+                  <td className="py-1.5 pr-2 font-mono">{e.seq}</td>
+                  <td className="pr-2 font-mono">{e.action}</td>
+                  <td className="pr-2">{e.targetId ?? e.targetType}</td>
+                  <td className="pr-2 font-semibold">{e.outcome}</td>
+                  <td className="font-mono text-[10px] text-slate-500">{e.recordHash.slice(0, 16)}…</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}

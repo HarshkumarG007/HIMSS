@@ -191,6 +191,12 @@ const REQUIRED_RLS_TABLES = [
   "SharedHealthRecordGrant",
   "VoluntaryBloodDonor",
   "OrganReferralLog",
+  "PlatformOwner",
+  "PlatformSession",
+  "PlatformFeaturePolicy",
+  "PlatformGlobalLockdown",
+  "PlatformApprovalRequest",
+  "PlatformAuditEvent",
 ] as const;
 
 const REQUIRED_PAYMENT_IDEMPOTENCY_INDEXES = [
@@ -345,10 +351,14 @@ const REQUIRED_CHECK_CONSTRAINTS = [
   "PatDoc_sha256_hex",
   "PatDoc_mime_allowlist",
   "PatDoc_title_len",
+  "PlatAppr_no_self_approval",
+  "PlatFeat_prod_requires_gate",
+  "PlatLock_singleton",
 ] as const;
 
 const REQUIRED_SEQUENCES = [
   "AuditLog_seq_seq",
+  "PlatformAuditEvent_seq_seq",
   ...Array.from({ length: 10 }, (_, i) => `uhid_${2026 + i}_seq`),
   ...Array.from({ length: 10 }, (_, i) => `bill_${2026 + i}_seq`),
 ] as const;
@@ -368,6 +378,10 @@ const REQUIRED_FUNCTIONS = [
   "resolve_kiosk_device",
   "resolve_queue_token_by_code",
   "resolve_shared_record_grant_by_hash",
+  "lookup_platform_owner_by_email",
+  "read_platform_session_by_hash",
+  "evaluate_platform_feature_gate",
+  "record_platform_anonymous_audit",
   "resolve_active_facility_by_code",
   "list_active_facility_contexts",
   "user_has_other_org_membership",
@@ -419,6 +433,7 @@ const REQUIRED_APPEND_ONLY_TRIGGERS = [
   "ImmunizationRecord:trg_immunizationrecord_immutable",
   "ClinicalAlertEvent:trg_clinicalalertevent_immutable",
   "ClinicalIncident:trg_clinicalincident_immutable",
+  "PlatformAuditEvent:trg_platform_audit_event_immutable",
 ] as const;
 
 const APPEND_ONLY_TABLES = [
@@ -447,6 +462,7 @@ const APPEND_ONLY_TABLES = [
   "ImmunizationRecord",
   "ClinicalAlertEvent",
   "ClinicalIncident",
+  "PlatformAuditEvent",
 ] as const;
 
 async function main() {
@@ -502,6 +518,10 @@ async function main() {
           'resolve_kiosk_device',
           'resolve_queue_token_by_code',
           'resolve_shared_record_grant_by_hash',
+          'lookup_platform_owner_by_email',
+          'read_platform_session_by_hash',
+          'evaluate_platform_feature_gate',
+          'record_platform_anonymous_audit',
           'resolve_active_facility_by_code',
           'list_active_facility_contexts',
           'user_has_other_org_membership',

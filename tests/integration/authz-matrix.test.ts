@@ -66,6 +66,16 @@ vi.mock("@/lib/auth", async (importOriginal) => {
   };
 });
 
+vi.mock("@/lib/platform-security/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/platform-security/auth")>();
+  return {
+    ...actual,
+    setPlatformSessionCookie: vi.fn(async () => {}),
+    clearPlatformSessionCookie: vi.fn(async () => {}),
+    readPlatformSessionTokenFromCookies: vi.fn(async () => null),
+  };
+});
+
 vi.mock("@/lib/prisma", () => ({
   prisma: prismaMock,
   withTransaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prismaMock)),
@@ -263,6 +273,18 @@ import * as interopOutboxRoute from "@/app/api/interoperability/outbox/route";
 import * as codesSearchRoute from "@/app/api/codes/search/route";
 import * as metricsRoute from "@/app/api/metrics/route";
 import * as openapiRoute from "@/app/api/openapi/route";
+import * as platformAuthLoginRoute from "@/app/api/platform/auth/login/route";
+import * as platformAuthMfaVerifyRoute from "@/app/api/platform/auth/mfa/verify/route";
+import * as platformAuthLogoutRoute from "@/app/api/platform/auth/logout/route";
+import * as platformAuthMeRoute from "@/app/api/platform/auth/me/route";
+import * as platformAuthStepUpRoute from "@/app/api/platform/auth/step-up/route";
+import * as platformOverviewRoute from "@/app/api/platform/overview/route";
+import * as platformFeatureKeyRoute from "@/app/api/platform/features/[key]/route";
+import * as platformLockdownRoute from "@/app/api/platform/lockdown/route";
+import * as platformApprovalsRoute from "@/app/api/platform/approvals/route";
+import * as platformApprovalDecideRoute from "@/app/api/platform/approvals/[id]/decide/route";
+import * as platformSessionIdRoute from "@/app/api/platform/sessions/[id]/route";
+import * as platformGateCheckRoute from "@/app/api/platform/gate-check/route";
 
 type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type RouteHandler = (...args: never[]) => Promise<Response>;
@@ -270,7 +292,7 @@ type RouteHandler = (...args: never[]) => Promise<Response>;
 interface RouteMatrixSpec {
   file: string;
   method: HttpMethod;
-  access: "PUBLIC" | "KIOSK_DEVICE" | "CRON_SECRET" | "AUTH" | Permission;
+  access: "PUBLIC" | "KIOSK_DEVICE" | "CRON_SECRET" | "PLATFORM_AUTH" | "AUTH" | Permission;
   call: () => Promise<Response>;
 }
 
@@ -552,6 +574,18 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "ops/blood-donors/route.ts", method: "POST", access: "coordination:registry_manage", call: () => bloodDonorsRoute.POST(makeReq("/api/ops/blood-donors", "POST", {})) },
   { file: "ops/organ-referrals/route.ts", method: "GET", access: "coordination:registry_manage", call: () => organReferralsRoute.GET() },
   { file: "ops/organ-referrals/route.ts", method: "POST", access: "coordination:registry_manage", call: () => organReferralsRoute.POST(makeReq("/api/ops/organ-referrals", "POST", {})) },
+  { file: "platform/auth/login/route.ts", method: "POST", access: "PUBLIC", call: () => platformAuthLoginRoute.POST(makeReq("/api/platform/auth/login", "POST", {})) },
+  { file: "platform/auth/mfa/verify/route.ts", method: "POST", access: "PUBLIC", call: () => platformAuthMfaVerifyRoute.POST(makeReq("/api/platform/auth/mfa/verify", "POST", {})) },
+  { file: "platform/auth/logout/route.ts", method: "POST", access: "PUBLIC", call: () => platformAuthLogoutRoute.POST() },
+  { file: "platform/auth/me/route.ts", method: "GET", access: "PLATFORM_AUTH", call: () => platformAuthMeRoute.GET() },
+  { file: "platform/auth/step-up/route.ts", method: "POST", access: "PLATFORM_AUTH", call: () => platformAuthStepUpRoute.POST(makeReq("/api/platform/auth/step-up", "POST", {})) },
+  { file: "platform/overview/route.ts", method: "GET", access: "PLATFORM_AUTH", call: () => platformOverviewRoute.GET() },
+  { file: "platform/features/[key]/route.ts", method: "PATCH", access: "PLATFORM_AUTH", call: () => platformFeatureKeyRoute.PATCH(makeReq("/api/platform/features/digital_nursing_emar", "PATCH", {}), { params: Promise.resolve({ key: "digital_nursing_emar" }) }) },
+  { file: "platform/lockdown/route.ts", method: "POST", access: "PLATFORM_AUTH", call: () => platformLockdownRoute.POST(makeReq("/api/platform/lockdown", "POST", {})) },
+  { file: "platform/approvals/route.ts", method: "POST", access: "PLATFORM_AUTH", call: () => platformApprovalsRoute.POST(makeReq("/api/platform/approvals", "POST", {})) },
+  { file: "platform/approvals/[id]/decide/route.ts", method: "POST", access: "PLATFORM_AUTH", call: () => platformApprovalDecideRoute.POST(makeReq("/api/platform/approvals/test_id/decide", "POST", {}), idCtx()) },
+  { file: "platform/sessions/[id]/route.ts", method: "DELETE", access: "PLATFORM_AUTH", call: () => platformSessionIdRoute.DELETE(makeReq("/api/platform/sessions/test_id", "DELETE"), idCtx()) },
+  { file: "platform/gate-check/route.ts", method: "GET", access: "PLATFORM_AUTH", call: () => platformGateCheckRoute.GET(makeReq("/api/platform/gate-check?featureKey=digital_nursing_emar", "GET")) },
 ];
 
 const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
@@ -738,6 +772,18 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "health-records/share/[id]/route.ts": recordShareIdRoute,
   "ops/blood-donors/route.ts": bloodDonorsRoute,
   "ops/organ-referrals/route.ts": organReferralsRoute,
+  "platform/auth/login/route.ts": platformAuthLoginRoute,
+  "platform/auth/mfa/verify/route.ts": platformAuthMfaVerifyRoute,
+  "platform/auth/logout/route.ts": platformAuthLogoutRoute,
+  "platform/auth/me/route.ts": platformAuthMeRoute,
+  "platform/auth/step-up/route.ts": platformAuthStepUpRoute,
+  "platform/overview/route.ts": platformOverviewRoute,
+  "platform/features/[key]/route.ts": platformFeatureKeyRoute,
+  "platform/lockdown/route.ts": platformLockdownRoute,
+  "platform/approvals/route.ts": platformApprovalsRoute,
+  "platform/approvals/[id]/decide/route.ts": platformApprovalDecideRoute,
+  "platform/sessions/[id]/route.ts": platformSessionIdRoute,
+  "platform/gate-check/route.ts": platformGateCheckRoute,
 };
 
 function collectRouteFiles(dir: string): string[] {
@@ -773,7 +819,9 @@ function findUnguardedRouteSources(
         !block.includes("requireRole(") &&
         !block.includes("requireAuth(") &&
         !block.includes("requireKioskDevice(") &&
-        !block.includes("verifyCronAuthorization(")
+        !block.includes("verifyCronAuthorization(") &&
+        !block.includes("requirePlatformPrincipal(") &&
+        !block.includes("requirePlatformOwner(")
       ) {
         unguarded.push(`${method} ${rel}`);
       }
@@ -858,7 +906,7 @@ const ROLE_ACTORS: Record<UserRole, AuthenticatedUser> = {
   },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (258 HTTP handlers × Unauth / 8 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (271 HTTP handlers × Unauth / 8 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -885,7 +933,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (258 HTTP handlers ×
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(259);
+    expect(matrixPairs).toHaveLength(271);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",
@@ -902,6 +950,9 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (258 HTTP handlers ×
       "public/slots/route.ts",
       "public/guest/otp/route.ts",
       "public/guest/book/route.ts",
+      "platform/auth/login/route.ts",
+      "platform/auth/mfa/verify/route.ts",
+      "platform/auth/logout/route.ts",
     ]);
     const liveSources = discoveredFiles.map((rel) => ({
       rel,
@@ -949,6 +1000,19 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (258 HTTP handlers ×
         expect((await entry.call()).status, `${entry.method} ${entry.file} must reject staff session without bearer token`).toBe(401);
         if (prev === undefined) delete process.env.CRON_SECRET;
         else process.env.CRON_SECRET = prev;
+        continue;
+      }
+
+      if (entry.access === "PLATFORM_AUTH") {
+        // Platform Control Plane routes MUST reject unauth, inactive users, AND ALL 8 hospital roles (incl. ADMIN) with 401
+        mockState.currentUser = null;
+        expect((await entry.call()).status, `${entry.method} ${entry.file} must reject unauth with 401`).toBe(401);
+        mockState.currentUser = { ...ROLE_ACTORS.ADMIN, active: false };
+        expect((await entry.call()).status, `${entry.method} ${entry.file} must reject inactive hospital user with 401`).toBe(401);
+        for (const role of ALL_USER_ROLES) {
+          mockState.currentUser = ROLE_ACTORS[role];
+          expect((await entry.call()).status, `${entry.method} ${entry.file} must reject hospital role ${role} with 401`).toBe(401);
+        }
         continue;
       }
 

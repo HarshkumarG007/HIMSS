@@ -74,9 +74,11 @@ const HIC_MIGRATIONS = [
   "20270121000000_slice16b_emergency_ops",
   "20270122000000_slice17_rural_incidents_sharing_thota",
   "20270123000000_slice17_shared_record_redeem_rpc",
+  "20270124000000_task002_platform_owner_governance",
 ];
 
 const SLICE_6_TO_10_ROLLBACKS = [
+  "prisma/sql/rollback-task002-platform-governance.sql",
   "prisma/sql/rollback-slice17-redeem-rpc.sql",
   "prisma/sql/rollback-slice17-ecosystem.sql",
   "prisma/sql/rollback-slice16b-emergency-ops.sql",

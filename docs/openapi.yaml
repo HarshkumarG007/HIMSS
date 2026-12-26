@@ -4,7 +4,7 @@ openapi: "3.1.0"
 info:
   title: "HospitalOS — DEMO REST API"
   version: "0.1.0-demo"
-  description: "Unvalidated synthetic-data demonstration API covering all 182 non-catchall routes (254 HTTP operations). Unknown /api/* routes return JSON 404 via [...catchall]. Independent software prototype. Not affiliated with, endorsed by, or certified by HIMSS or any other healthcare accreditation organization."
+  description: "Unvalidated synthetic-data demonstration API covering all 194 non-catchall routes (266 HTTP operations). Unknown /api/* routes return JSON 404 via [...catchall]. Independent software prototype. Not affiliated with, endorsed by, or certified by HIMSS or any other healthcare accreditation organization."
   contact:
     name: "Configure before public launch"
     email: "configure-before-public-launch@example.invalid"
@@ -21,6 +21,11 @@ components:
       in: "cookie"
       name: "__Host-hims_session"
       description: "HttpOnly SameSite=Lax JWT session cookie (hims_session fallback on local HTTP)."
+    platformCookie:
+      type: "apiKey"
+      in: "cookie"
+      name: "__Host-hos_platform_session"
+      description: "Isolated non-clinical HttpOnly SameSite=Strict platform control-plane JWT cookie (hos_platform_session fallback on local HTTP)."
     kioskDeviceToken:
       type: "apiKey"
       in: "header"
@@ -108,7 +113,7 @@ paths:
     post:
       tags:
         - "Affordability"
-      summary: "Informational scheme pre-screen (always EXTERNAL_VERIFICATION_REQUIRED)"
+      summary: "Create / execute affordability scheme screen (affordability:manage)"
       security:
         - sessionCookie: []
       responses:
@@ -132,7 +137,7 @@ paths:
     post:
       tags:
         - "Local AI Studio"
-      summary: "Starter ICD/LOINC/INN code ranker (ai:clinical_assist)"
+      summary: "Create / execute ai code assist (ai:clinical_assist)"
       security:
         - sessionCookie: []
       responses:
@@ -156,7 +161,7 @@ paths:
     get:
       tags:
         - "Local AI Studio"
-      summary: "List role-filtered AI draft review records (authenticated)"
+      summary: "Read ai drafts (authenticated)"
       security:
         - sessionCookie: []
       responses:
@@ -178,7 +183,7 @@ paths:
     post:
       tags:
         - "Local AI Studio"
-      summary: "Record human-in-the-loop review decision (>=5-char note)"
+      summary: "Create / execute ai drafts by id review (ai:clinical_assist)"
       security:
         - sessionCookie: []
       parameters:
@@ -208,7 +213,7 @@ paths:
     post:
       tags:
         - "Local AI Studio"
-      summary: "NEWS2-inspired screening calculator (ai:clinical_assist)"
+      summary: "Create / execute ai early warning (ai:clinical_assist)"
       security:
         - sessionCookie: []
       responses:
@@ -232,7 +237,7 @@ paths:
     post:
       tags:
         - "Local AI Studio"
-      summary: "Multilingual draft patient handout builder (ai:clinical_assist)"
+      summary: "Create / execute ai handout (ai:clinical_assist)"
       security:
         - sessionCookie: []
       responses:
@@ -256,7 +261,7 @@ paths:
     get:
       tags:
         - "Local AI Studio"
-      summary: "Zero-PHI EWMA queue/stockout/lab-TAT forecast (ai:ops_assist)"
+      summary: "Read ai ops forecast (ai:ops_assist)"
       security:
         - sessionCookie: []
       responses:
@@ -278,7 +283,7 @@ paths:
     post:
       tags:
         - "Local AI Studio"
-      summary: "Allow-listed NL ops intent router — zero SQL generation (ai:ops_assist)"
+      summary: "Create / execute ai ops query (ai:ops_assist)"
       security:
         - sessionCookie: []
       responses:
@@ -302,7 +307,7 @@ paths:
     post:
       tags:
         - "Local AI Studio"
-      summary: "Evidence-cited patient safety brief incl. starter DDI (excludes MH notes)"
+      summary: "Create / execute ai safety brief (ai:clinical_assist)"
       security:
         - sessionCookie: []
       responses:
@@ -326,7 +331,7 @@ paths:
     post:
       tags:
         - "Local AI Studio"
-      summary: "De-identified local SOAP draft generator (ai:clinical_assist)"
+      summary: "Create / execute ai soap draft (ai:clinical_assist)"
       security:
         - sessionCookie: []
       responses:
@@ -473,7 +478,7 @@ paths:
     get:
       tags:
         - "Audit & Security"
-      summary: "Ed25519-verifiable audit log export with legal-notice header (audit:read)"
+      summary: "Read audit logs export (audit:read)"
       security:
         - sessionCookie: []
       responses:
@@ -804,7 +809,7 @@ paths:
     get:
       tags:
         - "Billing & Revenue"
-      summary: "List assistance applications"
+      summary: "Read billing assistance (affordability:manage)"
       security:
         - sessionCookie: []
       responses:
@@ -825,7 +830,7 @@ paths:
     post:
       tags:
         - "Billing & Revenue"
-      summary: "Create assistance application (separate requested/approved/disbursed)"
+      summary: "Create / execute billing assistance (affordability:manage)"
       security:
         - sessionCookie: []
       responses:
@@ -849,7 +854,7 @@ paths:
     post:
       tags:
         - "Billing & Revenue"
-      summary: "Optimistic-CAS status/disbursement transition (enforces disbursed <= approved <= requested)"
+      summary: "Create / execute billing assistance by id transition (affordability:manage)"
       security:
         - sessionCookie: []
       parameters:
@@ -1029,7 +1034,7 @@ paths:
     get:
       tags:
         - "Billing & Revenue"
-      summary: "List versioned treatment cost estimates"
+      summary: "Read billing estimate (affordability:manage)"
       security:
         - sessionCookie: []
       responses:
@@ -1050,7 +1055,7 @@ paths:
     post:
       tags:
         - "Billing & Revenue"
-      summary: "Create integer-paise treatment cost estimate"
+      summary: "Create / execute billing estimate (affordability:manage)"
       security:
         - sessionCookie: []
       responses:
@@ -1374,7 +1379,7 @@ paths:
     get:
       tags:
         - "Clinical Safety"
-      summary: "List safety incidents (incidents:read)"
+      summary: "Read clinical safety incidents (incidents:read)"
       security:
         - sessionCookie: []
       responses:
@@ -1395,7 +1400,7 @@ paths:
     post:
       tags:
         - "Clinical Safety"
-      summary: "Submit append-only safety incident (incidents:report)"
+      summary: "Create / execute clinical safety incidents (incidents:report)"
       security:
         - sessionCookie: []
       responses:
@@ -1419,7 +1424,7 @@ paths:
     get:
       tags:
         - "Clinical & EHR"
-      summary: "List persistent ClinicalAlert queue (clinical:alerts_manage)"
+      summary: "Read clinical alerts (clinical:alerts_manage)"
       security:
         - sessionCookie: []
       responses:
@@ -1440,7 +1445,7 @@ paths:
     post:
       tags:
         - "Clinical & EHR"
-      summary: "Create traceable ClinicalAlert"
+      summary: "Create / execute clinical alerts (clinical:alerts_manage)"
       security:
         - sessionCookie: []
       responses:
@@ -1464,7 +1469,7 @@ paths:
     post:
       tags:
         - "Clinical & EHR"
-      summary: "Acknowledge or dismiss ClinicalAlert (>=5-char note enforced in PG)"
+      summary: "Create / execute clinical alerts by id acknowledge (clinical:alerts_manage)"
       security:
         - sessionCookie: []
       parameters:
@@ -1494,7 +1499,7 @@ paths:
     post:
       tags:
         - "Clinical & EHR"
-      summary: "Escalate ClinicalAlert to senior reviewer"
+      summary: "Create / execute clinical alerts by id escalate (clinical:alerts_manage)"
       security:
         - sessionCookie: []
       parameters:
@@ -1524,7 +1529,7 @@ paths:
     get:
       tags:
         - "Clinical & EHR"
-      summary: "List ICU flowsheets"
+      summary: "Read clinical icu flowsheets (admissions:read)"
       security:
         - sessionCookie: []
       responses:
@@ -1545,7 +1550,7 @@ paths:
     post:
       tags:
         - "Clinical & EHR"
-      summary: "Record append-only ICU flowsheet entry (clinical:icu_write)"
+      summary: "Create / execute clinical icu flowsheets (clinical:icu_write)"
       security:
         - sessionCookie: []
       responses:
@@ -1569,7 +1574,7 @@ paths:
     get:
       tags:
         - "Clinical & EHR"
-      summary: "List immunization records"
+      summary: "Read clinical immunizations (patients:read)"
       security:
         - sessionCookie: []
       responses:
@@ -1590,7 +1595,7 @@ paths:
     post:
       tags:
         - "Clinical & EHR"
-      summary: "Record append-only immunization (clinical:icu_write)"
+      summary: "Create / execute clinical immunizations (clinical:icu_write)"
       security:
         - sessionCookie: []
       responses:
@@ -1614,7 +1619,7 @@ paths:
     get:
       tags:
         - "Clinical & EHR"
-      summary: "List IDSP notifiable disease cases"
+      summary: "Read clinical surveillance (surveillance:manage)"
       security:
         - sessionCookie: []
       responses:
@@ -1635,7 +1640,7 @@ paths:
     post:
       tags:
         - "Clinical & EHR"
-      summary: "Create surveillance draft (surveillance:manage)"
+      summary: "Create / execute clinical surveillance (surveillance:manage)"
       security:
         - sessionCookie: []
       responses:
@@ -1659,7 +1664,7 @@ paths:
     get:
       tags:
         - "Terminology"
-      summary: "Starter ICD/LOINC/INN lookup (authenticated)"
+      summary: "Read codes search (authenticated)"
       security:
         - sessionCookie: []
       responses:
@@ -1756,7 +1761,7 @@ paths:
     get:
       tags:
         - "Continuity & Safety"
-      summary: "List post-discharge PRO check-ins (continuity:manage)"
+      summary: "Read continuity outcomes (continuity:manage)"
       security:
         - sessionCookie: []
       responses:
@@ -1777,7 +1782,7 @@ paths:
     post:
       tags:
         - "Continuity & Safety"
-      summary: "Record PRO check-in with automatic red-flag ClinicalAlert creation"
+      summary: "Create / execute continuity outcomes (continuity:manage)"
       security:
         - sessionCookie: []
       responses:
@@ -1801,7 +1806,7 @@ paths:
     get:
       tags:
         - "Continuity & Safety"
-      summary: "Patient Never Gets Lost continuity scorecard (excludes MH notes)"
+      summary: "Read continuity scorecard (continuity:manage)"
       security:
         - sessionCookie: []
       responses:
@@ -2008,7 +2013,7 @@ paths:
     get:
       tags:
         - "Offline Field Drafts"
-      summary: "List scoped field draft submissions"
+      summary: "Read field drafts (field_drafts:write)"
       security:
         - sessionCookie: []
       responses:
@@ -2029,7 +2034,7 @@ paths:
     post:
       tags:
         - "Offline Field Drafts"
-      summary: "Idempotent sync with conflict detection (field_drafts:write)"
+      summary: "Create / execute field drafts (field_drafts:write)"
       security:
         - sessionCookie: []
       responses:
@@ -2053,7 +2058,7 @@ paths:
     post:
       tags:
         - "Offline Field Drafts"
-      summary: "Explicit human conflict resolution (field_drafts:write)"
+      summary: "Create / execute field drafts by id resolve (field_drafts:write)"
       security:
         - sessionCookie: []
       parameters:
@@ -2083,7 +2088,7 @@ paths:
     get:
       tags:
         - "Continuity & Safety"
-      summary: "List follow-up reminders (followups:manage)"
+      summary: "Read follow ups (followups:manage)"
       security:
         - sessionCookie: []
       responses:
@@ -2104,7 +2109,7 @@ paths:
     post:
       tags:
         - "Continuity & Safety"
-      summary: "Schedule follow-up reminder"
+      summary: "Create / execute follow ups (followups:manage)"
       security:
         - sessionCookie: []
       responses:
@@ -2128,7 +2133,7 @@ paths:
     post:
       tags:
         - "Continuity & Safety"
-      summary: "Update follow-up status (REMINDED_DEMO_NOOP when external dispatch blocked)"
+      summary: "Create / execute follow ups by id transition (followups:manage)"
       security:
         - sessionCookie: []
       parameters:
@@ -2158,7 +2163,7 @@ paths:
     get:
       tags:
         - "System"
-      summary: "Service & database health probe"
+      summary: "Read health"
       security: []
       responses:
         200:
@@ -2175,7 +2180,7 @@ paths:
     get:
       tags:
         - "Connected Care"
-      summary: "List consent-scoped record shares (sharing:manage)"
+      summary: "Read health records share (sharing:manage)"
       security:
         - sessionCookie: []
       responses:
@@ -2196,7 +2201,7 @@ paths:
     post:
       tags:
         - "Connected Care"
-      summary: "Create MH-excluded share grant (SHA-256 token shown once)"
+      summary: "Create / execute health records share (sharing:manage)"
       security:
         - sessionCookie: []
       responses:
@@ -2220,7 +2225,7 @@ paths:
     delete:
       tags:
         - "Connected Care"
-      summary: "Permanently revoke share grant (no SQL delete)"
+      summary: "Delete / revoke health records share by id (sharing:manage)"
       security:
         - sessionCookie: []
       parameters:
@@ -2411,7 +2416,7 @@ paths:
     get:
       tags:
         - "HIC & Mental Health"
-      summary: "List dual-approval break-glass requests (hic:mh_grant_manage)"
+      summary: "Read hic mental health break glass (hic:mh_grant_manage)"
       security:
         - sessionCookie: []
       responses:
@@ -2432,7 +2437,7 @@ paths:
     post:
       tags:
         - "HIC & Mental Health"
-      summary: "Request dual-approval emergency MH access"
+      summary: "Create / execute hic mental health break glass (hic:mh_grant_manage)"
       security:
         - sessionCookie: []
       responses:
@@ -2456,7 +2461,7 @@ paths:
     post:
       tags:
         - "HIC & Mental Health"
-      summary: "Approve/reject break-glass (requester <> approver enforced in PG)"
+      summary: "Create / execute hic mental health break glass by id decide (hic:mh_grant_manage)"
       security:
         - sessionCookie: []
       parameters:
@@ -3024,7 +3029,7 @@ paths:
     get:
       tags:
         - "Interoperability & FHIR"
-      summary: "List local ABDM consent records (abdm:consent_manage)"
+      summary: "Read interoperability abdm consents (abdm:consent_manage)"
       security:
         - sessionCookie: []
       responses:
@@ -3045,7 +3050,7 @@ paths:
     post:
       tags:
         - "Interoperability & FHIR"
-      summary: "Record local consent with mentalHealthExcluded=true"
+      summary: "Create / execute interoperability abdm consents (abdm:consent_manage)"
       security:
         - sessionCookie: []
       responses:
@@ -3069,7 +3074,7 @@ paths:
     post:
       tags:
         - "Interoperability & FHIR"
-      summary: "Revoke local ABDM consent record"
+      summary: "Create / execute interoperability abdm consents by id revoke (abdm:consent_manage)"
       security:
         - sessionCookie: []
       parameters:
@@ -3099,7 +3104,7 @@ paths:
     get:
       tags:
         - "Interoperability & FHIR"
-      summary: "Read-only FHIR R4 document Bundle (incl. Condition, Immunization, non-MH CarePlan) tagged DEMO/HTEST"
+      summary: "Read interoperability fhir patient by id (hic:fhir_export)"
       security:
         - sessionCookie: []
       parameters:
@@ -3127,7 +3132,7 @@ paths:
     get:
       tags:
         - "Interoperability & FHIR"
-      summary: "List interoperability outbox events (outbox:manage)"
+      summary: "Read interoperability outbox (outbox:manage)"
       security:
         - sessionCookie: []
       responses:
@@ -3148,7 +3153,7 @@ paths:
     post:
       tags:
         - "Interoperability & FHIR"
-      summary: "Enqueue DEMO_NOOP outbox event (outbox:manage)"
+      summary: "Create / execute interoperability outbox (outbox:manage)"
       security:
         - sessionCookie: []
       responses:
@@ -3497,7 +3502,7 @@ paths:
     get:
       tags:
         - "Observability"
-      summary: "Prometheus operational telemetry (audit:read)"
+      summary: "Read metrics (audit:read)"
       security:
         - sessionCookie: []
       responses:
@@ -3564,7 +3569,7 @@ paths:
     get:
       tags:
         - "System"
-      summary: "OpenAPI 3.1 summary specification (authenticated)"
+      summary: "Read openapi (authenticated)"
       security:
         - sessionCookie: []
       responses:
@@ -3586,7 +3591,7 @@ paths:
     get:
       tags:
         - "Operations"
-      summary: "Zero-PHI Proactive Action Board with source, uncertainty & human owner (reports:read)"
+      summary: "Read operations action board (reports:read)"
       security:
         - sessionCookie: []
       responses:
@@ -3752,7 +3757,7 @@ paths:
     get:
       tags:
         - "Emergency & Ops"
-      summary: "List voluntary blood donors (zero plaintext phone)"
+      summary: "Read ops blood donors (coordination:registry_manage)"
       security:
         - sessionCookie: []
       responses:
@@ -3773,7 +3778,7 @@ paths:
     post:
       tags:
         - "Emergency & Ops"
-      summary: "Register donor with HMAC contact hash only"
+      summary: "Create / execute ops blood donors (coordination:registry_manage)"
       security:
         - sessionCookie: []
       responses:
@@ -3797,7 +3802,7 @@ paths:
     get:
       tags:
         - "Emergency & Ops"
-      summary: "List emergency pre-arrival transfers (emergency:transfer_manage)"
+      summary: "Read ops emergency transfers (emergency:transfer_manage)"
       security:
         - sessionCookie: []
       responses:
@@ -3818,7 +3823,7 @@ paths:
     post:
       tags:
         - "Emergency & Ops"
-      summary: "Create idempotent pre-arrival handoff (around 108/112)"
+      summary: "Create / execute ops emergency transfers (emergency:transfer_manage)"
       security:
         - sessionCookie: []
       responses:
@@ -3842,7 +3847,7 @@ paths:
     post:
       tags:
         - "Emergency & Ops"
-      summary: "Optimistic-CAS transfer transition & receiving-facility acknowledgement"
+      summary: "Create / execute ops emergency transfers by id status (emergency:transfer_manage)"
       security:
         - sessionCookie: []
       parameters:
@@ -3872,7 +3877,7 @@ paths:
     get:
       tags:
         - "Emergency & Ops"
-      summary: "List NOTTO/ROTTO/SOTTO organ referral logs"
+      summary: "Read ops organ referrals (coordination:registry_manage)"
       security:
         - sessionCookie: []
       responses:
@@ -3893,7 +3898,7 @@ paths:
     post:
       tags:
         - "Emergency & Ops"
-      summary: "Log authorized external organ referral (zero auto-allocation)"
+      summary: "Create / execute ops organ referrals (coordination:registry_manage)"
       security:
         - sessionCookie: []
       responses:
@@ -4360,7 +4365,7 @@ paths:
     get:
       tags:
         - "Patients & EHR"
-      summary: "Unified chronological patient journey timeline (excludes MH notes)"
+      summary: "Read patients by id journey (patients:read)"
       security:
         - sessionCookie: []
       parameters:
@@ -4388,7 +4393,7 @@ paths:
     get:
       tags:
         - "Patients & EHR"
-      summary: "List patient medication reconciliations"
+      summary: "Read patients by id med reconciliation (clinical:alerts_manage)"
       security:
         - sessionCookie: []
       parameters:
@@ -4415,7 +4420,7 @@ paths:
     post:
       tags:
         - "Patients & EHR"
-      summary: "Create/sign medication reconciliation"
+      summary: "Create / execute patients by id med reconciliation (clinical:alerts_manage)"
       security:
         - sessionCookie: []
       parameters:
@@ -4668,7 +4673,7 @@ paths:
     get:
       tags:
         - "Pharmacy"
-      summary: "Generic-ingredient stock & MRP provenance finder (never auto-substitutes)"
+      summary: "Read pharmacy affordability (pharmacy:read)"
       security:
         - sessionCookie: []
       responses:
@@ -4926,6 +4931,287 @@ paths:
           description: "Conflict / concurrency / state violation"
         429:
           description: "Rate limit exceeded"
+  "/api/platform/approvals":
+    post:
+      tags:
+        - "Platform Control Plane"
+      summary: "Create / execute platform approvals (PLATFORM_AUTH)"
+      security:
+        - platformCookie: []
+      responses:
+        200:
+          description: "OK (synthetic demonstration data; no-store)"
+        201:
+          description: "Created"
+        400:
+          description: "Validation error"
+        401:
+          description: "Authentication required"
+        403:
+          description: "Forbidden by RBAC or tenant isolation"
+        404:
+          description: "Not found"
+        409:
+          description: "Conflict / concurrency / state violation"
+        429:
+          description: "Rate limit exceeded"
+  "/api/platform/approvals/{id}/decide":
+    post:
+      tags:
+        - "Platform Control Plane"
+      summary: "Create / execute platform approvals by id decide (PLATFORM_AUTH)"
+      security:
+        - platformCookie: []
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        200:
+          description: "OK (synthetic demonstration data; no-store)"
+        201:
+          description: "Created"
+        400:
+          description: "Validation error"
+        401:
+          description: "Authentication required"
+        403:
+          description: "Forbidden by RBAC or tenant isolation"
+        404:
+          description: "Not found"
+        409:
+          description: "Conflict / concurrency / state violation"
+        429:
+          description: "Rate limit exceeded"
+  "/api/platform/auth/login":
+    post:
+      tags:
+        - "Platform Control Plane"
+      summary: "Create / execute platform auth login"
+      security: []
+      responses:
+        200:
+          description: "OK (synthetic demonstration data; no-store)"
+        201:
+          description: "Created"
+        400:
+          description: "Validation error"
+        404:
+          description: "Not found"
+        409:
+          description: "Conflict / concurrency / state violation"
+        429:
+          description: "Rate limit exceeded"
+  "/api/platform/auth/logout":
+    post:
+      tags:
+        - "Platform Control Plane"
+      summary: "Create / execute platform auth logout"
+      security: []
+      responses:
+        200:
+          description: "OK (synthetic demonstration data; no-store)"
+        201:
+          description: "Created"
+        400:
+          description: "Validation error"
+        404:
+          description: "Not found"
+        409:
+          description: "Conflict / concurrency / state violation"
+        429:
+          description: "Rate limit exceeded"
+  "/api/platform/auth/me":
+    get:
+      tags:
+        - "Platform Control Plane"
+      summary: "Read platform auth me (PLATFORM_AUTH)"
+      security:
+        - platformCookie: []
+      responses:
+        200:
+          description: "OK (synthetic demonstration data; no-store)"
+        400:
+          description: "Validation error"
+        401:
+          description: "Authentication required"
+        403:
+          description: "Forbidden by RBAC or tenant isolation"
+        404:
+          description: "Not found"
+        409:
+          description: "Conflict / concurrency / state violation"
+        429:
+          description: "Rate limit exceeded"
+  "/api/platform/auth/mfa/verify":
+    post:
+      tags:
+        - "Platform Control Plane"
+      summary: "Create / execute platform auth mfa verify"
+      security: []
+      responses:
+        200:
+          description: "OK (synthetic demonstration data; no-store)"
+        201:
+          description: "Created"
+        400:
+          description: "Validation error"
+        404:
+          description: "Not found"
+        409:
+          description: "Conflict / concurrency / state violation"
+        429:
+          description: "Rate limit exceeded"
+  "/api/platform/auth/step-up":
+    post:
+      tags:
+        - "Platform Control Plane"
+      summary: "Create / execute platform auth step up (PLATFORM_AUTH)"
+      security:
+        - platformCookie: []
+      responses:
+        200:
+          description: "OK (synthetic demonstration data; no-store)"
+        201:
+          description: "Created"
+        400:
+          description: "Validation error"
+        401:
+          description: "Authentication required"
+        403:
+          description: "Forbidden by RBAC or tenant isolation"
+        404:
+          description: "Not found"
+        409:
+          description: "Conflict / concurrency / state violation"
+        429:
+          description: "Rate limit exceeded"
+  "/api/platform/features/{key}":
+    patch:
+      tags:
+        - "Platform Control Plane"
+      summary: "Update platform features by key (PLATFORM_OWNER)"
+      security:
+        - platformCookie: []
+      parameters:
+        - name: "key"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        200:
+          description: "OK (synthetic demonstration data; no-store)"
+        400:
+          description: "Validation error"
+        401:
+          description: "Authentication required"
+        403:
+          description: "Forbidden by RBAC or tenant isolation"
+        404:
+          description: "Not found"
+        409:
+          description: "Conflict / concurrency / state violation"
+        429:
+          description: "Rate limit exceeded"
+  "/api/platform/gate-check":
+    get:
+      tags:
+        - "Platform Control Plane"
+      summary: "Read platform gate check (PLATFORM_AUTH)"
+      security:
+        - platformCookie: []
+      responses:
+        200:
+          description: "OK (synthetic demonstration data; no-store)"
+        400:
+          description: "Validation error"
+        401:
+          description: "Authentication required"
+        403:
+          description: "Forbidden by RBAC or tenant isolation"
+        404:
+          description: "Not found"
+        409:
+          description: "Conflict / concurrency / state violation"
+        429:
+          description: "Rate limit exceeded"
+  "/api/platform/lockdown":
+    post:
+      tags:
+        - "Platform Control Plane"
+      summary: "Create / execute platform lockdown (PLATFORM_OWNER)"
+      security:
+        - platformCookie: []
+      responses:
+        200:
+          description: "OK (synthetic demonstration data; no-store)"
+        201:
+          description: "Created"
+        400:
+          description: "Validation error"
+        401:
+          description: "Authentication required"
+        403:
+          description: "Forbidden by RBAC or tenant isolation"
+        404:
+          description: "Not found"
+        409:
+          description: "Conflict / concurrency / state violation"
+        429:
+          description: "Rate limit exceeded"
+  "/api/platform/overview":
+    get:
+      tags:
+        - "Platform Control Plane"
+      summary: "Read platform overview (PLATFORM_AUTH)"
+      security:
+        - platformCookie: []
+      responses:
+        200:
+          description: "OK (synthetic demonstration data; no-store)"
+        400:
+          description: "Validation error"
+        401:
+          description: "Authentication required"
+        403:
+          description: "Forbidden by RBAC or tenant isolation"
+        404:
+          description: "Not found"
+        409:
+          description: "Conflict / concurrency / state violation"
+        429:
+          description: "Rate limit exceeded"
+  "/api/platform/sessions/{id}":
+    delete:
+      tags:
+        - "Platform Control Plane"
+      summary: "Delete / revoke platform sessions by id (PLATFORM_AUTH)"
+      security:
+        - platformCookie: []
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        200:
+          description: "OK (synthetic demonstration data; no-store)"
+        400:
+          description: "Validation error"
+        401:
+          description: "Authentication required"
+        403:
+          description: "Forbidden by RBAC or tenant isolation"
+        404:
+          description: "Not found"
+        409:
+          description: "Conflict / concurrency / state violation"
+        429:
+          description: "Rate limit exceeded"
   "/api/portal/preview":
     get:
       tags:
@@ -4974,7 +5260,7 @@ paths:
     get:
       tags:
         - "DPDP & Privacy"
-      summary: "List DPDP data-principal requests (dpdp:requests_manage)"
+      summary: "Read privacy requests (dpdp:requests_manage)"
       security:
         - sessionCookie: []
       responses:
@@ -4995,7 +5281,7 @@ paths:
     post:
       tags:
         - "DPDP & Privacy"
-      summary: "Create DPDP request record (dpdp:requests_manage)"
+      summary: "Create / execute privacy requests (dpdp:requests_manage)"
       security:
         - sessionCookie: []
       responses:
@@ -5019,7 +5305,7 @@ paths:
     post:
       tags:
         - "DPDP & Privacy"
-      summary: "Update DPDP request with mandatory retention-law guard (dpdp:requests_manage)"
+      summary: "Create / execute privacy requests by id transition (dpdp:requests_manage)"
       security:
         - sessionCookie: []
       parameters:
@@ -5318,7 +5604,7 @@ paths:
     get:
       tags:
         - "Rural & CHW"
-      summary: "List rural/CHW referrals (rural:referrals_manage)"
+      summary: "Read rural referrals (rural:referrals_manage)"
       security:
         - sessionCookie: []
       responses:
@@ -5339,7 +5625,7 @@ paths:
     post:
       tags:
         - "Rural & CHW"
-      summary: "Create idempotent rural/CHW referral"
+      summary: "Create / execute rural referrals (rural:referrals_manage)"
       security:
         - sessionCookie: []
       responses:
@@ -5363,7 +5649,7 @@ paths:
     post:
       tags:
         - "Rural & CHW"
-      summary: "Optimistic-CAS status transition for rural referral"
+      summary: "Create / execute rural referrals by id status (rural:referrals_manage)"
       security:
         - sessionCookie: []
       parameters:

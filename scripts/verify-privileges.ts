@@ -103,6 +103,12 @@ const EXPECTED_HIMS_APP_GRANTS: Record<string, string[]> = {
   UserMfaRecoveryCode: [],
   MfaChallenge: [],
   PasswordResetToken: [],
+  PlatformApprovalRequest: ["INSERT", "SELECT", "UPDATE"],
+  PlatformAuditEvent: ["INSERT", "SELECT"],
+  PlatformFeaturePolicy: ["INSERT", "SELECT", "UPDATE"],
+  PlatformGlobalLockdown: ["INSERT", "SELECT", "UPDATE"],
+  PlatformOwner: ["INSERT", "SELECT", "UPDATE"],
+  PlatformSession: ["INSERT", "SELECT", "UPDATE"],
   WaitlistEntry: ["INSERT", "SELECT", "UPDATE"],
   Ward: ["INSERT", "SELECT", "UPDATE"],
   WellnessAssessment: ["INSERT", "SELECT"],
@@ -178,6 +184,10 @@ async function main() {
               'resolve_kiosk_device',
               'resolve_queue_token_by_code',
               'resolve_shared_record_grant_by_hash',
+              'lookup_platform_owner_by_email',
+              'read_platform_session_by_hash',
+              'evaluate_platform_feature_gate',
+              'record_platform_anonymous_audit',
               'resolve_active_facility_by_code',
               'list_active_facility_contexts',
               'user_has_other_org_membership',
@@ -267,6 +277,7 @@ async function main() {
           WHERE schemaname = 'public'
             AND (
               sequencename = 'AuditLog_seq_seq'
+              OR sequencename = 'PlatformAuditEvent_seq_seq'
               OR sequencename LIKE 'uhid\\_%\\_seq' ESCAPE '\\'
               OR sequencename LIKE 'bill\\_%\\_seq' ESCAPE '\\'
             )
@@ -291,6 +302,7 @@ async function main() {
       "create_mfa_challenge",
       "create_user_with_membership",
       "disable_user_mfa",
+      "evaluate_platform_feature_gate",
       "get_pending_mfa_secret",
       "get_user_mfa_secret_for_disable",
       "get_user_mfa_status",
@@ -298,13 +310,16 @@ async function main() {
       "list_active_facility_contexts",
       "list_user_facilities",
       "load_session_user_context",
+      "lookup_platform_owner_by_email",
       "lookup_user_for_login",
       "next_bill_seq",
       "next_uhid_seq",
       "read_enroll_mfa_challenge",
       "read_mfa_challenge_material",
+      "read_platform_session_by_hash",
       "record_anonymous_login_failure",
       "record_mfa_challenge_failure",
+      "record_platform_anonymous_audit",
       "request_password_reset_token",
       "reserve_mfa_challenge_attempt",
       "resolve_active_facility_by_code",
@@ -316,7 +331,7 @@ async function main() {
     ].join(",");
     assert(
       appFuncs.map((f) => f.routine_name).join(",") === expectedAppFuncs,
-      `hims_app must hold EXECUTE on all 30 SECURITY DEFINER helpers, got ${JSON.stringify(appFuncs)}`
+      `hims_app must hold EXECUTE on all 34 SECURITY DEFINER helpers, got ${JSON.stringify(appFuncs)}`
     );
     assert(readerFuncs.length === 0, `hims_audit_reader must hold zero function grants: ${JSON.stringify(readerFuncs)}`);
     assert(publicSchema.length === 1, "Failed reading schema privileges");
@@ -367,7 +382,7 @@ async function main() {
     }
 
     console.log(
-      `PRIVILEGES OK: hims_app (33 operational/tenant tables; 17 append-only; 2 deletable; 6 zero-grant incl. auth/MFA, AuditChainState & _prisma_migrations; ${sequencePrivs.length} USAGE-only sequences; 29 SECURITY DEFINER helpers) & hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
+      `PRIVILEGES OK: hims_app (incl. 6 isolated non-clinical platform tables; 17+1 append-only; 2 deletable; 6 zero-grant incl. auth/MFA, AuditChainState & _prisma_migrations; ${sequencePrivs.length} USAGE-only sequences; 34 SECURITY DEFINER helpers) & hims_audit_reader (AuditLog + AuditExport SELECT-only, 0 functions) verified.`
     );
   } finally {
     await prisma.$disconnect();

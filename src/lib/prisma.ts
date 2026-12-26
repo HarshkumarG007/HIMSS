@@ -83,3 +83,35 @@ export async function withMentalHealthTransaction<T>(
     }
   );
 }
+
+/**
+ * Isolated transaction helper strictly for the non-clinical Platform Owner Control Plane.
+ * Sets `app.platform_principal_id` and explicitly clears ALL hospital tenant GUCs (`''`),
+ * guaranteeing PostgreSQL RLS returns 0 rows on every hospital/patient/clinical table.
+ */
+export async function withPlatformTransaction<T>(
+  principalId: string,
+  fn: (tx: Prisma.TransactionClient) => Promise<T>
+): Promise<T> {
+  if (typeof principalId !== "string" || !/^[a-zA-Z0-9_-]{3,64}$/.test(principalId.trim())) {
+    throw new Error("Valid platform principal identifier is required.");
+  }
+  const cleanId = principalId.trim();
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`
+        SELECT
+          set_config('app.platform_principal_id', ${cleanId}, true),
+          set_config('app.current_org_id', '', true),
+          set_config('app.current_facility_id', '', true),
+          set_config('app.current_user_id', '', true),
+          set_config('app.current_doctor_id', '', true)
+      `;
+      return fn(tx);
+    },
+    {
+      maxWait: 15000,
+      timeout: 25000,
+    }
+  );
+}
