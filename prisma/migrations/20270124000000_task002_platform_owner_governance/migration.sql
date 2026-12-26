@@ -741,9 +741,9 @@ BEGIN
     RETURN;
   END IF;
 
-  UPDATE public."PlatformMfaChallenge"
-  SET "attempts" = "attempts" + 1
-  WHERE "id" = v_ch."id"
+  UPDATE public."PlatformMfaChallenge" AS c
+  SET "attempts" = c."attempts" + 1
+  WHERE c."id" = v_ch."id"
   RETURNING * INTO v_ch;
 
   RETURN QUERY SELECT 'OK'::text, v_ch."id", v_o."id", v_o."email", v_o."displayName",
