@@ -1,10 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Lock, RefreshCw, Trash2, UploadCloud } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Lock, RefreshCw, ShieldAlert, Trash2, UploadCloud, Wifi, WifiOff } from "lucide-react";
 import {
+  BLOCKED_OFFLINE_WORKFLOWS,
+  MAX_AUTO_RETRY_ATTEMPTS,
+  computeRetryBackoffMs,
   createIndexedDbVaultStorage,
   saveEncryptedDraftToVault,
+  summarizeVaultHealth,
   syncEncryptedVaultQueue,
   type AllowedFieldDraftKind,
   type EncryptedVaultRecord,
@@ -34,6 +38,20 @@ export function FieldDraftQueueWorkspace() {
   const [resolutionNote, setResolutionNote] = useState("Reviewed and merged manually");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const isOnline = useSyncExternalStore(
+    (onStoreChange) => {
+      window.addEventListener("online", onStoreChange);
+      window.addEventListener("offline", onStoreChange);
+      return () => {
+        window.removeEventListener("online", onStoreChange);
+        window.removeEventListener("offline", onStoreChange);
+      };
+    },
+    () => navigator.onLine,
+    () => true
+  );
+
+  const vaultHealth = useMemo(() => summarizeVaultHealth(vault), [vault]);
 
   const loadLocalVault = useCallback(async () => {
     try {
@@ -205,14 +223,75 @@ export function FieldDraftQueueWorkspace() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">
-          Scoped Field Draft Sync Queue (ADR-033 Safe Subset)
-        </h1>
-        <p className="text-sm text-slate-600">
-          AES-256-GCM ciphertext-only IndexedDB vault strictly for INTAKE_NOTE / VITALS_DRAFT. Zero
-          plaintext stored at rest; zero offline bed, bill, payment, refund, or dispense writes.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">
+            Scoped Field Draft Sync Queue (ADR-033 Safe Subset)
+          </h1>
+          <p className="text-sm text-slate-600">
+            AES-256-GCM ciphertext-only IndexedDB vault strictly for INTAKE_NOTE / VITALS_DRAFT. Zero
+            plaintext stored at rest; zero offline bed, bill, payment, refund, or dispense writes.
+          </p>
+        </div>
+        <div
+          role="status"
+          aria-live="polite"
+          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
+            isOnline
+              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+              : "border-amber-300 bg-amber-100 text-amber-950"
+          }`}
+        >
+          {isOnline ? (
+            <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : (
+            <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
+          {isOnline ? "Network Online" : "Offline Mode — Vault Queuing Only"}
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs shadow-sm">
+          <p className="font-semibold text-slate-900">Sync Health Dashboard (Zero-PHI Metadata)</p>
+          <div className="mt-2 grid grid-cols-3 gap-2">
+            <div>
+              <p className="text-slate-500">Pending</p>
+              <p className="font-mono text-sm font-bold text-slate-900">{vaultHealth.pendingCount}</p>
+            </div>
+            <div>
+              <p className="text-slate-500">Retrying</p>
+              <p className="font-mono text-sm font-bold text-amber-800">{vaultHealth.retryingCount}</p>
+            </div>
+            <div>
+              <p className="text-slate-500">Manual Review</p>
+              <p className={`font-mono text-sm font-bold ${vaultHealth.exhaustedCount > 0 ? "text-red-700" : "text-slate-900"}`}>
+                {vaultHealth.exhaustedCount}
+              </p>
+            </div>
+          </div>
+          {vaultHealth.nextRetryAtIso && (
+            <p className="mt-2 font-mono text-[11px] text-slate-500">
+              Suggested next retry (capped exponential backoff): {vaultHealth.nextRetryAtIso}
+            </p>
+          )}
+          {vaultHealth.maxAttemptsReached && (
+            <p className="mt-1 font-medium text-red-700">
+              One or more envelopes reached {MAX_AUTO_RETRY_ATTEMPTS} attempts; review passphrase or resolve manually.
+            </p>
+          )}
+        </div>
+        <div className="rounded-xl border border-red-200 bg-red-50/60 p-4 text-xs text-red-950 shadow-sm">
+          <p className="flex items-center gap-1.5 font-semibold">
+            <ShieldAlert className="h-4 w-4 shrink-0 text-red-700" aria-hidden="true" />
+            Blocked From Offline Queuing (Live PostgreSQL 18 Required)
+          </p>
+          <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-[11px] text-red-900">
+            {BLOCKED_OFFLINE_WORKFLOWS.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </div>
       </div>
       {!vaultAvailable && (
         <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
@@ -330,6 +409,7 @@ export function FieldDraftQueueWorkspace() {
                   <th className="pr-3">Kind</th>
                   <th className="pr-3">Base Ver</th>
                   <th className="pr-3">Attempts</th>
+                  <th className="pr-3">Backoff</th>
                   <th>Last Error</th>
                 </tr>
               </thead>
@@ -339,7 +419,12 @@ export function FieldDraftQueueWorkspace() {
                     <td className="py-1.5 pr-3 font-mono">{v.clientDraftId}</td>
                     <td className="pr-3">{v.kind}</td>
                     <td className="pr-3">v{v.baseVersion}</td>
-                    <td className="pr-3">{v.attempts}</td>
+                    <td className="pr-3">
+                      {v.attempts}/{MAX_AUTO_RETRY_ATTEMPTS}
+                    </td>
+                    <td className="pr-3 font-mono">
+                      {v.attempts > 0 ? `${Math.round(computeRetryBackoffMs(v.attempts) / 1000)}s` : "ready"}
+                    </td>
                     <td>{v.lastError ?? "Encrypted pending sync"}</td>
                   </tr>
                 ))}
@@ -386,13 +471,13 @@ export function FieldDraftQueueWorkspace() {
                           onClick={() => void resolve(d.id, "MERGE")}
                           className="rounded bg-emerald-700 px-2 py-1 text-white"
                         >
-                          Merge
+                          Manual Merge
                         </button>
                         <button
                           onClick={() => void resolve(d.id, "DISCARD")}
                           className="rounded bg-red-700 px-2 py-1 text-white"
                         >
-                          Discard
+                          Server Wins (Discard)
                         </button>
                       </>
                     ) : (

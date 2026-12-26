@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Download } from "lucide-react";
 import { apiFetch, isAbortError } from "@/lib/client-api";
 import { formatInr } from "@/lib/format";
 
@@ -69,7 +70,7 @@ export function OperationsIntelligencePanel() {
             Tenant-scoped operational metrics computed directly from PostgreSQL 18.
           </p>
         </div>
-        <div className="flex items-center gap-1.5" role="group" aria-label="Reporting window">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Reporting window">
           {([7, 30, 90] as const).map((w) => (
             <button
               key={w}
@@ -84,6 +85,14 @@ export function OperationsIntelligencePanel() {
               {w}d
             </button>
           ))}
+          <a
+            href={`/api/reports/intelligence?days=${days}&format=csv`}
+            download={`hospitalos-ops-intelligence-${days}d-demo.csv`}
+            className="inline-flex items-center gap-1 rounded border border-teal-700 bg-white px-2.5 py-1 text-xs font-medium text-teal-800 hover:bg-teal-50"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            Export Zero-PHI CSV
+          </a>
         </div>
       </div>
 
