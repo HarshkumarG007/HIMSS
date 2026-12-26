@@ -62,7 +62,7 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: "/platform-admin",
+        source: "/platform-admin/:path*",
         headers: [
           { key: "Cache-Control", value: "no-store, no-cache, must-revalidate, private" },
           { key: "Pragma", value: "no-cache" },

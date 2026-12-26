@@ -291,6 +291,8 @@ import * as platformApprovalsRoute from "@/app/api/platform/approvals/route";
 import * as platformApprovalDecideRoute from "@/app/api/platform/approvals/[id]/decide/route";
 import * as platformApprovalExecuteRoute from "@/app/api/platform/approvals/[id]/execute/route";
 import * as platformSessionIdRoute from "@/app/api/platform/sessions/[id]/route";
+import * as platformShowcaseRoute from "@/app/api/platform/showcase/route";
+import * as platformShowcaseKeyRoute from "@/app/api/platform/showcase/[key]/route";
 import * as platformGateCheckRoute from "@/app/api/platform/gate-check/route";
 
 type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
@@ -595,6 +597,8 @@ const ROUTE_AUTHZ_MATRIX: RouteMatrixSpec[] = [
   { file: "platform/approvals/[id]/decide/route.ts", method: "POST", access: "PLATFORM_AUTH", call: () => platformApprovalDecideRoute.POST(makeReq("/api/platform/approvals/test_id/decide", "POST", {}), idCtx()) },
   { file: "platform/approvals/[id]/execute/route.ts", method: "POST", access: "PLATFORM_AUTH", call: () => platformApprovalExecuteRoute.POST(makeReq("/api/platform/approvals/test_id/execute", "POST"), idCtx()) },
   { file: "platform/sessions/[id]/route.ts", method: "DELETE", access: "PLATFORM_AUTH", call: () => platformSessionIdRoute.DELETE(makeReq("/api/platform/sessions/test_id", "DELETE"), idCtx()) },
+  { file: "platform/showcase/route.ts", method: "GET", access: "PLATFORM_AUTH", call: () => platformShowcaseRoute.GET() },
+  { file: "platform/showcase/[key]/route.ts", method: "POST", access: "PLATFORM_AUTH", call: () => platformShowcaseKeyRoute.POST(makeReq("/api/platform/showcase/emar", "POST", {}), { params: Promise.resolve({ key: "emar" }) }) },
   { file: "platform/gate-check/route.ts", method: "GET", access: "PLATFORM_AUTH", call: () => platformGateCheckRoute.GET(makeReq("/api/platform/gate-check?featureKey=digital_nursing_emar", "GET")) },
 ];
 
@@ -796,6 +800,8 @@ const ROUTE_MODULES: Record<string, Record<string, RouteHandler | unknown>> = {
   "platform/approvals/[id]/decide/route.ts": platformApprovalDecideRoute,
   "platform/approvals/[id]/execute/route.ts": platformApprovalExecuteRoute,
   "platform/sessions/[id]/route.ts": platformSessionIdRoute,
+  "platform/showcase/route.ts": platformShowcaseRoute,
+  "platform/showcase/[key]/route.ts": platformShowcaseKeyRoute,
   "platform/gate-check/route.ts": platformGateCheckRoute,
 };
 
@@ -919,7 +925,7 @@ const ROLE_ACTORS: Record<UserRole, AuthenticatedUser> = {
   },
 };
 
-describe("Step 1 — Exhaustive Route Authorization Matrix (274 HTTP handlers × Unauth / 8 Roles)", () => {
+describe("Step 1 — Exhaustive Route Authorization Matrix (276 HTTP handlers × Unauth / 8 Roles)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.currentUser = null;
@@ -946,7 +952,7 @@ describe("Step 1 — Exhaustive Route Authorization Matrix (274 HTTP handlers ×
 
     const matrixPairs = ROUTE_AUTHZ_MATRIX.map((r) => `${r.method} ${r.file}`).sort();
     expect(matrixPairs).toEqual(discoveredPairs.sort());
-    expect(matrixPairs).toHaveLength(274);
+    expect(matrixPairs).toHaveLength(276);
 
     const publicRoutes = new Set([
       "[...catchall]/route.ts",

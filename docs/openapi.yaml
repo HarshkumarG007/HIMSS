@@ -5280,6 +5280,58 @@ paths:
           description: "Conflict / concurrency / state violation"
         429:
           description: "Rate limit exceeded"
+  "/api/platform/showcase":
+    get:
+      tags:
+        - "Platform Control Plane"
+      summary: "Read owner-only pitch showcase catalog (PLATFORM_OWNER; synthetic fixtures only)"
+      security:
+        - platformCookie: []
+      responses:
+        200:
+          description: "OK (synthetic demonstration data; no-store)"
+        400:
+          description: "Validation error"
+        401:
+          description: "Authentication required"
+        403:
+          description: "Forbidden by RBAC or tenant isolation"
+        404:
+          description: "Not found"
+        409:
+          description: "Conflict / concurrency / state violation"
+        429:
+          description: "Rate limit exceeded"
+  "/api/platform/showcase/{key}":
+    post:
+      tags:
+        - "Platform Control Plane"
+      summary: "Run owner-only deterministic pitch simulation (PLATFORM_OWNER; zero DB writes)"
+      security:
+        - platformCookie: []
+      parameters:
+        - name: "key"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        200:
+          description: "OK (synthetic demonstration data; no-store)"
+        201:
+          description: "Created"
+        400:
+          description: "Validation error"
+        401:
+          description: "Authentication required"
+        403:
+          description: "Forbidden by RBAC or tenant isolation"
+        404:
+          description: "Not found"
+        409:
+          description: "Conflict / concurrency / state violation"
+        429:
+          description: "Rate limit exceeded"
   "/api/portal/preview":
     get:
       tags:
